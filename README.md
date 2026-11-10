@@ -18,3 +18,9 @@ Root:
 - `docs/04-srs.md` — build specification.
 
 The MVP build proceeds in one-week iterations. Payments and public launch wait for the launch gate in `docs/03-business-plan.md` §10.
+
+## Run and database checks
+
+- Local work may use a repo-root `.env` file. Hosted work uses platform environment values and must not require a physical `.env` file.
+- Run `npm run db:check` to prove the database target and schema without printing the connection string.
+- Replit development and production databases are separate. Never copy a development `DATABASE_URL` into deployment secrets.

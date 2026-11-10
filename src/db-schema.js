@@ -1,0 +1,57 @@
+async function ensureSchema(pool) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS profiles (
+      user_id text PRIMARY KEY,
+      profile_json jsonb NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS weeks (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      week_start date NOT NULL,
+      state text NOT NULL CHECK (state IN ('ready', 'partial', 'failed')),
+      reason text,
+      cost_usd numeric(12,6) NOT NULL DEFAULT 0,
+      search_queries jsonb NOT NULL DEFAULT '[]'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (id, user_id),
+      UNIQUE (user_id, week_start)
+    );
+    CREATE TABLE IF NOT EXISTS problems (
+      id text PRIMARY KEY,
+      week_id text NOT NULL,
+      user_id text NOT NULL,
+      title text NOT NULL,
+      statement text NOT NULL,
+      gate_facts jsonb NOT NULL,
+      lane text NOT NULL CHECK (lane IN ('Novel', 'Interest', 'Project')),
+      geography text NOT NULL,
+      tags jsonb NOT NULL DEFAULT '[]'::jsonb,
+      lead_article jsonb NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (id, user_id),
+      FOREIGN KEY (week_id, user_id) REFERENCES weeks(id, user_id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS ratings (
+      user_id text NOT NULL,
+      problem_id text NOT NULL,
+      interest smallint NOT NULL CHECK (interest BETWEEN 1 AND 5),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, problem_id),
+      FOREIGN KEY (problem_id, user_id) REFERENCES problems(id, user_id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS ai_usage (
+      user_id text NOT NULL,
+      week_start date NOT NULL,
+      reserved_usd numeric(12,6) NOT NULL DEFAULT 0,
+      actual_usd numeric(12,6) NOT NULL DEFAULT 0,
+      profile_calls smallint NOT NULL DEFAULT 0,
+      run_calls smallint NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, week_start)
+    );
+    ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cost_usd numeric(12,6) NOT NULL DEFAULT 0;
+    CREATE INDEX IF NOT EXISTS problems_week_user_idx ON problems(week_id, user_id);
+  `);
+}
+
+export { ensureSchema };
