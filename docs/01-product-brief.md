@@ -1,7 +1,7 @@
 # Product Brief — Founder Problem Discovery
 
 Status: Draft for decision. Date: November 9, 2026.
-Product name: Not yet chosen. This document uses the working label "the Product."
+Product name: Your Kind of Change (chosen by the owner, November 10, 2026; see issue #3). Domain: yourkindofchange.com, purchased by the owner. This document still uses the working label "the Product" in body text.
 Style rule: This brief uses ASD-STE100 Simplified Technical English. Short sentences. One idea per sentence. Simple words.
 
 Related documents: `02-product-shortlist.md` decides what comes first. `03-business-plan.md` decides if the Product can pay for itself. `04-srs.md` specifies what a builder must build. `../AGENTS.md` governs how any agent works on the project. `../CLAUDE.md` is a thin pointer to it for Claude Code. `../DESIGN.md` is the design constitution: readable results, non-obstructive design, and exploration. One fact lives in one document only.
