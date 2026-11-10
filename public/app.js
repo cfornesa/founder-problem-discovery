@@ -189,7 +189,7 @@ function showReport(week) {
   for (const problem of problems) {
     const facts = Array.isArray(problem.gate_facts) ? problem.gate_facts : [];
     gatesPass &&= facts.length >= 2;
-    const date = problem.lead_article?.date;
+    const date = problem.lead_article?.publishedAt || problem.lead_article?.date;
     const recent = date && Date.now() - new Date(date).valueOf() <= 7 * 24 * 60 * 60 * 1000;
     datesPass &&= Boolean(recent);
     appendText(factList, 'li', `${problem.title}: ${facts.join('; ')}`);
@@ -268,7 +268,7 @@ async function setup() {
   const status = await fetch('/api/status').then((response) => response.json()).catch(() => ({}));
   if (!window.APP_CONFIG?.clerkPublishableKey || !window.Clerk) {
     $('#setup-state').hidden = false;
-    $('#setup-state').textContent = 'Sign-in is not set up yet. Add the Clerk Auth integration in Replit.';
+    $('#setup-state').textContent = 'Sign-in is not set up yet. Add the Clerk development keys to your local .env file.';
     return;
   }
   clerk = new window.Clerk(window.APP_CONFIG.clerkPublishableKey);
