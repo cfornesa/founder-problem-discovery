@@ -1,3 +1,4 @@
+import './load-env.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -5,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
+import { ensureSchema } from './db-schema.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -170,59 +172,7 @@ async function callForUser(userId, purpose, system, user, maxTokens) {
 
 async function initDb() {
   if (!pool) throw new Error('DATABASE_URL is not set.');
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS profiles (
-      user_id text PRIMARY KEY,
-      profile_json jsonb NOT NULL,
-      updated_at timestamptz NOT NULL DEFAULT now()
-    );
-    CREATE TABLE IF NOT EXISTS weeks (
-      id text PRIMARY KEY,
-      user_id text NOT NULL,
-      week_start date NOT NULL,
-      state text NOT NULL CHECK (state IN ('ready', 'partial', 'failed')),
-      reason text,
-      cost_usd numeric(12,6) NOT NULL DEFAULT 0,
-      search_queries jsonb NOT NULL DEFAULT '[]'::jsonb,
-      created_at timestamptz NOT NULL DEFAULT now(),
-      UNIQUE (id, user_id),
-      UNIQUE (user_id, week_start)
-    );
-    CREATE TABLE IF NOT EXISTS problems (
-      id text PRIMARY KEY,
-      week_id text NOT NULL,
-      user_id text NOT NULL,
-      title text NOT NULL,
-      statement text NOT NULL,
-      gate_facts jsonb NOT NULL,
-      lane text NOT NULL CHECK (lane IN ('Novel', 'Interest', 'Project')),
-      geography text NOT NULL,
-      tags jsonb NOT NULL DEFAULT '[]'::jsonb,
-      lead_article jsonb NOT NULL,
-      created_at timestamptz NOT NULL DEFAULT now(),
-      UNIQUE (id, user_id),
-      FOREIGN KEY (week_id, user_id) REFERENCES weeks(id, user_id) ON DELETE CASCADE
-    );
-    CREATE TABLE IF NOT EXISTS ratings (
-      user_id text NOT NULL,
-      problem_id text NOT NULL,
-      interest smallint NOT NULL CHECK (interest BETWEEN 1 AND 5),
-      updated_at timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY (user_id, problem_id),
-      FOREIGN KEY (problem_id, user_id) REFERENCES problems(id, user_id) ON DELETE CASCADE
-    );
-    CREATE TABLE IF NOT EXISTS ai_usage (
-      user_id text NOT NULL,
-      week_start date NOT NULL,
-      reserved_usd numeric(12,6) NOT NULL DEFAULT 0,
-      actual_usd numeric(12,6) NOT NULL DEFAULT 0,
-      profile_calls smallint NOT NULL DEFAULT 0,
-      run_calls smallint NOT NULL DEFAULT 0,
-      PRIMARY KEY (user_id, week_start)
-    );
-    ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cost_usd numeric(12,6) NOT NULL DEFAULT 0;
-    CREATE INDEX IF NOT EXISTS problems_week_user_idx ON problems(week_id, user_id);
-  `);
+  await ensureSchema(pool);
   dbReady = true;
 }
 
@@ -298,6 +248,7 @@ app.use('/vendor', express.static(path.join(root, 'node_modules/@clerk/clerk-js/
 
 app.get('/api/status', (_req, res) => res.json({
   database: Boolean(pool),
+  databaseReady: dbReady,
   signIn: Boolean(process.env.CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY),
   generation: configReady(),
 }));
@@ -590,12 +541,22 @@ app.use((error, _req, res, _next) => {
   res.status(status).json({ error: status < 500 ? error.message : 'The request did not finish. Try again later.' });
 });
 
-const server = app.listen(port, '0.0.0.0', async () => {
-  if (pool) {
-    try { await initDb(); }
-    catch { console.error('Database setup failed.'); }
+if (pool) {
+  try {
+    await initDb();
+  } catch (error) {
+    const name = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(error?.name || '') ? error.name : 'Error';
+    const rawCode = error?.code === undefined || error?.code === null ? '' : String(error.code);
+    const code = /^[A-Za-z0-9_.-]{1,32}$/.test(rawCode) ? rawCode : '';
+    console.error(`Database setup failed: ${name}${code ? ` (${code})` : ''}`);
+    await pool.end().catch(() => {});
+    process.exit(1);
   }
-});
+} else {
+  console.warn('DATABASE_URL is not set. Database features are off.');
+}
+
+const server = app.listen(port, '0.0.0.0');
 
 async function shutdown() {
   server.close();
