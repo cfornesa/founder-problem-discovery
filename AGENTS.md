@@ -10,7 +10,7 @@ A weekly web app that gives one founder 12–24 problems drawn from the past wee
 
 ## 2. Hard gates
 
-- No product build before Gate 4 of the business plan (paper → talks → test → paid). Document work and the owner's personal dashboard are not the product build.
+- The MVP build proceeds in one-week iterations (issue #7). Payments, public pages, and public claims wait for the launch gate in docs/03-business-plan.md. Document work and the owner's personal dashboard are not the product build.
 - Never instruct the owner to delete anything until all verifying checks have passed.
 - Never close a phase, item, or issue until its acceptance checks are green and, where a remote system is involved, the remote state is verified directly.
 - Stage and commit only explicitly named files. Never `git add -A`. Verify a change's actual file list before sign-off; a runner's own report is not proof.

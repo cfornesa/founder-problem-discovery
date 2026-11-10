@@ -176,6 +176,7 @@ All user data exports in open formats (Markdown or CSV for lists, Markdown for b
 - C-04: One fact lives in one document. This SRS does not restate prices or market claims; those live in the business plan.
 - C-05: Prompts written for human users of the Product are plain human language only. No user is ever asked to type machine syntax.
 - C-06: All agent work follows `../AGENTS.md` (with `../CLAUDE.md` as its Claude Code pointer), and all interface and content work follows `../DESIGN.md`, including its pre-ship design checks. A conflict between an agent's default behaviour and those files is resolved in favour of those files and reported to the owner.
+- C-07: Build order is agile: one-week iterations under the MVP epic (issue #7). The SRS specifies behaviour; iteration order is set by the epic and owner rulings, not by requirement number.
 
 ## 9. Assumptions and Open Items
 

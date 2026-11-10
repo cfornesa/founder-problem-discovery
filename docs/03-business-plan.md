@@ -106,17 +106,15 @@ Risk 5: The Product copies the AugmentrART load. Guard: the time cap in §7, the
 
 Risk 6: Legal and trust. User profiles hold personal work history. Keys are secrets. Guard: rules in the SRS (encryption, no logging, export, delete, one Forget click). No health or payment card data is stored by the Product. Payments, if added, go through a third-party processor only.
 
-## 10. Milestones and Gates
+## 10. Build, Validation, and Launch
 
-Gate 1 — Paper gate (this plan): Owner accepts or edits the brief, shortlist, and this plan. No build before this gate.
+**History:** Gate 1 (paper) passed November 9, 2026. The remaining gates were replaced the same day by the owner's agile ruling: “Ideas are a premium but they're meaningless without implementation.”
 
-Gate 2 — Talk gate: Three to five founder talks. Pass rule: at least three testers agree to a four week test and complete a profile. Fail rule: fewer than three. On fail, keep the personal dashboard and stop.
+**Build loop:** Work in one-week iterations under the MVP epic (issue #7). Each iteration ends with a deployment. Check its acceptance lines at that point.
 
-Gate 3 — Test gate: Four weekly cycles with the test group. Pass rules are the success test in the brief (profile done, half of week one rated, one first move done, week two return). Fail rule is the brief's kill test.
+**Validation loop:** Founder talks (issue #6) and weekly test cycles run in parallel with the build, on the live MVP. The brief's success test and kill test are the standing metrics. Review them every four cycles as a learning checkpoint, not a stop gate. If the four-cycle review hits the kill rule, the owner decides whether to stop or change, with the data on the table.
 
-Gate 4 — Paid gate: Offer the flat fee to testers who passed Gate 3 use. Pass rule: at least three testers pay for month one. On fail, record the reason in their own words and decide: change price model or stop.
-
-Gate 5 — Build gate: Only after Gate 4, build the public version to the SRS. The SRS is written now so the build has a spec. The spec does not start the build.
+**Launch gate (retained):** Payments, public pages, and public claims wait until at least three testers pay for month one (the old Gate 4 pass rule). The price point (issue #5) and trial caps (issue #4) are due before this gate, as before.
 
 ## 11. Founder Fit
 
