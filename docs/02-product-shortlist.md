@@ -106,17 +106,13 @@ Risk 5: The Product copies the AugmentrART load. Guard: the time cap in §7, the
 
 Risk 6: Legal and trust. User profiles hold personal work history. Keys are secrets. Guard: rules in the SRS (encryption, no logging, export, delete, one Forget click). No health or payment card data is stored by the Product. Payments, if added, go through a third-party processor only.
 
-## 10. Milestones and Gates
+## 10. Build, Validation, and Launch
 
-Gate 1 — Paper gate (this plan): Owner accepts or edits the brief, shortlist, and this plan. No build before this gate.
+The build loop uses one-week iterations under the MVP epic (issue #7). Each iteration ends with a deployment and a check of its acceptance lines.
 
-Gate 2 — Talk gate: Three to five founder talks. Pass rule: at least three testers agree to a four week test and complete a profile. Fail rule: fewer than three. On fail, keep the personal dashboard and stop.
+The validation loop runs in parallel with the build, on the live MVP. It includes three to five founder talks (issue #6) and four weekly cycles with the test group. Track whether at least three testers agree to a four week test and complete a profile. If fewer than three do, keep the personal dashboard and stop. Use the success test in the brief (profile done, half of week one rated, one first move done, week two return) as a validation measure. The brief's kill test is the failure signal for the four-cycle review; if it is met, the owner decides whether to stop or change.
 
-Gate 3 — Test gate: Four weekly cycles with the test group. Pass rules are the success test in the brief (profile done, half of week one rated, one first move done, week two return). Fail rule is the brief's kill test.
-
-Gate 4 — Paid gate: Offer the flat fee to testers who passed Gate 3 use. Pass rule: at least three testers pay for month one. On fail, record the reason in their own words and decide: change price model or stop.
-
-Gate 5 — Build gate: Only after Gate 4, build the public version to the SRS. The SRS is written now so the build has a spec. The spec does not start the build.
+The launch gate is the rule in the business plan §10: at least three testers pay for month one. Offer the flat fee to testers after their use of the MVP. If fewer than three pay, record the reason in their own words and decide whether to change the price model or stop. The public version follows the SRS after this launch gate.
 
 ## 11. Founder Fit
 
@@ -126,4 +122,4 @@ Load budget: 3 to 5 hours per week in the test phase. One sitting per week for r
 
 Refinement principle (owner, November 9, 2026): prefer refinement over new features. A safeguard that tunes an existing surface — an optional interests section, volume sliders, a website as a profile source — is not feature bloat. It protects the load budget in this section. New workflows still face the shortlist cap.
 
-If the Product passes Gate 4, the owner decides at that time how it sits next to AugmentrART and the job search. This plan does not make that decision.
+If the Product passes the launch gate, the owner decides at that time how it sits next to AugmentrART and the job search. This plan does not make that decision.

@@ -93,7 +93,7 @@ Each design rule maps to a profile fact. The system shape (gates, cycles, review
 
 Claim rule for all public text: claim the combination and the method. Never claim "only the owner could build this." The honest claim is this: a profile like the owner's was likely to frame the problem this way, choose these rules, and know from the inside why each rule matters.
 
-Risk: founder fit can overfit. The first design serves founders who think like the owner — reflective, system minded, overloaded by generic advice. Testers decide if that group is large enough. That is Gate 2 and Gate 3 work in the business plan.
+Risk: founder fit can overfit. The first design serves founders who think like the owner — reflective, system minded, overloaded by generic advice. Testers decide if that group is large enough. That is validation-loop work in the business plan.
 
 ## 8. Safeguards as Refinements (Owner Additions, November 9, 2026)
 

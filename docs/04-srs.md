@@ -3,7 +3,7 @@
 Version: 0.1 (test build draft). Date: November 9, 2026.
 Style rule: Plain English by default (ASD-STE100). Technical terms are defined in §2.
 Parent documents: `01-product-brief.md`, `02-product-shortlist.md`, `03-business-plan.md`.
-Status note: This SRS specifies the test build. It does not start the build. The build starts only after Gate 4 in the business plan.
+Status note: This SRS specifies the test build. The build proceeds in iterations under the MVP epic (issue #7); the launch gate governs payments and public launch only.
 
 ## 1. Purpose and Scope
 
@@ -180,11 +180,11 @@ All user data exports in open formats (Markdown or CSV for lists, Markdown for b
 
 ## 9. Assumptions and Open Items
 
-- A-01: Testers can get an AI provider key, or use the trial, in week one. Owner: Admin. Decide by Gate 2.
+- A-01: Testers can get an AI provider key, or use the trial, in week one. Owner: Admin. Decide in the validation loop (issue #6).
 - A-02: Search results give dated articles for most fields. Fields with weak dated coverage get fewer problems, per FR-03 acceptance (a). Owner: System design. Check in test cycle 1.
 - O-01: Product name is open. Owner: the owner. Decide before any public page.
 - O-02: Exact trial cap values (cost per user, deep dive count) are open. Owner: Admin. Decide before the first tester run, and record the values in the Admin settings, not in this document.
-- O-03: The paid price point inside the test range ($12–$20) is open. Owner: the owner, after Gate 3 talks.
+- O-03: The paid price point inside the test range ($12–$20) is open. Owner: the owner, during the validation loop.
 
 ## 10. Acceptance Summary
 

@@ -17,4 +17,4 @@ Root:
 - `docs/03-business-plan.md` — viability and gates.
 - `docs/04-srs.md` — build specification.
 
-Build gate: no product build before Gate 4 of `docs/03-business-plan.md`.
+The MVP build proceeds in one-week iterations. Payments and public launch wait for the launch gate in `docs/03-business-plan.md` §10.

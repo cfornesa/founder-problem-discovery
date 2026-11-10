@@ -124,4 +124,4 @@ Load budget: 3 to 5 hours per week in the test phase. One sitting per week for r
 
 Refinement principle (owner, November 9, 2026): prefer refinement over new features. A safeguard that tunes an existing surface — an optional interests section, volume sliders, a website as a profile source — is not feature bloat. It protects the load budget in this section. New workflows still face the shortlist cap.
 
-If the Product passes Gate 4, the owner decides at that time how it sits next to AugmentrART and the job search. This plan does not make that decision.
+If the Product passes the launch gate, the owner decides at that time how it sits next to AugmentrART and the job search. This plan does not make that decision.
