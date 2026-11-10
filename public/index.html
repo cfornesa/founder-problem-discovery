@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>Founder Problem Discovery</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/config.js?v=iteration-1-5"></script>
+    <script src="/vendor/clerk.js?v=iteration-1-5" defer></script>
+    <script src="/app.js?v=iteration-1-5" defer></script>
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-header">
+        <p class="eyebrow">Founder Problem Discovery</p>
+        <h1>Your week of problems</h1>
+      </header>
+      <section id="sign-in-view" class="panel" aria-labelledby="sign-in-title" hidden>
+        <h2 id="sign-in-title">Sign in with email</h2>
+        <p>Use your email to open your private workspace.</p>
+        <div id="clerk-sign-in"></div>
+      </section>
+      <section id="app-view" hidden>
+        <div class="account-row">
+          <p id="account-label" class="quiet"></p>
+          <button id="sign-out" class="button button-quiet" type="button">Sign out</button>
+        </div>
+        <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+        <section id="profile-start" class="panel" aria-labelledby="profile-title" hidden>
+          <h2 id="profile-title">Start with your profile</h2>
+          <p>Paste your work history or a short bio. We will make a draft for you to edit.</p>
+          <label for="profile-source">Profile text</label>
+          <textarea id="profile-source" rows="8" maxlength="30000" placeholder="Paste your work history or bio here."></textarea>
+          <button id="make-draft" class="button" type="button">Make my draft</button>
+        </section>
+        <section id="profile-edit" class="panel" aria-labelledby="edit-title" hidden>
+          <h2 id="edit-title">Edit your profile</h2>
+          <p>Check each part. You can leave any part empty. Nothing runs until you save.</p>
+          <form id="profile-form">
+            <label for="profile-summary">Short summary</label>
+            <textarea id="profile-summary" data-profile-field="summary" rows="3"></textarea>
+            <div class="field-grid">
+              <label>Skills<textarea data-profile-lines="skills" rows="4"></textarea></label>
+              <label>Work history<textarea data-profile-lines="workHistory" rows="4"></textarea></label>
+              <label>Education<textarea data-profile-lines="education" rows="3"></textarea></label>
+              <label>Traits<textarea data-profile-lines="traits" rows="3"></textarea></label>
+              <label>Interests<textarea data-profile-lines="interests" rows="3"></textarea></label>
+              <label>Projects<textarea data-profile-lines="projects" rows="3"></textarea></label>
+              <label>Limits<textarea data-profile-lines="limits" rows="3"></textarea></label>
+              <label>Profile facts for “Why you”<textarea data-profile-lines="facts" rows="4"></textarea></label>
+            </div>
+            <fieldset>
+              <legend>Places for this week’s news</legend>
+              <div class="field-grid geography-grid">
+                <label>Country<input data-geo-field="country" autocomplete="country-name"></label>
+                <label>State or region<input data-geo-field="region" autocomplete="address-level1"></label>
+                <label>City<input data-geo-field="city" autocomplete="address-level2"></label>
+              </div>
+            </fieldset>
+            <div class="button-row">
+              <button class="button" type="submit">Save profile</button>
+              <button id="edit-source" class="button button-quiet" type="button">Start again</button>
+            </div>
+          </form>
+        </section>
+        <section id="week-view" hidden>
+          <div class="week-heading">
+            <div>
+              <h2>This week</h2>
+              <p id="week-state" class="quiet"></p>
+            </div>
+            <button id="run-week" class="button" type="button">Run my week</button>
+          </div>
+          <section id="run-report" class="report panel" aria-labelledby="report-title" hidden>
+            <h3 id="report-title">Run check</h3>
+            <p id="report-count"></p>
+            <p id="report-lanes"></p>
+            <p id="report-geos"></p>
+            <p id="report-gates"></p>
+            <p id="report-dates"></p>
+            <details>
+              <summary>Search queries used</summary>
+              <ul id="report-queries"></ul>
+              <p id="query-privacy"></p>
+            </details>
+            <details>
+              <summary>Facts found on each card</summary>
+              <ul id="report-facts"></ul>
+            </details>
+          </section>
+          <div id="cards" class="cards" aria-live="polite"></div>
+        </section>
+      </section>
+      <p id="setup-state" class="quiet setup-state" hidden></p>
+    </main>
+  </body>
+</html>
