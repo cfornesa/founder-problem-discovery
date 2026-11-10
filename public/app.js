@@ -271,13 +271,17 @@ async function setup() {
     $('#setup-state').textContent = 'Sign-in is not set up yet. Add the Clerk development keys to your local .env file.';
     return;
   }
-  clerk = new window.Clerk(window.APP_CONFIG.clerkPublishableKey);
+  clerk = window.Clerk;
   await clerk.load();
   const refresh = async () => {
     if (!clerk.user) {
       elements.app.hidden = true;
       elements.signIn.hidden = false;
-      clerk.mountSignIn($('#clerk-sign-in'), { signUpUrl: '/sign-up' });
+      const link = document.createElement('a');
+      link.className = 'button';
+      link.href = clerk.buildSignInUrl({ redirectUrl: window.location.origin });
+      link.textContent = 'Continue with email';
+      $('#clerk-sign-in').replaceChildren(link);
       return;
     }
     elements.signIn.hidden = true;
@@ -315,7 +319,8 @@ async function setup() {
   elements.run.addEventListener('click', onRun);
 }
 
-setup().catch(() => {
+setup().catch((error) => {
+  console.error(`App startup failed (${error?.name || 'Error'}).`);
   $('#setup-state').hidden = false;
   $('#setup-state').textContent = 'The app could not start. Reload this page to try again.';
 });
