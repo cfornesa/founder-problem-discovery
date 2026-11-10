@@ -1,0 +1,86 @@
+# DESIGN.md — Founder Problem Discovery
+
+Purpose: This file is the design constitution for the Product. It exists so that results stay readable, the design never blocks the user, and the product helps exploration instead of funnelling it. Every agent and every model that touches interface or content follows this file. Build behaviour is in `docs/04-srs.md`; agent conduct is in `AGENTS.md`.
+Style rule for this file: Plain English (ASD-STE100) as the norm. Technical terms are defined where they first appear.
+
+## 1. The Three Design Promises
+
+1. **Readable**: A tired founder can read a full week of problems in one sitting and hold the set in mind.
+2. **Non-obstructive**: The design adds no step, banner, or prompt between the user and the problems. Help appears when asked, not before.
+3. **Exploratory**: The product rewards wandering — across tags, geographies, and lanes — as much as ranking. Discovery is a first-class path, not a leftover.
+
+## 2. Principles
+
+P1. **Content is the interface.** Problems, gate lines, and sources carry the page. Decoration is minimal and never competes with text.
+
+P2. **Calm by default.** No streaks, no badges for behaviour, no urgency badges, no red dots, no pop-ups, no autoplay, no infinite scroll. Nothing in the design asks for attention the content did not earn.
+
+P3. **One primary action per card.** Rate is the primary action. All other actions (order, "Not me," deep dive, share) are present but quiet.
+
+P4. **Fixed card anatomy.** Every card holds the same parts in the same order (§4). A user learns the pattern once. Scanning gets faster each week.
+
+P5. **Unranked start, always.** A new week opens in system order with no ratings shown. The user's judgement comes first; the system's inference lives in the Interest Gauge, a separate view.
+
+P6. **Trust is visible.** Source name, date, type mark, and trust mark sit on the card, not behind a click. The gate line is on the card, not in a tooltip.
+
+P7. **User control is one step away.** Ratings can be changed and undone. Order can be set by keyboard as well as by drag. Sliders and toggles keep their values. No setting hides in a second product or a support ticket.
+
+P8. **Plain English is the default voice.** Short sentences. Common words. Any term is defined at first use. Standard English is a user choice (SRS FR-12), never a design accident. Language style and depth are separate controls.
+
+P9. **Exploration has a shape.** Filters (tag, lane, geography) narrow the set. A "wander" order shuffles within the unranked set on request. Cross-links connect a problem to its prior weeks and to same-tag problems. None of these paths change ratings or the Backlog by themselves.
+
+P10. **Performance is design.** The main view must feel instant on a home connection (SRS NFR-04). Loading states are plain text, not spinners over content. Empty states say what is not there and give one next action.
+
+## 3. Accessibility
+
+- Target: WCAG 2.2 AA for contrast, focus, target size, and keyboard use.
+- Cognitive access is a design rule, not a theme: no time pressure anywhere; no step expires; work is saved as it is made; every destructive action can be undone or is confirmed in plain words first.
+- Drag always has a non-drag equal (up/down controls). Colour is never the only signal: the recurring mark pairs its colour with bold weight and a text label.
+- Motion is minimal and honours the system's reduced-motion setting. Nothing moves on its own after load.
+
+## 4. Card Anatomy (fixed order)
+
+1. Problem title.
+2. Problem statement (one to two sentences).
+3. Gate line (labelled "Why you").
+4. First move, with its time limit.
+5. Lead article: title, source name, date, type mark.
+6. Tags, lane mark, geography mark.
+7. Recurring mark and strength meter (only when they apply).
+8. Actions in fixed order: rate (1–5), priority controls, "Not me," deep dive, share.
+
+The detail view adds: all sources with type and trust marks, the source-preference marks ("From your sources," blocked sources never appear), and the deep dive brief with citations when made.
+
+## 5. Layout and Type
+
+- One column for reading on small screens; a two-column card grid at most on wide screens. The Backlog and the Interest Gauge are separate views, not side panels on the main view.
+- Body text: 16px or larger. Line length target: 60 to 75 characters for brief text. Line spacing: 1.5 or more.
+- Type scale has four steps only (card title, body, small, page title). No step exists for decoration.
+- Colour tokens are named by job, not by hue (for example: `mark-recurring`, `text-main`, `surface-card`). The recurring mark uses bold weight plus a distinct warm colour (the personal dashboard uses bold vermilion; keep or replace it in one token, in one place).
+- Logo, brand colour beyond tokens, and product name are open decisions. No agent invents them in passing.
+
+## 6. Content Design
+
+- Card text follows SRS NFR-05. A problem statement names who has the problem. A gate line names profile facts, in the user's own terms where possible.
+- Error text states what happened and gives one next action. It never blames the user and never shows a code or a stack trace.
+- Empty text is useful: a week with no signal yet says so, and the Gauge shows "no signal yet" in place of a score (SRS FR-11).
+- Numbers are shown plain: counts, dates, and weeks seen. No chart appears where a number in a sentence says the same thing.
+
+## 7. Anti-Patterns (never ship)
+
+- Engagement bait: streaks, leaderboards, "you are behind" notices, weekly scores of the user.
+- Dark patterns: pre-ticked sharing, hidden unsubscribe or delete paths, confirm-shaming text.
+- Obstruction: onboarding walls past the profile step, modals that repeat, cookie-style banners for in-product choices, a paywall inside a half-read brief.
+- Noise: more than one accent colour in play per view, animated backgrounds, carousels, tag clouds.
+- False precision: scores with decimals the data cannot support, trend arrows on one data point.
+
+## 8. Design Checks (run before any interface change ships)
+
+1. Readability pass: one full week read end to end on a phone-width screen; no horizontal scroll; no text under 16px in body copy.
+2. Plain English pass: a sample of new product text checked against SRS NFR-05 (sentence length, one idea, defined terms).
+3. Keyboard pass: rate, reorder, mark "Not me," and open a deep dive, by keyboard alone.
+4. Contrast and focus pass: WCAG 2.2 AA checks on changed surfaces; focus is visible on every control.
+5. Calm pass: count interruptions in a full session (modals, banners, badges). The count must be zero, except a state the user caused (saved, failed, key needed).
+6. Exploration pass: from any problem, reach a same-tag problem and a prior-week version of a recurring problem in two steps or fewer.
+
+A change that fails a check does not ship with a note. It ships after the check passes, or the check itself is changed by an owner ruling recorded here.

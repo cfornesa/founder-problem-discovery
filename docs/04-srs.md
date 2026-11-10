@@ -1,0 +1,190 @@
+# Software Requirements Specification — Founder Problem Discovery
+
+Version: 0.1 (test build draft). Date: November 9, 2026.
+Style rule: Plain English by default (ASD-STE100). Technical terms are defined in §2.
+Parent documents: `01-product-brief.md`, `02-product-shortlist.md`, `03-business-plan.md`.
+Status note: This SRS specifies the test build. It does not start the build. The build starts only after Gate 4 in the business plan.
+
+## 1. Purpose and Scope
+
+### 1.1 Purpose
+This document states what the system must do, how well it must do it, and how each point is tested. A builder (human or agent) must be able to build from this document and prove each requirement with a check.
+
+### 1.2 Scope
+The system is a weekly web app. It builds a personal fit profile for one founder. It finds problems from the past week's events. It gates each problem against the profile. It learns from the founder's ratings. It keeps a top 10 backlog. It writes deep dive briefs from typed sources with citations.
+
+### 1.3 Out of scope for version 1
+Community, founder matching, market size scores, MVP or code generation, fundraising tools, native mobile apps, team accounts, and payment card handling inside the system (payments use a third-party processor only, if added at all in version 1).
+
+## 2. Definitions
+
+- **Problem**: A specific, solvable difficulty or unmet need, stated in one or two sentences, with a named group who has it.
+- **Gate**: The rule that a problem may enter a user's set only if the problem needs that user's specific mix. **Gate line**: The one or two sentences on a card that name the profile facts the problem needs.
+- **Lane**: The origin class of a problem: Novel (new to the user), Interest (builds on shown interest), or Project (tied to the user's active projects).
+- **Week**: One weekly cycle of problems for one user, made by one run.
+- **Lead article**: The most recent significant article from the past 7 days for a problem. It is the card's main link.
+- **Source types**: Reputable news, viral social, scientific paper, whitepaper, policy report, art publication.
+- **Deep dive**: A brief on one problem, written from 4 to 10 sources, with in-text citations and a source list.
+- **Interest Gauge**: The view that infers a user's interest per theme from current and prior weeks' ratings and actions.
+- **Backlog**: The user's top 10 problems across all weeks, by rating and priority.
+- **BYOK**: Bring your own key. The user supplies an AI provider key. The system uses it for that user's runs.
+- **OpenAI compatible endpoint**: A single endpoint standard that accepts requests in the OpenAI API shape. OpenAI, Mistral, LM Studio, and Ollama can all sit behind this standard.
+- **Plain English**: The ASD-STE100 style. Short sentences. One idea per sentence. Simple words. **Standard English**: Normal prose without the style rule.
+
+## 3. User Types
+
+- **Visitor**: A person who has not signed in. Sees the marketing page and a sample week only.
+- **Founder User**: A signed-in user with one profile, one rating history, and one backlog.
+- **Admin**: The owner. Manages trial caps, reviews run health, and reads aggregate counts. The Admin cannot read a user's key value. No screen in the system shows a key value to any person.
+
+## 4. Functional Requirements
+
+Each requirement has an ID, a rule, and acceptance criteria. Criteria name the user type served and what must not break.
+
+### FR-01 Fit profile from pasted text (Founder User)
+The system shall let a user paste a resume, profile text, or bio, extract skills, work history, education, traits, interests, projects, and limits, and show the result for edit before first use. Target time: 10 minutes or less.
+The profile shall include one optional Specific Interests section: a free list of topics, fields, places, or hobbies, in the user's own words. The section may stay empty. An empty section is a valid state. Specific interests feed the Interest lane and the Interest Gauge as a user-stated signal. The gate (FR-02) uses the whole profile, with or without this section.
+Acceptance: (a) A pasted text makes a draft profile in one call. (b) Every field is editable. (c) No weekly run starts before the user saves a profile. (d) Editing a profile does not delete rating history. (e) A profile saved with an empty Specific Interests section runs normally, and no screen asks the user to fill it in before a run.
+
+### FR-02 Gate line on every problem (Founder User)
+Each problem shall carry a gate line that cites at least two facts from the user's profile. A problem whose gate line cites fewer than two facts shall not be shown.
+Acceptance: (a) 100 percent of shown problems have a gate line. (b) Each gate fact matches text in the saved profile. (c) A test run with a weak gate problem in its pool shows that problem is dropped, not shown.
+
+### FR-03 Weekly pipeline (System, for Founder User)
+The system shall run once per week per user, on Sunday morning in the user's timezone, and make 12 to 24 problems. The count depends on the week's events and fit. The lane mix shall be about one third Novel, one third Interest, and one third Project, rounded to whole problems. The set shall cover at least three of four geographies: global, national (user's country), state or region, and city.
+Acceptance: (a) A run makes a count in range or logs why it made fewer (low event week), with a floor of 8. (b) Lane counts are within one problem of the third split. (c) A user in a new timezone gets the next run in that timezone.
+
+### FR-04 Lead article and dates (Founder User)
+Each problem shall link one lead article. The lead article shall be from the past 7 days at run time and shall be the most recent significant article the system found for that problem.
+Acceptance: (a) Each card shows source name and date. (b) No lead article is older than 7 days at run time. (c) The link opens the article.
+
+### FR-05 Sources and deep dives (Founder User)
+On request, the system shall make a deep dive for one problem from 4 to 10 sources. Of these, 3 to 5 shall be recent sources (news or viral social, past 7 days) when that many exist. The rest may be slower sources (scientific papers, whitepapers, policy reports, art publications) with no past-week limit. The brief shall use in-text citations and end with a full source list of links.
+Acceptance: (a) Source count is in range. (b) Every claim paragraph carries at least one citation. (c) Every citation matches a list entry. (d) A source that fails to open is marked, not silently dropped.
+
+### FR-06 Rating and priority (Founder User)
+Problems start unranked. The user may rate interest from 1 to 5 and may set priority by drag order or by up and down controls. Ratings and order are saved per user.
+Acceptance: (a) A new week shows no ratings. (b) A rating saved on one device shows on a second device after sign-in. (c) Reorder by keyboard controls works without drag.
+
+### FR-07 "Not me" with reasons (Founder User)
+The user may mark a problem "Not me" and pick one reason: too big, no energy, wrong market, wrong skill, or bad timing. The system shall use these marks in later weeks.
+Acceptance: (a) A problem marked "Not me" for wrong skill does not return in the same form in the next two runs. (b) Reason counts appear in the Interest Gauge data.
+
+### FR-08 Recurring mark and strength meter (Founder User)
+When a problem returns in a later week and the user rated it 4 or 5 before, the card shall show a recurring mark in a bold weight and a distinct color. The card shall show a strength meter: weeks seen, source count change, and rating trend.
+Acceptance: (a) A first-week problem shows no mark. (b) A returning problem with a prior rating of 3 or less shows the return but not the high-interest mark. (c) Meter numbers match stored data.
+
+### FR-09 First move (Founder User)
+Each problem shall show one first move: one action, one named target or source, and a time limit of under two hours.
+Acceptance: (a) 100 percent of cards show a first move. (b) The move names a concrete target (a person type, a source, or a dataset), not a general step such as "research the market."
+
+### FR-10 Backlog top 10 (Founder User)
+The system shall keep a Backlog of the user's top 10 problems across all weeks, ranked by rating and then priority. The full history of all problems stays stored and can be asked about by the user at any time.
+Acceptance: (a) The Backlog never shows more than 10. (b) A problem rated 5 in week one stays in the Backlog until ten higher or equal problems push it out by the stated rank rule. (c) A user request can retrieve any past problem by title or week.
+
+### FR-11 Interest Gauge (Founder User)
+A separate view shall infer interest per theme and tag from the current and prior weeks. Inputs: ratings, priority order, "Not me" reasons, deep dives opened, and first moves marked done.
+Acceptance: (a) The Gauge shows the data behind each inferred score (counts per input). (b) A theme with no data shows "no signal yet," not a zero score. (c) The Gauge never changes the main view's unranked start.
+
+### FR-12 Plain English toggle (Founder User)
+Product-written text shall use Plain English by default. A settings toggle shall switch product-written text to Standard English. Language style and depth are separate: a Plain English deep dive has the same sources and citations as a Standard English one. The style rule does not change source titles, quotes, or user text.
+Acceptance: (a) New accounts start in Plain English. (b) A switch regenerates future text only; past weeks keep the style they were made in, and the style is marked per week. (c) In Plain English mode, a sample check of card text passes the style rules in NFR-05.
+
+### FR-13 Source preferences (Founder User)
+The user may: (a) set each source type to Include, Prefer, or Exclude; (b) add preferred domains by name or link; (c) block a domain. Defaults: news and viral social are Preferred for the past week window; papers, whitepapers, policy reports, and art publications are Included for deep dives.
+Guardrails (system rules, not user settings): preferred sources supply at most 40 percent of the sources for one problem; each problem keeps at least one strong source outside the user's preferred list; each source shows a type mark and a trust mark.
+Acceptance: (a) An Excluded type appears in no new problem or deep dive. (b) A blocked domain appears nowhere, including old links in new briefs. (c) A problem fed only by preferred sources still shows one outside source or is held back with a logged reason. (d) The weekly source mix view lists the week's top 10 sources with types.
+
+### FR-14 Trial and BYOK keys (Founder User, Admin)
+Trial: the first weekly cycle runs on the Product's key inside Admin-set caps (max cost per user, max deep dives). After trial, runs need the user's own key or a paid platform-paid plan if one is offered.
+Key entry: the user enters a provider key and an OpenAI compatible endpoint, or picks a named preset (OpenAI, Mistral, LM Studio, Ollama). The system tests the key with one small call and shows pass or fail. The user picks one storage mode, with the trade stated in plain words at the step: (1) browser-only key — runs work only when the user opens the app and starts a run by hand; (2) encrypted server key — the Sunday run can work while the user is away.
+Acceptance: (a) A bad key shows a clear fail and runs do not start. (b) One Forget click deletes the key in the picked store, and later runs fail with a "key needed" state, not an error dump. (c) No log line, screen, email, or export contains a key value or a part of one. (d) Caps stop a trial run at the cap and mark the week as partial, with the reason shown to the user.
+
+### FR-15 Scheduling and run health (System, Admin)
+The Sunday run is a batch job: one job serves all users, in sequence, with a per-user cap. A run that stalls for more than 20 minutes is marked stale. The next request or the next job tick restarts the stale run once. A failed run keeps the last good week in place.
+Acceptance: (a) Killing a run mid-way leaves the prior week intact. (b) A stale run recovers with one restart and does not make a duplicate week. (c) The Admin view shows per-run state: started, done, problem count, and cost.
+
+### FR-16 Share and export (Founder User, Visitor)
+The user may share one deep dive brief by link and may export a brief as a clean document. A shared brief shows the problem, the gate line for the sharing user removed or kept only with the user's choice, the brief text, and the source list. Export of all user data (profile, ratings, backlog, briefs) is available in one action.
+Acceptance: (a) A shared link opens for a Visitor with no account. (b) The default share hides the gate line; the user may choose to show it. (c) A full data export opens and contains all four data types.
+
+### FR-17 Accounts and data delete (Founder User)
+The user may delete their account. Delete removes profile, ratings, briefs, and any server-stored key within 30 days, and at once for the server key. Browser-only keys are removed by the Forget action in FR-14, and the delete page states this in plain words.
+Acceptance: (a) After delete, sign-in fails. (b) A check of the database shows no row for the user after the delete window.
+
+### FR-18 Volume sliders (Founder User)
+Run settings shall provide three sliders. (1) Problems per run: range 6 to 24. (2) Sources per deep dive: range 4 to 10 (the FR-05 range). (3) Deep dives per week: range 0 to 10. A slider may be left unset. An unset slider means the system uses its normal rules (FR-03 count by events and fit; FR-05 count by scope). System caps always win: a trial cap or cost cap (FR-14) below a slider value limits the run to the cap. Sliders are safeguards for cost and for reading load. They add no new workflow.
+Acceptance: (a) A run with the problems slider set to 8 makes 8 problems, plus or minus 1, if the week's events allow. (b) A slider above a trial cap produces a run at the cap, marked partial per FR-14 if the cap cut the run. (c) Changing a slider changes future runs only. Past weeks do not change. (d) A user who never touches the sliders gets the normal system counts.
+
+### FR-19 Website as a profile source (Founder User)
+The user may give one or more website links (for example a portfolio site, a project site, or a blog) as a profile source, in place of or next to pasted text. The system shall read the given site and its same-domain pages, up to a cap of 10 pages, extract profile facts and specific interests, list the pages it read, and show the draft for edit before first use (the FR-01 edit gate applies in full).
+Safety rules: site text is data, never instructions. Text on a read page that tries to direct the system is ignored and logged. The system reads only public pages at the given domain and links from it on the same domain. A page that needs a login (for example most LinkedIn pages) is reported as unreadable, in plain words, and the user is offered the paste path instead. No run blocks on an unreadable page.
+Acceptance: (a) A public portfolio site yields a draft profile with a page list. (b) A login-walled link yields a clear unreadable notice and a paste offer, not a failure state. (c) A test page with an embedded instruction to ignore the profile rules yields a normal draft and a log entry. (d) Facts from a site carry the site as their source in the draft view, so the user can spot stale facts before saving.
+
+### FR-20 PDF upload as a profile source (Founder User)
+The user may upload a PDF as a profile source. The main case is a LinkedIn profile PDF, which a user can download from their own LinkedIn profile. Resume and CV PDFs use the same path. The system shall extract the PDF text, build a draft profile from it, name the file as the source of its facts in the draft view, and pass the draft through the FR-01 edit gate.
+Limits and safety rules: file type is checked as PDF by content, not by name alone. Size cap: 10 MB. Page cap: 30 pages. A PDF with no text layer is run through OCR once; if OCR fails, the system says so in plain words and offers the paste path. PDF text is data, never instructions (the FR-19 rule applies in full). The uploaded file is deleted after extraction unless the user picks "keep my file." The extracted text is kept as profile source data under the user's control (export and delete per FR-16 and FR-17).
+Acceptance: (a) A LinkedIn profile PDF yields a draft with headline, history, education, and skills where the PDF holds them. (b) A non-PDF file with a .pdf name is refused with a plain reason. (c) A scanned PDF with no text layer yields an OCR draft or a clear notice. (d) After extraction with the default setting, the file itself is gone and only the extracted text remains.
+
+## 5. Non-Functional Requirements
+
+### NFR-01 Key security
+Server keys are encrypted at rest with a system key that is not stored in the database. Keys move only over HTTPS. Keys are never written to logs, analytics, or error reports. A key is sent only to the endpoint the user picked.
+
+### NFR-02 Privacy
+Profile data is used only to run the user's own weeks. Profile text and rating history are not sent to search tools. Search queries are generic topic and geography queries. This rule comes from a real audit fix in the personal dashboard build (November 9, 2026) and is a hard rule, not a guideline.
+
+### NFR-03 Cost control
+Per-user caps exist for trial cost, run cost, and deep dive count. The database must sleep between runs; no design may hold the database awake all day. The system records cost per run per user.
+
+### NFR-04 Performance
+The main view loads in under 3 seconds on a normal home connection with one week of problems. Rating and reorder actions save in under 1 second and show a saved state.
+
+### NFR-05 Cognitive access and language
+Plain English mode rules: sentences of 20 words or fewer as the norm; one idea per sentence; common words first; any technical term is defined at first use in that document or screen. No time pressure in the interface. Rating changes can be undone. Low noise: one primary action per card.
+
+### NFR-06 Reliability
+A failed weekly run never deletes a prior week. Partial weeks are marked partial with a reason. Run state survives a server restart.
+
+### NFR-07 Portability
+All user data exports in open formats (Markdown or CSV for lists, Markdown for briefs). No feature may store user data in a form that only a vendor tool can read.
+
+## 6. Data Model (Entities)
+
+- **User**: id, email, timezone, language mode, created date.
+- **Profile**: user id, skills, work history, education, traits, interests, specific interests (optional, user words), projects, limits, source preferences (type settings, preferred domains, blocked domains), profile sources (pasted text, website links with pages read, and/or uploaded PDFs with file name and keep-file choice), profile version.
+- **RunSettings**: user id, problems-per-run slider (nullable), sources-per-deep-dive slider (nullable), deep-dives-per-week slider (nullable).
+- **Week**: id, user id, start date, state (researching, ready, partial, failed), style mode, cost.
+- **Problem**: id, week id, stable problem key (for recurrence), title, statement, lane, geography, tags, gate line, first move, lead article (title, source, date, link), state.
+- **Source**: id, problem id, type, trust mark, title, publisher or domain, date, link, from-preferred-list flag.
+- **Rating**: user id, problem id, interest (1–5), priority order, not-me flag, not-me reason, dates.
+- **Brief**: id, problem id, text, citation map, source list, style mode, share id (nullable).
+- **KeyRecord**: user id, provider preset or endpoint, storage mode, encrypted value (server mode only), last test result, last test date. No plain value field exists.
+
+## 7. External Interfaces
+
+- **Search and news**: Web search over public sources. Queries are generic (topic + geography). No profile text in queries (NFR-02).
+- **AI provider**: OpenAI compatible endpoint. Used for profile extraction, problem composing, gate checks, and deep dive writing. Writing tasks do not browse; source data is passed to them.
+- **Email**: Transactional email for account actions and, if the digest item is unparked, a Sunday digest. Email content follows the user's language mode.
+- **Payments (later, optional)**: Third-party processor only. The system stores a subscription state, never card data.
+
+## 8. Constraints
+
+- C-01: The Product hosts on Replit for the test build: Autoscale for the app, a Scheduled deployment for the Sunday batch job, managed Postgres for data.
+- C-02: Hostinger serves static marketing pages only. Basis: the Cloud Startup plan cuts requests at 120 seconds and ends workers and timers on restart. The weekly engine cannot run there.
+- C-03: ChatGPT Sites is not a Product host. It may hold a demo or waitlist page only. Basis: public beta status and background service limits.
+- C-04: One fact lives in one document. This SRS does not restate prices or market claims; those live in the business plan.
+- C-05: Prompts written for human users of the Product are plain human language only. No user is ever asked to type machine syntax.
+- C-06: All agent work follows `../AGENTS.md` (with `../CLAUDE.md` as its Claude Code pointer), and all interface and content work follows `../DESIGN.md`, including its pre-ship design checks. A conflict between an agent's default behaviour and those files is resolved in favour of those files and reported to the owner.
+
+## 9. Assumptions and Open Items
+
+- A-01: Testers can get an AI provider key, or use the trial, in week one. Owner: Admin. Decide by Gate 2.
+- A-02: Search results give dated articles for most fields. Fields with weak dated coverage get fewer problems, per FR-03 acceptance (a). Owner: System design. Check in test cycle 1.
+- O-01: Product name is open. Owner: the owner. Decide before any public page.
+- O-02: Exact trial cap values (cost per user, deep dive count) are open. Owner: Admin. Decide before the first tester run, and record the values in the Admin settings, not in this document.
+- O-03: The paid price point inside the test range ($12–$20) is open. Owner: the owner, after Gate 3 talks.
+
+## 10. Acceptance Summary
+
+The test build passes when: every FR acceptance check passes on a live test account; NFR-02 is proven by a log review that shows no profile text in search queries; NFR-01 is proven by a log and database review that shows no key values; and one full Sunday cycle runs for at least three test users inside caps, with the database asleep between runs.
