@@ -21,7 +21,7 @@ Community, founder matching, market size scores, MVP or code generation, fundrai
 - **Problem**: A specific, solvable difficulty or unmet need, stated in one or two sentences, with a named group who has it.
 - **Gate**: The rule that a problem may enter a user's set only if the problem needs that user's specific mix. **Gate line**: The one or two sentences on a card that name the profile facts the problem needs.
 - **Lane**: The origin class of a problem: Novel (new to the user), Interest (builds on shown interest), or Project (tied to the user's active projects).
-- **Week**: One weekly cycle of problems for one user, made by one run.
+- **Week run**: One saved set of problems for one user and one weekly window. A user may save more than one run in a window.
 - **Lead article**: The most recent significant article from the past 7 days for a problem. It is the card's main link.
 - **Source types**: Reputable news, viral social, scientific paper, whitepaper, policy report, art publication.
 - **Deep dive**: A brief on one problem, written from 4 to 10 sources, with in-text citations and a source list.
@@ -51,8 +51,8 @@ Each problem shall carry a gate line that cites at least two facts from the user
 Acceptance: (a) 100 percent of shown problems have a gate line. (b) Each gate fact matches text in the saved profile. (c) A test run with a weak gate problem in its pool shows that problem is dropped, not shown.
 
 ### FR-03 Weekly pipeline (System, for Founder User)
-The system shall run once per week per user, on Sunday morning in the user's timezone, and make 12 to 24 problems. The count depends on the week's events and fit. The lane mix shall be about one third Novel, one third Interest, and one third Project, rounded to whole problems. The set shall cover at least three of four geographies: global, national (user's country), state or region, and city.
-Acceptance: (a) A run makes a count in range or logs why it made fewer (low event week), with a floor of 8. (b) Lane counts are within one problem of the third split. (c) A user in a new timezone gets the next run in that timezone.
+The system shall make a scheduled run once per week per user, on Sunday morning in the user's timezone. A signed-in user may also start a manual run at any time. Each successful run makes a separate saved version for that user and weekly window. The latest successful version is shown by default; earlier versions and their ratings remain saved. A failed run leaves the latest successful version in place. Every run uses the existing per-user call and cost caps. A run makes 12 to 24 problems. The count depends on the week's events and fit. The lane mix shall be about one third Novel, one third Interest, and one third Project, rounded to whole problems. The set shall cover at least three of four geographies: global, national (user's country), state or region, and city.
+Acceptance: (a) A run makes a count in range or logs why it made fewer (low event week), with a floor of 8. (b) Lane counts are within one problem of the third split. (c) A user in a new timezone gets the next scheduled run in that timezone. (d) A second successful manual run in the same week saves a separate version and becomes the latest view, while the prior version and ratings remain. (e) A failed manual run leaves the prior latest version in place. (f) A run still stops at the existing per-user call or cost cap.
 
 ### FR-04 Lead article and dates (Founder User)
 Each problem shall link one lead article. The lead article shall be from the past 7 days at run time and shall be the most recent significant article the system found for that problem.

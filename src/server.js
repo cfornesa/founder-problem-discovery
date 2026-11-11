@@ -352,9 +352,6 @@ app.post('/api/run', sameOrigin, requireDb, requireUser, async (req, res, next) 
     if (!configReady()) return res.status(503).json({ error: 'The AI provider is not set up yet.' });
 
     const weekStart = startOfWeek();
-    const existing = await client.query('SELECT id FROM weeks WHERE user_id = $1 AND week_start = $2', [req.userId, weekStart]);
-    if (existing.rowCount) return res.status(409).json({ error: 'You have already run this week.', weekId: existing.rows[0].id });
-
     const geo = geographies(profile);
     const notMeResult = await pool.query(
       `SELECT p.title, p.who_has_it, r.not_me_week_start
@@ -477,6 +474,7 @@ app.post('/api/run', sameOrigin, requireDb, requireUser, async (req, res, next) 
     transactionOpen = false;
     const report = {
       weekId: id,
+      weekStart,
       count: problems.length,
       lanes,
       geographies: [...geos],

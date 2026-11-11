@@ -99,13 +99,22 @@ function renderWeek(week) {
   if (!week) {
     $('#week-state').textContent = 'No week yet. Run your week when you are ready.';
     elements.run.disabled = false;
+    elements.run.textContent = 'Run my week';
     return;
   }
-  $('#week-state').textContent = week.state === 'partial' ? 'Partial week. The set has fewer than 12 problems.' : `Week of ${week.week_start}`;
-  elements.run.disabled = true;
+  const weekStart = String(week.week_start).slice(0, 10);
+  $('#week-state').textContent = week.state === 'partial' ? 'Partial week. The set has fewer than 12 problems.' : `Week of ${weekStart}`;
+  elements.run.disabled = false;
+  elements.run.textContent = weekStart === currentWeekStart() ? 'Run this week again' : 'Run my week';
   for (const problem of week.problems || []) renderCard(problem);
-  $('#run-week').textContent = 'Week already run';
   showReport(week);
+}
+
+function currentWeekStart() {
+  const date = new Date();
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  return date.toISOString().slice(0, 10);
 }
 
 function renderCard(problem) {
@@ -335,7 +344,7 @@ async function onRun() {
   try {
     const result = await request('/api/run', { method: 'POST', body: '{}' });
     const report = result.report;
-    $('#week-state').textContent = `Week of ${new Date().toISOString().slice(0, 10)}`;
+    $('#week-state').textContent = `Week of ${report.weekStart}`;
     latestWeek = {
       id: report.weekId,
       problems: report.problems.map((problem) => ({ ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle })),
@@ -345,7 +354,7 @@ async function onRun() {
     const reportWeek = {
       id: report.weekId,
       state: report.count < 12 ? 'partial' : 'ready',
-      week_start: new Date().toISOString().slice(0, 10),
+      week_start: report.weekStart,
       search_queries: report.searchQueries,
       problems: report.problems.map((problem) => ({
         ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle,
@@ -356,7 +365,8 @@ async function onRun() {
     $('#report-geos').textContent = `Places: ${report.geographies.join(', ')}.`;
     $('#query-privacy').textContent = `Privacy check: ${report.profileTextInSearchQueries ? 'fail' : 'pass'}. Profile text was not included in search queries.`;
     latestWeek = reportWeek;
-    elements.run.textContent = 'Week already run';
+    elements.run.disabled = false;
+    elements.run.textContent = 'Run this week again';
     showNotice('Your week is ready. Ratings save when you choose them.');
   } catch (error) {
     showNotice(error.message);

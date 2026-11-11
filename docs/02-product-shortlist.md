@@ -44,7 +44,7 @@ Position against the set: gated by founder fit; sourced from this week's events 
 
 ## 5. Price Model (Test Proposal)
 
-Trial: Week one free. The Product's key pays the AI cost. Hard caps apply: one weekly cycle, a set number of deep dives, a set cost cap per user. Cap values are set in the SRS.
+Trial: Week one free. The Product's key pays the AI cost. Hard caps apply to weekly run calls, deep dives, and total cost per user. A user may start manual runs between scheduled weekly runs while within those caps. Cap values are set in the SRS.
 
 Paid: Flat monthly fee. Test price range: $12 to $20 per month. Basis: low cost rivals sit near $10 to $19 per month; the Product must stay far below IdeaBrowser's yearly price point. The user pays their own AI cost after trial through BYOK. The Product's fee covers hosting, scheduling, data, and support.
 

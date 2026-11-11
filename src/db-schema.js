@@ -54,6 +54,7 @@ async function ensureSchema(pool) {
       PRIMARY KEY (user_id, week_start)
     );
     ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cost_usd numeric(12,6) NOT NULL DEFAULT 0;
+    ALTER TABLE weeks DROP CONSTRAINT IF EXISTS weeks_user_id_week_start_key;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
     ALTER TABLE ratings ALTER COLUMN interest DROP NOT NULL;
