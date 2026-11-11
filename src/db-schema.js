@@ -50,6 +50,8 @@ async function ensureSchema(pool) {
       PRIMARY KEY (user_id, week_start)
     );
     ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cost_usd numeric(12,6) NOT NULL DEFAULT 0;
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
     CREATE INDEX IF NOT EXISTS problems_week_user_idx ON problems(week_id, user_id);
   `);
 }
