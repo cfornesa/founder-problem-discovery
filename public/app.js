@@ -108,6 +108,7 @@ function renderCard(problem) {
   card.className = 'problem-card';
   appendText(card, 'h3', problem.title);
   appendText(card, 'p', problem.statement);
+  if (problem.first_move) appendText(card, 'p', problem.first_move, 'first-move');
   const why = `Why you: This needs ${problem.gate_facts.join(' and ')}.`;
   appendText(card, 'p', why, 'gate-line');
   const article = problem.lead_article || {};
