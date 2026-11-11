@@ -7,6 +7,7 @@ const elements = {
 let clerk;
 let savedProfile = null;
 let latestWeek = null;
+let loadedUserId = null;
 const notMeReasons = [
   ['too_big', 'Too big'], ['no_energy', 'No energy'], ['wrong_market', 'Wrong market'],
   ['wrong_skill', 'Wrong skill'], ['bad_timing', 'Bad timing'],
@@ -375,6 +376,7 @@ async function setup() {
   await clerk.load();
   const refresh = async () => {
     if (!clerk.user) {
+      loadedUserId = null;
       elements.app.hidden = true;
       elements.signIn.hidden = false;
       const link = document.createElement('a');
@@ -386,6 +388,14 @@ async function setup() {
     }
     elements.signIn.hidden = true;
     elements.app.hidden = false;
+    const accountChanged = clerk.user.id !== loadedUserId;
+    if (accountChanged) {
+      loadedUserId = clerk.user.id;
+      savedProfile = null;
+      elements.profileStart.hidden = true;
+      elements.profileEdit.hidden = true;
+      elements.week.hidden = true;
+    }
     const email = clerk.user.primaryEmailAddress?.emailAddress || 'Signed in';
     $('#account-label').textContent = email;
     if (!$('#edit-profile')) {
@@ -402,7 +412,7 @@ async function setup() {
       });
       $('.account-row').prepend(edit);
     }
-    await loadAccount();
+    if (accountChanged) await loadAccount();
     if (!status.database) showNotice('The database is not set up yet.');
     else if (!status.generation) showNotice('The AI provider is not set up yet.');
   };
