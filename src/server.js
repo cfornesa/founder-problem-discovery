@@ -29,6 +29,7 @@ const pool = process.env.DATABASE_URL
 let dbReady = false;
 
 const laneNames = ['Novel', 'Interest', 'Project'];
+const notMeReasons = ['too_big', 'no_energy', 'wrong_market', 'wrong_skill', 'bad_timing'];
 const topicSeeds = [
   'public health access', 'housing permits', 'climate adaptation', 'local transport',
   'small business procurement', 'workforce training', 'food systems', 'public arts',
@@ -355,6 +356,16 @@ app.post('/api/run', sameOrigin, requireDb, requireUser, async (req, res, next) 
     if (existing.rowCount) return res.status(409).json({ error: 'You have already run this week.', weekId: existing.rows[0].id });
 
     const geo = geographies(profile);
+    const notMeResult = await pool.query(
+      `SELECT p.title, p.who_has_it, r.not_me_week_start
+       FROM ratings r JOIN problems p ON p.id = r.problem_id AND p.user_id = r.user_id
+       WHERE r.user_id = $1 AND r.not_me = true AND r.not_me_week_start IS NOT NULL`, [req.userId],
+    );
+    const activeNotMe = notMeResult.rows.filter((mark) => {
+      const markedWeek = new Date(mark.not_me_week_start).toISOString().slice(0, 10);
+      const weeksAfter = (Date.parse(`${weekStart}T00:00:00Z`) - Date.parse(`${markedWeek}T00:00:00Z`)) / (7 * dayMs);
+      return weeksAfter === 1 || weeksAfter === 2;
+    });
     const searchTasks = [];
     for (let index = 0; index < topicSeeds.length; index += 1) {
       searchTasks.push({ topic: topicSeeds[index], geography: geo[index % geo.length] });
@@ -401,7 +412,8 @@ app.post('/api/run', sameOrigin, requireDb, requireUser, async (req, res, next) 
         const factRepair = previous.drops.bad_fact_references > 0 ? ` For bad_fact_references, ${factLabelRange}.` : '';
         const shapeRepair = previous.drops.bad_problem_shape > 0 ? ' For bad_problem_shape, state the problem first: who is blocked, what blocks them, and what a solution changes; the article is evidence only.' : '';
         const firstMoveRepair = previous.drops.bad_first_move > 0 ? ' For bad_first_move, give one action, one named target or source, and a whole-number time under two hours.' : '';
-        attemptPayload.repair = `The last attempt returned ${previous.candidates} candidates and ${previous.valid} passed. The main failed rules were ${repairRules}.${factRepair}${shapeRepair}${firstMoveRepair} Fix those rules. Return a full fresh set of 16 problems.`;
+        const notMeRepair = previous.drops.not_me_repeat > 0 ? ' A repeated form marked Not me is excluded; offer a different problem.' : '';
+        attemptPayload.repair = `The last attempt returned ${previous.candidates} candidates and ${previous.valid} passed. The main failed rules were ${repairRules}.${factRepair}${shapeRepair}${firstMoveRepair}${notMeRepair} Fix those rules. Return a full fresh set of 16 problems.`;
       }
       let response;
       try {
@@ -413,7 +425,15 @@ app.post('/api/run', sameOrigin, requireDb, requireUser, async (req, res, next) 
       totalCostUsd = Number((totalCostUsd + response.costUsd).toFixed(6));
       const candidates = Array.isArray(response.value?.problems) ? response.value.problems : [];
       const validated = validateProblems(candidates, articles, profile, geo);
-      for (const problem of validated.problems) {
+      const filteredProblems = validated.problems.filter((problem) => {
+        const title = normalizeForm(problem.title);
+        const whoHasIt = normalizeForm(problem.whoHasIt);
+        const repeats = activeNotMe.some((mark) => title === normalizeForm(mark.title) || (whoHasIt && whoHasIt === normalizeForm(mark.who_has_it)));
+        if (repeats) validated.drops.not_me_repeat += 1;
+        return !repeats;
+      });
+      validated.problems = filteredProblems;
+      for (const problem of filteredProblems) {
         const key = `${problem.sourceIndex}:${problem.title.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ')}`;
         if (!merged.has(key)) merged.set(key, problem);
       }
@@ -480,7 +500,7 @@ function validateProblems(candidates, articles, profile, geographiesAvailable) {
   const result = [];
   const badRefs = [];
   const factLabels = new Map(profile.facts.map((_, index) => [factLabel(index), index]));
-  const drops = { bad_or_missing_article: 0, stale_article: 0, bad_lane: 0, bad_geography: 0, bad_fact_references: 0, missing_title_or_statement: 0, bad_problem_shape: 0, bad_first_move: 0 };
+  const drops = { bad_or_missing_article: 0, stale_article: 0, bad_lane: 0, bad_geography: 0, bad_fact_references: 0, missing_title_or_statement: 0, bad_problem_shape: 0, bad_first_move: 0, not_me_repeat: 0 };
   for (const raw of candidates) {
     const sourceIndex = raw.sourceIndex;
     const article = articles[sourceIndex];
@@ -594,6 +614,10 @@ function selectWeek(poolItems) {
 
 function articlesDate(problem) { return problem.articleDate || new Date().toISOString(); }
 
+function normalizeForm(value) {
+  return String(value || '').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
 function withinOneOfThirds(lanes, count) {
   const target = count / 3;
   return laneNames.every((lane) => Math.abs(lanes[lane] - target) <= 1);
@@ -609,11 +633,18 @@ app.get('/api/weeks/latest', requireDb, requireUser, async (req, res, next) => {
     const row = week.rows[0];
     const problems = await pool.query(
       `SELECT p.id, p.title, p.who_has_it, p.statement, p.first_move, p.gate_facts, p.lane, p.geography, p.tags, p.lead_article,
-              r.interest AS rating
+              r.interest AS rating, r.priority, COALESCE(r.not_me, false) AS not_me, r.not_me_reason
        FROM problems p LEFT JOIN ratings r ON r.user_id = p.user_id AND r.problem_id = p.id
-       WHERE p.week_id = $1 AND p.user_id = $2 ORDER BY p.created_at ASC`, [row.id, req.userId],
+       WHERE p.week_id = $1 AND p.user_id = $2
+       ORDER BY r.priority ASC NULLS LAST, p.created_at ASC`, [row.id, req.userId],
     );
-    res.json({ week: { ...row, problems: problems.rows } });
+    const reasonCounts = await pool.query(
+      `SELECT not_me_reason, count(*)::int AS count FROM ratings
+       WHERE user_id = $1 AND not_me = true AND not_me_reason IS NOT NULL GROUP BY not_me_reason`, [req.userId],
+    );
+    const notMeCounts = Object.fromEntries(notMeReasons.map((reason) => [reason, 0]));
+    for (const count of reasonCounts.rows) notMeCounts[count.not_me_reason] = count.count;
+    res.json({ week: { ...row, problems: problems.rows }, notMeCounts });
   } catch (error) { next(error); }
 });
 
@@ -629,6 +660,57 @@ app.put('/api/problems/:id/rating', sameOrigin, requireDb, requireUser, async (r
     );
     if (!saved.rowCount) return res.status(404).json({ error: 'This problem was not found in your account.' });
     res.json({ rating: saved.rows[0].interest, saved: true });
+  } catch (error) { next(error); }
+});
+
+app.put('/api/weeks/:id/priority', sameOrigin, requireDb, requireUser, async (req, res, next) => {
+  const problemIds = req.body?.problemIds;
+  if (!Array.isArray(problemIds) || problemIds.some((id) => typeof id !== 'string') || new Set(problemIds).size !== problemIds.length) {
+    return res.status(400).json({ error: 'Send the full ordered list of problem ids for this week.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const owned = await client.query(
+      `SELECT id FROM problems WHERE week_id = $1 AND user_id = $2 ORDER BY created_at ASC FOR UPDATE`, [req.params.id, req.userId],
+    );
+    if (!owned.rowCount || owned.rowCount !== problemIds.length || owned.rows.some((row) => !problemIds.includes(row.id))) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'This ordered list does not match your week.' });
+    }
+    for (let index = 0; index < problemIds.length; index += 1) {
+      await client.query(
+        `INSERT INTO ratings (user_id, problem_id, priority) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, problem_id) DO UPDATE SET priority = EXCLUDED.priority, updated_at = now()`,
+        [req.userId, problemIds[index], index + 1],
+      );
+    }
+    await client.query('COMMIT');
+    res.json({ saved: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(error);
+  } finally { client.release(); }
+});
+
+app.put('/api/problems/:id/not-me', sameOrigin, requireDb, requireUser, async (req, res, next) => {
+  try {
+    const notMe = req.body?.notMe;
+    if (typeof notMe !== 'boolean') return res.status(400).json({ error: 'Choose whether this problem is marked Not me.' });
+    const reason = req.body?.reason;
+    if (notMe && !notMeReasons.includes(reason)) return res.status(400).json({ error: 'Choose one of the five Not me reasons.' });
+    const saved = await pool.query(
+      `INSERT INTO ratings (user_id, problem_id, not_me, not_me_reason, not_me_week_start)
+       SELECT $1, p.id, $3, $4, CASE WHEN $3 THEN $5::date ELSE NULL END
+       FROM problems p WHERE p.id = $2 AND p.user_id = $1
+       ON CONFLICT (user_id, problem_id) DO UPDATE SET
+         not_me = EXCLUDED.not_me, not_me_reason = EXCLUDED.not_me_reason,
+         not_me_week_start = EXCLUDED.not_me_week_start, updated_at = now()
+       RETURNING not_me, not_me_reason`,
+      [req.userId, req.params.id, notMe, notMe ? reason : null, startOfWeek()],
+    );
+    if (!saved.rowCount) return res.status(404).json({ error: 'This problem was not found in your account.' });
+    res.json({ notMe: saved.rows[0].not_me, reason: saved.rows[0].not_me_reason, saved: true });
   } catch (error) { next(error); }
 });
 

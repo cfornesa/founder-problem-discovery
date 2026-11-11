@@ -7,6 +7,10 @@ const elements = {
 let clerk;
 let savedProfile = null;
 let latestWeek = null;
+const notMeReasons = [
+  ['too_big', 'Too big'], ['no_energy', 'No energy'], ['wrong_market', 'Wrong market'],
+  ['wrong_skill', 'Wrong skill'], ['bad_timing', 'Bad timing'],
+];
 
 function showNotice(message = '') {
   elements.notice.textContent = message;
@@ -132,6 +136,44 @@ function renderCard(problem) {
   appendText(marks, 'span', problem.lane);
   appendText(marks, 'span', problem.geography);
   card.append(marks);
+  const index = (latestWeek?.problems || []).findIndex((item) => item.id === problem.id);
+  const orderControls = document.createElement('div');
+  orderControls.className = 'priority-controls';
+  const up = document.createElement('button');
+  up.className = 'button button-quiet';
+  up.type = 'button';
+  up.textContent = 'Move up';
+  up.setAttribute('aria-label', 'Move problem up');
+  up.disabled = index <= 0;
+  up.addEventListener('click', () => moveProblem(problem.id, -1));
+  const down = document.createElement('button');
+  down.className = 'button button-quiet';
+  down.type = 'button';
+  down.textContent = 'Move down';
+  down.setAttribute('aria-label', 'Move problem down');
+  down.disabled = index < 0 || index >= (latestWeek?.problems || []).length - 1;
+  down.addEventListener('click', () => moveProblem(problem.id, 1));
+  orderControls.append(up, down);
+  card.append(orderControls);
+  const notMeControls = document.createElement('div');
+  notMeControls.className = 'not-me-controls';
+  if (problem.not_me) {
+    appendText(notMeControls, 'span', `Marked Not me — ${notMeReasons.find(([value]) => value === problem.not_me_reason)?.[1] || ''}`, 'not-me-state');
+    const undo = document.createElement('button');
+    undo.className = 'button button-quiet';
+    undo.type = 'button';
+    undo.textContent = 'Undo Not me';
+    undo.addEventListener('click', () => saveNotMe(problem.id, false));
+    notMeControls.append(undo);
+  } else {
+    const mark = document.createElement('button');
+    mark.className = 'button button-quiet';
+    mark.type = 'button';
+    mark.textContent = 'Not me';
+    mark.addEventListener('click', () => showNotMeReasons(problem.id, notMeControls));
+    notMeControls.append(mark);
+  }
+  card.append(notMeControls);
   const rating = document.createElement('div');
   rating.className = 'rating';
   const label = document.createElement('span');
@@ -153,6 +195,60 @@ function renderCard(problem) {
   rating.append(buttons);
   card.append(rating);
   elements.cards.append(card);
+}
+
+async function moveProblem(problemId, offset) {
+  if (!latestWeek?.id) return;
+  const ordered = [...latestWeek.problems];
+  const index = ordered.findIndex((problem) => problem.id === problemId);
+  const nextIndex = index + offset;
+  if (index < 0 || nextIndex < 0 || nextIndex >= ordered.length) return;
+  [ordered[index], ordered[nextIndex]] = [ordered[nextIndex], ordered[index]];
+  try {
+    await request(`/api/weeks/${encodeURIComponent(latestWeek.id)}/priority`, {
+      method: 'PUT', body: JSON.stringify({ problemIds: ordered.map((problem) => problem.id) }),
+    });
+    latestWeek.problems = ordered;
+    renderWeek(latestWeek);
+    showNotice('Priority saved.');
+  } catch (error) { showNotice(error.message); }
+}
+
+function showNotMeReasons(problemId, parent) {
+  parent.replaceChildren();
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Choose a Not me reason');
+  const initial = document.createElement('option');
+  initial.value = '';
+  initial.textContent = 'Choose a reason';
+  select.append(initial);
+  for (const [value, label] of notMeReasons) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    select.append(option);
+  }
+  const save = document.createElement('button');
+  save.className = 'button button-quiet';
+  save.type = 'button';
+  save.textContent = 'Save reason';
+  save.addEventListener('click', () => {
+    if (select.value) saveNotMe(problemId, true, select.value);
+    else showNotice('Choose one reason.');
+  });
+  parent.append(select, save);
+}
+
+async function saveNotMe(problemId, notMe, reason = null) {
+  try {
+    await request(`/api/problems/${encodeURIComponent(problemId)}/not-me`, {
+      method: 'PUT', body: JSON.stringify({ notMe, reason }),
+    });
+    const data = await request('/api/weeks/latest');
+    latestWeek = data.week;
+    renderWeek(latestWeek);
+    showNotice(notMe ? 'Not me mark saved.' : 'Not me mark cleared.');
+  } catch (error) { showNotice(error.message); }
 }
 
 async function saveRating(problemId, value, buttons) {
@@ -239,11 +335,14 @@ async function onRun() {
     const result = await request('/api/run', { method: 'POST', body: '{}' });
     const report = result.report;
     $('#week-state').textContent = `Week of ${new Date().toISOString().slice(0, 10)}`;
+    latestWeek = {
+      id: report.weekId,
+      problems: report.problems.map((problem) => ({ ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle })),
+    };
     elements.cards.replaceChildren();
-    for (const problem of report.problems) {
-      renderCard({ ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle });
-    }
+    for (const problem of latestWeek.problems) renderCard(problem);
     const reportWeek = {
+      id: report.weekId,
       state: report.count < 12 ? 'partial' : 'ready',
       week_start: new Date().toISOString().slice(0, 10),
       search_queries: report.searchQueries,

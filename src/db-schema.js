@@ -35,7 +35,11 @@ async function ensureSchema(pool) {
     CREATE TABLE IF NOT EXISTS ratings (
       user_id text NOT NULL,
       problem_id text NOT NULL,
-      interest smallint NOT NULL CHECK (interest BETWEEN 1 AND 5),
+      interest smallint CHECK (interest BETWEEN 1 AND 5),
+      priority integer,
+      not_me boolean NOT NULL DEFAULT false,
+      not_me_reason text,
+      not_me_week_start date,
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (user_id, problem_id),
       FOREIGN KEY (problem_id, user_id) REFERENCES problems(id, user_id) ON DELETE CASCADE
@@ -52,6 +56,16 @@ async function ensureSchema(pool) {
     ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cost_usd numeric(12,6) NOT NULL DEFAULT 0;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
+    ALTER TABLE ratings ALTER COLUMN interest DROP NOT NULL;
+    ALTER TABLE ratings ADD COLUMN IF NOT EXISTS priority integer;
+    ALTER TABLE ratings ADD COLUMN IF NOT EXISTS not_me boolean NOT NULL DEFAULT false;
+    ALTER TABLE ratings ADD COLUMN IF NOT EXISTS not_me_reason text;
+    ALTER TABLE ratings ADD COLUMN IF NOT EXISTS not_me_week_start date;
+    DO $$ BEGIN
+      ALTER TABLE ratings ADD CONSTRAINT ratings_not_me_reason_check
+        CHECK (not_me_reason IS NULL OR not_me_reason IN ('too_big', 'no_energy', 'wrong_market', 'wrong_skill', 'bad_timing'));
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END $$;
     CREATE INDEX IF NOT EXISTS problems_week_user_idx ON problems(week_id, user_id);
   `);
 }
