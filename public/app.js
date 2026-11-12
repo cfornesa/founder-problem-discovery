@@ -8,6 +8,7 @@ const elements = {
   settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'),
   ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'),
   clearIdeaFilter: $('#clear-idea-filter'),
+  backlog: $('#backlog-view'), backlogList: $('#backlog-list'), gauge: $('#gauge-view'), gaugeIntents: $('#gauge-intents'), gaugeTags: $('#gauge-tags'),
 };
 let clerk;
 let savedProfile = null;
@@ -512,16 +513,67 @@ function renderIdeas(clusters) {
   }
   const statusLabels = { picked: 'Picked', own: 'Your project', unchosen: 'Not chosen' };
   const visibleIdeas = ideasData.filter((idea) => !ideaFilter || [idea.mechanismTag, idea.audienceTag].some((tag) => String(tag || '').trim().toLowerCase() === ideaFilter));
-  for (const idea of visibleIdeas) {
-    const card = document.createElement('article'); card.className = 'idea-card';
-    appendText(card, 'h3', idea.currentText);
-    if (idea.edited) appendText(card, 'span', 'Edited', 'edited-mark');
-    appendText(card, 'p', idea.title, 'idea-problem-title');
-    appendText(card, 'p', `${idea.origin === 'user' ? 'Your own' : roleLabels[idea.role] || idea.role} · ${statusLabels[idea.status] || idea.status}`, 'quiet');
-    const tags = document.createElement('div'); tags.className = 'tags';
-    for (const tag of [idea.mechanismTag, idea.audienceTag]) if (tag) appendText(tags, 'span', tag, 'tag');
-    card.append(tags); elements.ideasList.append(card);
+  const byRating = (list) => list.map((idea, index) => ({ idea, index }))
+    .sort((a, b) => (b.idea.rankRating ?? 0) - (a.idea.rankRating ?? 0) || a.index - b.index).map((entry) => entry.idea);
+  const sections = [
+    ['Your picks and own ideas', visibleIdeas.filter((idea) => idea.status === 'picked' || idea.status === 'own')],
+    ['Not chosen yet', visibleIdeas.filter((idea) => idea.status === 'unchosen')],
+  ];
+  for (const [heading, list] of sections) {
+    if (!list.length) continue;
+    appendText(elements.ideasList, 'h3', heading, 'idea-section-title');
+    for (const idea of byRating(list)) {
+      const card = document.createElement('article'); card.className = 'idea-card';
+      appendText(card, 'h3', idea.currentText);
+      if (idea.edited) appendText(card, 'span', 'Edited', 'edited-mark');
+      appendText(card, 'p', idea.title, 'idea-problem-title');
+      appendText(card, 'p', `${idea.origin === 'user' ? 'Your own' : roleLabels[idea.role] || idea.role} · ${statusLabels[idea.status] || idea.status}`, 'quiet');
+      const tags = document.createElement('div'); tags.className = 'tags';
+      for (const tag of [idea.mechanismTag, idea.audienceTag]) if (tag) appendText(tags, 'span', tag, 'tag');
+      card.append(tags); elements.ideasList.append(card);
+    }
   }
+}
+
+async function openBacklog() {
+  try {
+    const data = await request('/api/backlog');
+    elements.backlogList.replaceChildren();
+    const items = data.items || [];
+    if (!items.length) appendText(elements.backlogList, 'p', 'Nothing here yet. Ideas you pick, write, or rate 4 or 5 will appear here.', 'quiet');
+    for (const item of items) {
+      const card = document.createElement('article'); card.className = 'idea-card';
+      appendText(card, 'h3', item.text);
+      if (item.edited) appendText(card, 'span', 'Edited', 'edited-mark');
+      appendText(card, 'p', item.problemTitle, 'idea-problem-title');
+      appendText(card, 'p', item.roleLabel, 'quiet');
+      appendText(card, 'p', item.reason, 'quiet');
+      if (item.priorityPlace !== null && item.priorityPlace !== undefined) appendText(card, 'p', `Your priority place ${item.priorityPlace}`, 'quiet');
+      elements.backlogList.append(card);
+    }
+    elements.week.hidden = true; elements.ideas.hidden = true; elements.backlog.hidden = false;
+  } catch (error) { showNotice(error.message); }
+}
+
+function gaugeRow(name, row) {
+  const card = document.createElement('article'); card.className = 'idea-card';
+  appendText(card, 'h3', name);
+  appendText(card, 'p', `Stated: ${row.stated}`, 'quiet');
+  appendText(card, 'p', `Shown: ${row.shown}`, 'quiet');
+  if (row.note) appendText(card, 'p', row.note);
+  return card;
+}
+
+async function openGauge() {
+  try {
+    const data = await request('/api/gauge');
+    elements.gaugeIntents.replaceChildren(); elements.gaugeTags.replaceChildren();
+    for (const row of data.intents || []) elements.gaugeIntents.append(gaugeRow(optionIntentLabels[row.intent] || row.intent, row));
+    const tags = data.tags || [];
+    if (!tags.length) appendText(elements.gaugeTags, 'p', 'No tags carry signal yet. Tags appear here as you rate, pick, and write.', 'quiet');
+    for (const row of tags) elements.gaugeTags.append(gaugeRow(row.tag, row));
+    elements.week.hidden = true; elements.gauge.hidden = false;
+  } catch (error) { showNotice(error.message); }
 }
 
 function showReport(week) {
@@ -724,6 +776,11 @@ async function setup() {
   elements.saveSettings.addEventListener('click', saveSettings);
   elements.setSelect.addEventListener('change', () => selectSet(elements.setSelect.value).catch((error) => showNotice(error.message)));
   $('#open-ideas').addEventListener('click', openIdeas);
+  $('#open-backlog').addEventListener('click', openBacklog);
+  $('#open-gauge').addEventListener('click', openGauge);
+  $('#ideas-to-backlog').addEventListener('click', openBacklog);
+  $('#back-from-backlog').addEventListener('click', () => { elements.backlog.hidden = true; elements.week.hidden = false; });
+  $('#back-from-gauge').addEventListener('click', () => { elements.gauge.hidden = true; elements.week.hidden = false; });
   elements.openSettings.addEventListener('click', () => { elements.week.hidden = true; elements.settingsView.hidden = false; });
   elements.backFromSettings.addEventListener('click', () => { elements.settingsView.hidden = true; elements.week.hidden = false; });
   $('#back-to-sets').addEventListener('click', () => { elements.ideas.hidden = true; elements.week.hidden = false; });

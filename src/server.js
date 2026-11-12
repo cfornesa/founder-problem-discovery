@@ -7,6 +7,7 @@ import express from 'express';
 import { clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
+import { computeBacklog as readBacklog, computeGauge as readGauge } from './learning.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -901,19 +902,29 @@ async function optionCounts(userId, problemIds) {
   return { roleCounts, intentCounts };
 }
 
+app.get('/api/backlog', requireDb, requireUser, async (req, res, next) => {
+  try { res.json(await readBacklog(pool, req.userId)); } catch (error) { next(error); }
+});
+
+app.get('/api/gauge', requireDb, requireUser, async (req, res, next) => {
+  try { res.json(await readGauge(pool, req.userId)); } catch (error) { next(error); }
+});
+
 app.get('/api/ideas', requireDb, requireUser, async (req, res, next) => {
   try {
     const result = await pool.query(`SELECT o.id, o.problem_id, o.role, o.origin, o.text, o.mechanism_tag, o.audience_tag, o.intent,
-        p.title AS problem_title, d.kind AS decision_kind, d.id AS decision_id,
+        p.title AS problem_title, r.interest AS rank_rating, d.kind AS decision_kind, d.id AS decision_id,
         (d.option_id = o.id AND d.kind = 'pick') AS picked,
         (d.option_id = o.id AND d.kind = 'own') AS owned,
         (e.id IS NOT NULL) AS edited, COALESCE(e.after_text, o.text) AS current_text
       FROM options o JOIN problems p ON p.id = o.problem_id AND p.user_id = o.user_id
+      LEFT JOIN ratings r ON r.user_id = p.user_id AND r.problem_id = p.id
       LEFT JOIN decisions d ON d.problem_id = o.problem_id AND d.user_id = o.user_id AND d.is_current = true
       LEFT JOIN LATERAL (SELECT oe.id, oe.after_text FROM option_edits oe WHERE oe.decision_id = d.id AND oe.option_id = o.id ORDER BY oe.created_at DESC, oe.id DESC LIMIT 1) e ON true
       WHERE o.user_id = $1 ORDER BY o.created_at, o.id`, [req.userId]);
     const ideas = result.rows.map((row) => ({ id: row.id, problemId: row.problem_id, currentText: row.current_text, edited: row.edited,
       role: row.role, origin: row.origin, mechanismTag: row.mechanism_tag, audienceTag: row.audience_tag, intent: row.intent, title: row.problem_title,
+      rankRating: row.rank_rating == null ? null : Number(row.rank_rating),
       status: row.picked ? 'picked' : row.owned ? 'own' : 'unchosen' }));
     const clusters = new Map();
     for (const idea of ideas) {

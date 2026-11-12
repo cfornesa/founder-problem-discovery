@@ -81,6 +81,8 @@
             <button id="run-week" class="button" type="button">Run a new set</button>
           </div>
           <button id="open-ideas" class="button button-quiet" type="button">Project Ideas</button>
+          <button id="open-backlog" class="button button-quiet" type="button">Backlog</button>
+          <button id="open-gauge" class="button button-quiet" type="button">Interest Gauge</button>
           <button id="open-settings" class="button button-quiet" type="button">Run settings</button>
           <p id="older-set-notice" class="notice" hidden>Older set. You can view it. Actions apply to your latest set only.</p>
           <section id="run-report" class="report panel" aria-labelledby="report-title" hidden>
@@ -108,11 +110,29 @@
           <div class="week-heading">
             <div><h2>Project Ideas</h2><p class="quiet">Projects you picked or made across your sets.</p></div>
             <button id="back-to-sets" class="button button-quiet" type="button">Back to your sets</button>
+            <button id="ideas-to-backlog" class="button button-quiet" type="button">Backlog</button>
           </div>
           <div id="idea-clusters" class="idea-clusters"></div>
           <button id="clear-idea-filter" class="button button-quiet" type="button" hidden>Clear filter</button>
           <p id="ideas-empty" class="quiet" hidden>No project ideas yet. Choose a project from a problem set.</p>
           <div id="ideas-list" class="ideas-list"></div>
+        </section>
+        <section id="backlog-view" hidden>
+          <div class="week-heading">
+            <div><h2>Backlog</h2><p class="quiet">Ideas you picked, wrote, or rated 4 or 5.</p></div>
+            <button id="back-from-backlog" class="button button-quiet" type="button">Back to your sets</button>
+          </div>
+          <div id="backlog-list" class="ideas-list"></div>
+        </section>
+        <section id="gauge-view" hidden>
+          <div class="week-heading">
+            <div><h2>Interest Gauge</h2><p class="quiet">What you say, next to what your choices show.</p></div>
+            <button id="back-from-gauge" class="button button-quiet" type="button">Back to your sets</button>
+          </div>
+          <h3>Your projects are for</h3>
+          <div id="gauge-intents" class="ideas-list"></div>
+          <h3>Tags</h3>
+          <div id="gauge-tags" class="ideas-list"></div>
         </section>
         <section id="settings-view" hidden>
           <div class="week-heading">
