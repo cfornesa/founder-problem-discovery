@@ -779,11 +779,6 @@ async function readWeek(userId, id) {
   return { week: { ...row, readOnly: latest.rows[0]?.id !== id, problems: problems.rows }, notMeCounts };
 }
 
-app.get('/api/weeks/:id', requireDb, requireUser, async (req, res, next) => {
-  try { const result = await readWeek(req.userId, req.params.id); if (!result) return res.status(404).json({ error: 'This set was not found in your account.' }); res.json(result); }
-  catch (error) { next(error); }
-});
-
 app.get('/api/weeks/latest', requireDb, requireUser, async (req, res, next) => {
   try {
     const latest = await pool.query(`SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [req.userId]);
@@ -792,6 +787,11 @@ app.get('/api/weeks/latest', requireDb, requireUser, async (req, res, next) => {
     delete result.week.readOnly;
     res.json(result);
   } catch (error) { next(error); }
+});
+
+app.get('/api/weeks/:id', requireDb, requireUser, async (req, res, next) => {
+  try { const result = await readWeek(req.userId, req.params.id); if (!result) return res.status(404).json({ error: 'This set was not found in your account.' }); res.json(result); }
+  catch (error) { next(error); }
 });
 
 async function isLatestProblem(userId, problemId) {
