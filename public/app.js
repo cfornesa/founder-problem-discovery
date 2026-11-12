@@ -5,6 +5,8 @@ const elements = {
   report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), cadence: $('#cadence-days'), share: $('#profile-share'),
   shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
   settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'),
+  ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'),
+  clearIdeaFilter: $('#clear-idea-filter'),
 };
 let clerk;
 let savedProfile = null;
@@ -12,6 +14,8 @@ let latestWeek = null;
 let loadedUserId = null;
 let currentWeekReadOnly = false;
 let weekList = [];
+let ideasData = [];
+let ideaFilter = '';
 const notMeReasons = [
   ['too_big', 'Too big'], ['no_energy', 'No energy'], ['wrong_market', 'Wrong market'],
   ['wrong_skill', 'Wrong skill'], ['bad_timing', 'Bad timing'],
@@ -169,22 +173,19 @@ function renderCard(problem) {
   appendText(card, 'h3', problem.title);
   appendText(card, 'p', problem.statement);
   if (problem.direction) appendText(card, 'p', `Direction: ${problem.direction}`, 'direction');
-  if (problem.deliverable) appendText(card, 'p', `You would make: ${problem.deliverable}`, 'deliverable');
+  if (Array.isArray(problem.options) && problem.options.length) renderChoiceBlock(problem, card);
+  else if (problem.deliverable) appendText(card, 'p', `You would make: ${problem.deliverable}`, 'deliverable');
   if (problem.first_move) appendText(card, 'p', problem.first_move, 'first-move');
   const why = `Why you: This needs ${problem.gate_facts.join(' and ')}.`;
   appendText(card, 'p', why, 'gate-line');
   const article = problem.lead_article || {};
-  const source = document.createElement('p');
-  source.className = 'source-line';
-  appendText(source, 'span', 'Lead article: ');
-  const link = document.createElement('a');
-  link.href = article.link;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  link.textContent = article.title || 'Open article';
-  source.append(link);
-  appendText(source, 'span', ` · ${article.publisher || 'Source'} · ${article.date || 'Date unknown'} · News`);
-  card.append(source);
+  if (problem.sources?.length) renderSources(problem.sources, card);
+  else if (article.link) {
+    const source = document.createElement('p'); source.className = 'source-line';
+    appendText(source, 'span', 'Lead article: ');
+    const link = document.createElement('a'); link.href = article.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = article.title || 'Open article'; source.append(link);
+    appendText(source, 'span', ` · ${article.publisher || 'Source'} · ${article.date || 'Date unknown'} · News`); card.append(source);
+  }
   const tags = document.createElement('div');
   tags.className = 'tags';
   for (const tag of problem.tags || []) appendText(tags, 'span', tag, 'tag');
@@ -254,6 +255,149 @@ function renderCard(problem) {
   card.append(rating);
   if (currentWeekReadOnly) card.querySelectorAll('button, select').forEach((control) => { control.disabled = true; });
   elements.cards.append(card);
+}
+
+const roleLabels = { strong: 'Strong fit', unusual: 'Unusual angle', wild: 'Wild card' };
+const reasonLabels = {
+  best_fit: 'Best fit', fastest_to_build: 'Fastest to build', most_novel: 'Most novel', most_useful: 'Most useful',
+  too_big: 'Too big', wrong_audience: 'Wrong audience', too_costly: 'Too costly', too_similar: 'Too similar', not_my_skills: 'Not my skills',
+  all_too_similar: 'All too similar', none_fits_my_skills: 'None fit my skills', wrong_problem: 'Wrong problem', better_angle: 'Better angle', bad_timing: 'Bad timing',
+};
+const failureReasons = ['all_too_similar', 'none_fits_my_skills', 'wrong_problem', 'better_angle', 'too_big', 'bad_timing'];
+
+function renderSources(sources, card) {
+  const section = document.createElement('section'); section.className = 'sources-block';
+  appendText(section, 'h4', 'Sources for this problem.');
+  const typeLabels = { news_article: 'News article', research_paper: 'Research paper', journal_article: 'Journal article', press_release: 'Press release', white_paper: 'White paper', policy_report: 'Policy report', art_publication: 'Art publication', social_post: 'Social post', preprint: 'Preprint' };
+  const trust = { press_release: 'Publisher statement', white_paper: 'Publisher research', preprint: 'Not peer reviewed' };
+  for (const source of sources) {
+    const line = document.createElement('p'); line.className = 'source-line';
+    const link = document.createElement('a'); link.href = source.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = source.title; line.append(link);
+    let date = source.sourceDate ? String(source.sourceDate).slice(0, 10) : 'Date unknown';
+    appendText(line, 'span', ` · ${source.publisher || 'Publisher unknown'} · ${date} · ${typeLabels[source.type] || source.type}`);
+    if (source.paywall === true) appendText(line, 'span', ' · Paywall');
+    if (trust[source.type]) appendText(line, 'span', ` · ${trust[source.type]}`);
+    section.append(line);
+  }
+  card.append(section);
+}
+
+function renderChoiceBlock(problem, card, modeOverride = '') {
+  const block = document.createElement('section'); block.className = 'choice-block'; block.dataset.problemId = problem.id;
+  block.dataset.choiceMode = modeOverride;
+  appendText(block, 'h4', 'Choose a project for this problem.');
+  const decision = problem.decision;
+  const mode = modeOverride || card?.dataset.choiceMode || '';
+  const selected = decision?.optionId;
+  const group = document.createElement('fieldset'); group.className = 'option-group';
+  const legend = document.createElement('legend'); legend.textContent = 'Project options'; group.append(legend);
+  for (const [index, option] of (problem.options || []).filter((item) => item.origin === 'model').sort((a, b) => a.position - b.position).entries()) {
+    const row = document.createElement(decision?.kind === 'none' && mode !== 'change' ? 'div' : 'label'); row.className = 'option-row';
+    if (decision?.kind === 'none' && mode !== 'change') row.classList.add('option-muted');
+    if (!currentWeekReadOnly && (!decision || mode === 'change')) {
+      const input = document.createElement('input'); input.type = 'radio'; input.name = `choice-${problem.id}`; input.value = option.id;
+      input.checked = selected === option.id; input.setAttribute('aria-label', `${roleLabels[option.role] || option.role}: ${option.currentText}`);
+      input.addEventListener('change', () => saveDecision(problem, { kind: 'pick', optionId: option.id })); row.append(input);
+    }
+    const details = document.createElement('span'); details.className = 'option-details';
+    const title = decision?.kind === 'pick' && decision.optionId === option.id ? 'Your pick · ' : '';
+    appendText(details, 'strong', `${title}${roleLabels[option.role] || option.role} · ${option.differenceLabel}`);
+    appendText(details, 'span', option.currentText, 'option-text');
+    appendText(details, 'span', `${option.mechanismTag} · ${option.audienceTag}`, 'option-tags');
+    row.append(details); group.append(row);
+    if (decision?.kind === 'pick' && decision.optionId === option.id && !currentWeekReadOnly && mode !== 'change') {
+      const actions = document.createElement('div'); actions.className = 'choice-actions';
+      const edit = document.createElement('button'); edit.className = 'button button-quiet'; edit.type = 'button'; edit.textContent = 'Edit'; edit.addEventListener('click', () => renderCardChoice(problem, 'edit'));
+      const change = document.createElement('button'); change.className = 'button button-quiet'; change.type = 'button'; change.textContent = 'Change'; change.addEventListener('click', () => renderCardChoice(problem, 'change'));
+      actions.append(edit, change); group.append(actions);
+      for (const kind of ['pick_reason', 'pass_reason']) {
+        const chips = document.createElement('div'); chips.className = 'reason-chips';
+        const values = kind === 'pick_reason' ? ['best_fit', 'fastest_to_build', 'most_novel', 'most_useful'] : ['too_big', 'wrong_audience', 'too_costly', 'too_similar', 'not_my_skills'];
+        for (const value of values) {
+          const button = document.createElement('button'); button.type = 'button'; button.className = 'chip-button'; button.textContent = reasonLabels[value];
+          button.setAttribute('aria-pressed', String((decision.chips || []).some((chip) => chip.kind === kind && chip.value === value)));
+          button.addEventListener('click', () => saveChip(decision.id, kind, value, problem)); chips.append(button);
+        }
+        group.append(chips);
+      }
+      if (mode === 'edit') renderEditForm(block, problem, option);
+    }
+  }
+  block.append(group);
+  if (decision?.kind === 'none' && mode !== 'change') {
+    appendText(block, 'p', 'None of these projects fit.', 'decision-state');
+    if (!currentWeekReadOnly) { const change = document.createElement('button'); change.className = 'button button-quiet'; change.type = 'button'; change.textContent = 'Change'; change.addEventListener('click', () => renderCardChoice(problem, 'change')); block.append(change); }
+  }
+  if (decision?.kind === 'own') {
+    appendText(block, 'p', 'Your project', 'decision-state');
+    const ownOption = problem.options.find((option) => option.id === decision.optionId);
+    if (ownOption) {
+      appendText(block, 'p', ownOption.currentText, 'own-project-text');
+      if (!currentWeekReadOnly) {
+        const edit = document.createElement('button'); edit.className = 'button button-quiet'; edit.type = 'button'; edit.textContent = 'Edit'; edit.addEventListener('click', () => renderCardChoice(problem, 'edit-own')); block.append(edit);
+        if (mode === 'edit-own') renderEditForm(block, problem, ownOption);
+      }
+    }
+  }
+  if (!currentWeekReadOnly && !decision) {
+    const actions = document.createElement('div'); actions.className = 'choice-actions';
+    const none = document.createElement('button'); none.className = 'button button-quiet'; none.type = 'button'; none.textContent = 'None of these'; none.addEventListener('click', () => renderCardChoice(problem, 'none'));
+    const own = document.createElement('button'); own.className = 'button button-quiet'; own.type = 'button'; own.textContent = 'Write my own'; own.addEventListener('click', () => renderCardChoice(problem, 'own'));
+    actions.append(none, own); block.append(actions);
+    if (mode === 'none') renderFailureChoices(block, problem);
+    if (mode === 'own') renderOwnForm(block, problem);
+  }
+  card.append(block);
+}
+
+function renderFailureChoices(block, problem) {
+  const list = document.createElement('div'); list.className = 'reason-chips';
+  for (const value of failureReasons) { const button = document.createElement('button'); button.type = 'button'; button.className = 'chip-button'; button.textContent = reasonLabels[value]; button.addEventListener('click', () => saveDecision(problem, { kind: 'none', chip: { value } })); list.append(button); }
+  block.append(list);
+}
+
+function renderOwnForm(block, problem) {
+  const form = document.createElement('form'); form.className = 'own-form';
+  const input = document.createElement('textarea'); input.maxLength = 200; input.required = true; input.rows = 2; input.placeholder = 'The project I would make'; input.setAttribute('aria-label', 'Write your project'); form.append(input);
+  const select = document.createElement('select'); select.required = true; select.setAttribute('aria-label', 'Choose one reason');
+  const empty = document.createElement('option'); empty.value = ''; empty.textContent = 'Choose one reason'; select.append(empty);
+  for (const value of failureReasons) { const option = document.createElement('option'); option.value = value; option.textContent = reasonLabels[value]; select.append(option); }
+  form.append(select);
+  const save = document.createElement('button'); save.className = 'button'; save.type = 'submit'; save.textContent = 'Save my project'; form.append(save);
+  form.addEventListener('submit', (event) => { event.preventDefault(); if (input.value.trim() && select.value) saveDecision(problem, { kind: 'own', ownText: input.value, chip: { value: select.value } }); }); block.append(form);
+}
+
+function renderEditForm(block, problem, option) {
+  const form = document.createElement('form'); form.className = 'edit-form';
+  const input = document.createElement('textarea'); input.maxLength = 200; input.required = true; input.rows = 2; input.value = option.currentText; input.setAttribute('aria-label', 'Edit your project'); form.append(input);
+  const save = document.createElement('button'); save.className = 'button'; save.type = 'submit'; save.textContent = 'Save edit'; form.append(save);
+  const original = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = 'See original'; original.append(summary); appendText(original, 'p', option.text); form.append(original);
+  form.addEventListener('submit', async (event) => { event.preventDefault(); try { const result = await request(`/api/decisions/${encodeURIComponent(problem.decision.id)}/edit`, { method: 'POST', body: JSON.stringify({ afterText: input.value }) }); problem.options = problem.options.map((item) => item.id === result.option.id ? result.option : item); renderCardChoice(problem, ''); } catch (error) { showNotice(error.message); } }); block.append(form);
+}
+
+function renderCardChoice(problem, modeOverride) {
+  const card = [...elements.cards.querySelectorAll('.problem-card')].find((node) => node.querySelector('.choice-block')?.dataset.problemId === problem.id);
+  if (!card) return;
+  const old = card.querySelector('.choice-block'); const mode = modeOverride === undefined ? old?.dataset.choiceMode || '' : modeOverride;
+  const replacement = document.createElement('div'); replacement.className = 'choice-holder';
+  renderChoiceBlock(problem, replacement, mode);
+  const next = replacement.firstElementChild; old.replaceWith(next);
+}
+
+async function saveDecision(problem, payload) {
+  try {
+    const result = await request(`/api/problems/${encodeURIComponent(problem.id)}/decision`, { method: 'POST', body: JSON.stringify(payload) });
+    problem.decision = result.decision; problem.options = result.options; renderCardChoice(problem, ''); showNotice('Choice saved.');
+  } catch (error) { showNotice(error.message); }
+}
+
+async function saveChip(decisionId, kind, value, problem) {
+  try {
+    const result = await request(`/api/decisions/${encodeURIComponent(decisionId)}/chips`, { method: 'POST', body: JSON.stringify({ kind, value }) });
+    const chips = problem.decision.chips || [];
+    if (!chips.some((chip) => chip.id === result.chip.id)) chips.push(result.chip);
+    problem.decision.chips = chips; renderCardChoice(problem, '');
+  } catch (error) { showNotice(error.message); }
 }
 
 async function moveProblem(problemId, offset) {
@@ -327,6 +471,42 @@ async function saveRating(problemId, value, buttons) {
   }
 }
 
+async function openIdeas() {
+  try {
+    const data = await request('/api/ideas');
+    ideasData = data.ideas || [];
+    renderIdeas(data.clusters || []);
+    elements.week.hidden = true;
+    elements.ideas.hidden = false;
+  } catch (error) { showNotice(error.message); }
+}
+
+function renderIdeas(clusters) {
+  elements.ideaClusters.replaceChildren();
+  elements.ideasList.replaceChildren();
+  elements.ideasEmpty.hidden = ideasData.length > 0;
+  elements.clearIdeaFilter.hidden = !ideaFilter;
+  for (const cluster of clusters) {
+    const button = document.createElement('button'); button.type = 'button'; button.className = 'idea-cluster';
+    button.setAttribute('aria-pressed', String(ideaFilter === cluster.tag.trim().toLowerCase()));
+    button.textContent = `${cluster.tag} · ${cluster.count}`;
+    button.addEventListener('click', () => { ideaFilter = cluster.tag.trim().toLowerCase(); renderIdeas(clusters); });
+    elements.ideaClusters.append(button);
+  }
+  const statusLabels = { picked: 'Picked', own: 'Your project', unchosen: 'Not chosen' };
+  const visibleIdeas = ideasData.filter((idea) => !ideaFilter || [idea.mechanismTag, idea.audienceTag].some((tag) => String(tag || '').trim().toLowerCase() === ideaFilter));
+  for (const idea of visibleIdeas) {
+    const card = document.createElement('article'); card.className = 'idea-card';
+    appendText(card, 'h3', idea.currentText);
+    if (idea.edited) appendText(card, 'span', 'Edited', 'edited-mark');
+    appendText(card, 'p', idea.title, 'idea-problem-title');
+    appendText(card, 'p', `${idea.origin === 'user' ? 'Your own' : roleLabels[idea.role] || idea.role} · ${statusLabels[idea.status] || idea.status}`, 'quiet');
+    const tags = document.createElement('div'); tags.className = 'tags';
+    for (const tag of [idea.mechanismTag, idea.audienceTag]) if (tag) appendText(tags, 'span', tag, 'tag');
+    card.append(tags); elements.ideasList.append(card);
+  }
+}
+
 function showReport(week) {
   const problems = week.problems || [];
   const normalize = (value) => String(value || '').toLowerCase().trim().replace(/\s+/g, ' ');
@@ -357,13 +537,8 @@ function showReport(week) {
     const text = String(problem.direction || '').trim();
     return text.length >= 30 && normalize(text) !== normalize(problem.title) && normalize(text) !== normalize(problem.statement);
   }).length;
-  const deliverableCount = problems.filter((problem) => {
-    const text = String(problem.deliverable || '').trim();
-    return text.length >= 10 && normalize(text) !== normalize(problem.direction);
-  }).length;
   for (const [id, text] of [
     ['report-directions', `Direction field checks: ${directionCount}/${problems.length} pass.`],
-    ['report-deliverables', `Deliverable field checks: ${deliverableCount}/${problems.length} pass.`],
   ]) {
     let line = $(`#${id}`);
     if (!line) {
@@ -442,6 +617,9 @@ async function onRun() {
     elements.run.disabled = false;
     await loadWeekList(report.weekId);
     await loadSettings();
+    const saved = await request('/api/weeks/latest');
+    latestWeek = saved.week;
+    renderWeek(latestWeek);
     showNotice('Your new set is ready. Ratings save when you choose them.');
   } catch (error) {
     showNotice(error.message);
@@ -515,6 +693,9 @@ async function setup() {
   elements.share.addEventListener('input', updateProfileShareLabel);
   elements.saveSettings.addEventListener('click', saveSettings);
   elements.setSelect.addEventListener('change', () => selectSet(elements.setSelect.value).catch((error) => showNotice(error.message)));
+  $('#open-ideas').addEventListener('click', openIdeas);
+  $('#back-to-sets').addEventListener('click', () => { elements.ideas.hidden = true; elements.week.hidden = false; });
+  elements.clearIdeaFilter.addEventListener('click', () => { ideaFilter = ''; request('/api/ideas').then((data) => renderIdeas(data.clusters || [])).catch((error) => showNotice(error.message)); });
 }
 
 setup().catch((error) => {

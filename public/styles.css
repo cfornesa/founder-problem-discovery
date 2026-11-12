@@ -69,6 +69,32 @@ legend { font-size: 18px; font-weight: 700; padding-right: 10px; }
 .report ul { padding-left: 22px; overflow-wrap: anywhere; }
 .setup-state { margin-top: 20px; }
 #clerk-sign-in { margin-top: 20px; }
+.choice-block, .sources-block { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+.choice-block h4, .sources-block h4 { font-size: 17px; margin: 0 0 12px; }
+.option-group { border: 0; margin: 0; padding: 0; }
+.option-group legend { font-size: 15px; margin-bottom: 8px; }
+.option-row { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 8px 0; cursor: pointer; }
+.option-row:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+.option-row input { width: 20px; min-height: 20px; margin: 3px 0 0; flex: 0 0 auto; accent-color: var(--accent); }
+.option-details { display: grid; gap: 4px; }
+.option-text { line-height: 1.45; }
+.option-tags { color: var(--text-quiet); font-size: 14px; }
+.option-muted { cursor: default; opacity: .62; }
+.choice-actions, .reason-chips, .idea-clusters { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.choice-actions > .button { flex: 1; }
+.chip-button, .idea-cluster { border: 1px solid #718179; background: var(--surface-card); color: var(--text-main); border-radius: 999px; padding: 7px 12px; min-height: 40px; }
+.chip-button[aria-pressed="true"], .idea-cluster[aria-pressed="true"] { background: var(--accent); color: white; }
+.own-form, .edit-form { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.own-form textarea, .edit-form textarea { max-width: 100%; }
+.decision-state { font-weight: 650; margin-top: 10px; }
+.sources-block .source-line { margin-bottom: 7px; }
+.idea-clusters { margin: 16px 0; }
+.ideas-list { display: grid; gap: 12px; }
+.idea-card { background: var(--surface-card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+.idea-card h3 { font-size: 18px; margin-bottom: 8px; }
+.idea-card p { margin-bottom: 8px; }
+.idea-problem-title { font-weight: 650; }
+.edited-mark { display: inline-block; color: var(--text-quiet); font-size: 14px; }
 [hidden] { display: none !important; }
 
 @media (max-width: 600px) {

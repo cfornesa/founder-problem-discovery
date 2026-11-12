@@ -74,6 +74,7 @@
             </div>
             <button id="run-week" class="button" type="button">Run a new set</button>
           </div>
+          <button id="open-ideas" class="button button-quiet" type="button">Project Ideas</button>
           <section id="run-settings" class="panel" aria-labelledby="settings-title">
             <h3 id="settings-title">Your run settings</h3>
             <label for="cadence-days">Days between scheduled runs</label>
@@ -105,6 +106,16 @@
             </details>
           </section>
           <div id="cards" class="cards" aria-live="polite"></div>
+        </section>
+        <section id="ideas-view" hidden>
+          <div class="week-heading">
+            <div><h2>Project Ideas</h2><p class="quiet">Projects you picked or made across your sets.</p></div>
+            <button id="back-to-sets" class="button button-quiet" type="button">Back to your sets</button>
+          </div>
+          <div id="idea-clusters" class="idea-clusters"></div>
+          <button id="clear-idea-filter" class="button button-quiet" type="button" hidden>Clear filter</button>
+          <p id="ideas-empty" class="quiet" hidden>No project ideas yet. Choose a project from a problem set.</p>
+          <div id="ideas-list" class="ideas-list"></div>
         </section>
       </section>
       <p id="setup-state" class="quiet setup-state" hidden></p>

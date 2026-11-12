@@ -96,6 +96,85 @@ async function ensureSchema(pool) {
     EXCEPTION WHEN duplicate_object THEN NULL;
     END $$;
     CREATE INDEX IF NOT EXISTS problems_week_user_idx ON problems(week_id, user_id);
+    CREATE TABLE IF NOT EXISTS options (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      problem_id text NOT NULL,
+      role text CHECK (role IN ('strong', 'unusual', 'wild')),
+      origin text NOT NULL CHECK (origin IN ('model', 'user')),
+      position integer NOT NULL,
+      text text NOT NULL,
+      difference_label text,
+      mechanism_tag text,
+      audience_tag text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (id, user_id),
+      FOREIGN KEY (problem_id, user_id) REFERENCES problems(id, user_id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS decisions (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      problem_id text NOT NULL,
+      kind text NOT NULL CHECK (kind IN ('pick', 'none', 'own')),
+      option_id text,
+      is_current boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      replaced_at timestamptz,
+      UNIQUE (id, user_id),
+      FOREIGN KEY (problem_id, user_id) REFERENCES problems(id, user_id) ON DELETE CASCADE,
+      FOREIGN KEY (option_id, user_id) REFERENCES options(id, user_id)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS decisions_one_current_uidx ON decisions(user_id, problem_id) WHERE is_current;
+    CREATE TABLE IF NOT EXISTS option_edits (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      decision_id text NOT NULL,
+      option_id text NOT NULL,
+      before_text text NOT NULL,
+      after_text text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      FOREIGN KEY (decision_id, user_id) REFERENCES decisions(id, user_id) ON DELETE CASCADE,
+      FOREIGN KEY (option_id, user_id) REFERENCES options(id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS decision_chips (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      decision_id text NOT NULL,
+      chip_kind text NOT NULL CHECK (chip_kind IN ('pick_reason', 'pass_reason', 'failure_reason')),
+      chip_value text NOT NULL,
+      free_text text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      FOREIGN KEY (decision_id, user_id) REFERENCES decisions(id, user_id) ON DELETE CASCADE,
+      CHECK (
+        (chip_kind = 'pick_reason' AND chip_value IN ('best_fit', 'fastest_to_build', 'most_novel', 'most_useful')) OR
+        (chip_kind = 'pass_reason' AND chip_value IN ('too_big', 'wrong_audience', 'too_costly', 'too_similar', 'not_my_skills')) OR
+        (chip_kind = 'failure_reason' AND chip_value IN ('all_too_similar', 'none_fits_my_skills', 'wrong_problem', 'better_angle', 'too_big', 'bad_timing'))
+      )
+    );
+    CREATE TABLE IF NOT EXISTS problem_sources (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      problem_id text NOT NULL,
+      title text NOT NULL,
+      type text NOT NULL CHECK (type IN ('news_article', 'research_paper', 'journal_article', 'press_release', 'white_paper', 'policy_report', 'art_publication', 'social_post', 'preprint')),
+      publisher text,
+      source_date date,
+      link text NOT NULL,
+      is_lead boolean NOT NULL DEFAULT false,
+      paywall boolean,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (problem_id, link),
+      FOREIGN KEY (problem_id, user_id) REFERENCES problems(id, user_id) ON DELETE CASCADE
+    );
+    INSERT INTO problem_sources (id, user_id, problem_id, title, type, publisher, source_date, link, is_lead, paywall)
+    SELECT gen_random_uuid()::text, p.user_id, p.id, p.lead_article->>'title', 'news_article',
+      p.lead_article->>'publisher',
+      CASE WHEN p.lead_article->>'publishedAt' ~ '^\\d{4}-\\d{2}-\\d{2}' THEN (p.lead_article->>'publishedAt')::date ELSE NULL END,
+      p.lead_article->>'link', true, NULL
+    FROM problems p
+    WHERE NOT EXISTS (SELECT 1 FROM problem_sources s WHERE s.problem_id = p.id)
+      AND NULLIF(p.lead_article->>'title', '') IS NOT NULL AND NULLIF(p.lead_article->>'link', '') IS NOT NULL
+    ON CONFLICT DO NOTHING;
   `);
 }
 
