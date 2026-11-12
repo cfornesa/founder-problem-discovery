@@ -14,7 +14,7 @@
     <main class="page">
       <header class="page-header">
         <p class="eyebrow">Founder Problem Discovery</p>
-        <h1>Your week of problems</h1>
+        <h1>Your problem sets</h1>
       </header>
       <section id="sign-in-view" class="panel" aria-labelledby="sign-in-title" hidden>
         <h2 id="sign-in-title">Sign in with email</h2>
@@ -67,11 +67,26 @@
         <section id="week-view" hidden>
           <div class="week-heading">
             <div>
-              <h2>This week</h2>
+              <h2>Your sets</h2>
               <p id="week-state" class="quiet"></p>
+              <label for="set-select">Open a set</label>
+              <select id="set-select" aria-label="Choose a problem set"></select>
             </div>
-            <button id="run-week" class="button" type="button">Run my week</button>
+            <button id="run-week" class="button" type="button">Run a new set</button>
           </div>
+          <section id="run-settings" class="panel" aria-labelledby="settings-title">
+            <h3 id="settings-title">Your run settings</h3>
+            <label for="cadence-days">Days between scheduled runs</label>
+            <input id="cadence-days" type="number" min="1" max="30" step="1">
+            <p id="next-run-date" class="quiet"></p>
+            <label for="profile-share">Profile share</label>
+            <input id="profile-share" type="range" min="50" max="90" step="5">
+            <p id="profile-share-label"></p>
+            <p id="runs-used" class="quiet"></p>
+            <button id="save-settings" class="button button-quiet" type="button">Save settings</button>
+            <p id="settings-saved" class="quiet" role="status" hidden>Settings saved.</p>
+          </section>
+          <p id="older-set-notice" class="notice" hidden>Older set. You can view it. Actions apply to your latest set only.</p>
           <section id="run-report" class="report panel" aria-labelledby="report-title" hidden>
             <h3 id="report-title">Run check</h3>
             <p id="report-count"></p>

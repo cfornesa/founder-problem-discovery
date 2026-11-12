@@ -14,8 +14,7 @@ async function ensureSchema(pool) {
       cost_usd numeric(12,6) NOT NULL DEFAULT 0,
       search_queries jsonb NOT NULL DEFAULT '[]'::jsonb,
       created_at timestamptz NOT NULL DEFAULT now(),
-      UNIQUE (id, user_id),
-      UNIQUE (user_id, week_start)
+      UNIQUE (id, user_id)
     );
     CREATE TABLE IF NOT EXISTS problems (
       id text PRIMARY KEY,
@@ -54,6 +53,34 @@ async function ensureSchema(pool) {
       PRIMARY KEY (user_id, week_start)
     );
     ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cost_usd numeric(12,6) NOT NULL DEFAULT 0;
+    ALTER TABLE weeks ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+    DO $$ DECLARE constraint_name text; BEGIN
+      SELECT conname INTO constraint_name FROM pg_constraint
+      WHERE conrelid = 'weeks'::regclass AND contype = 'u'
+        AND pg_get_constraintdef(oid) = 'UNIQUE (user_id, week_start)';
+      IF constraint_name IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE weeks DROP CONSTRAINT %I', constraint_name);
+      END IF;
+    END $$;
+    CREATE UNIQUE INDEX IF NOT EXISTS weeks_user_window_version_uidx ON weeks(user_id, week_start, version);
+    CREATE TABLE IF NOT EXISTS run_settings (
+      user_id text PRIMARY KEY,
+      cadence_days integer NOT NULL DEFAULT 7 CHECK (cadence_days BETWEEN 1 AND 30),
+      profile_share integer NOT NULL DEFAULT 60 CHECK (profile_share BETWEEN 50 AND 90),
+      window_start date,
+      next_run_at timestamptz,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS monthly_usage (
+      user_id text NOT NULL,
+      month_start date NOT NULL,
+      run_count integer NOT NULL DEFAULT 0,
+      run_calls integer NOT NULL DEFAULT 0,
+      profile_calls integer NOT NULL DEFAULT 0,
+      reserved_usd numeric(12,6) NOT NULL DEFAULT 0,
+      actual_usd numeric(12,6) NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, month_start)
+    );
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS direction text;

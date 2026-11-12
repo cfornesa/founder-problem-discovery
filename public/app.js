@@ -2,12 +2,16 @@ const $ = (selector) => document.querySelector(selector);
 const elements = {
   signIn: $('#sign-in-view'), app: $('#app-view'), profileStart: $('#profile-start'), profileEdit: $('#profile-edit'),
   week: $('#week-view'), source: $('#profile-source'), draft: $('#make-draft'), notice: $('#notice'), cards: $('#cards'),
-  report: $('#run-report'), run: $('#run-week'),
+  report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), cadence: $('#cadence-days'), share: $('#profile-share'),
+  shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
+  settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'),
 };
 let clerk;
 let savedProfile = null;
 let latestWeek = null;
 let loadedUserId = null;
+let currentWeekReadOnly = false;
+let weekList = [];
 const notMeReasons = [
   ['too_big', 'Too big'], ['no_energy', 'No energy'], ['wrong_market', 'Wrong market'],
   ['wrong_skill', 'Wrong skill'], ['bad_timing', 'Bad timing'],
@@ -79,6 +83,8 @@ async function loadAccount() {
       const week = await request('/api/weeks/latest');
       latestWeek = week.week;
       renderWeek(latestWeek);
+      await loadSettings();
+      await loadWeekList();
     }
   } catch (error) {
     showNotice(error.message);
@@ -96,16 +102,65 @@ function appendText(parent, tag, text, className = '') {
 function renderWeek(week) {
   elements.cards.replaceChildren();
   elements.report.hidden = true;
+  currentWeekReadOnly = Boolean(week?.readOnly);
+  elements.olderNotice.hidden = !currentWeekReadOnly;
+  elements.run.disabled = currentWeekReadOnly;
+  elements.run.textContent = 'Run a new set';
   if (!week) {
-    $('#week-state').textContent = 'No week yet. Run your week when you are ready.';
-    elements.run.disabled = false;
+    $('#week-state').textContent = 'No set yet. Run a new set when you are ready.';
     return;
   }
-  $('#week-state').textContent = week.state === 'partial' ? 'Partial week. The set has fewer than 12 problems.' : `Week of ${week.week_start}`;
-  elements.run.disabled = true;
+  $('#week-state').textContent = `${week.state === 'partial' ? 'Partial set · ' : 'Set of '}${String(week.week_start).slice(0, 10)} · version ${week.version}`;
   for (const problem of week.problems || []) renderCard(problem);
-  $('#run-week').textContent = 'Week already run';
   showReport(week);
+}
+
+function updateProfileShareLabel() {
+  const share = Number(elements.share.value);
+  elements.shareLabel.textContent = `${share}% from your profile and interests · ${100 - share}% open to new areas`;
+}
+
+async function loadSettings() {
+  const settings = await request('/api/settings');
+  elements.cadence.value = settings.cadenceDays;
+  elements.share.value = settings.profileShare;
+  updateProfileShareLabel();
+  elements.nextRun.textContent = settings.nextRunAt ? `Next scheduled run: ${new Date(settings.nextRunAt).toISOString().slice(0, 10)}.` : 'The first run starts your first window.';
+  elements.runsUsed.textContent = `${settings.runsUsed} of ${settings.runsAllowed} runs used this month.`;
+}
+
+async function loadWeekList(selectedId = latestWeek?.id) {
+  const result = await request('/api/weeks');
+  weekList = result.weeks || [];
+  elements.setSelect.replaceChildren();
+  for (let index = 0; index < weekList.length; index += 1) {
+    const set = weekList[index];
+    const option = document.createElement('option');
+    option.value = set.id;
+    const date = String(set.week_start).slice(0, 10);
+    option.textContent = index === 0 ? `Latest set · ${date} · version ${set.version}` : `${date} · version ${set.version}`;
+    elements.setSelect.append(option);
+  }
+  elements.setSelect.disabled = !weekList.length;
+  if (selectedId && weekList.some((set) => set.id === selectedId)) elements.setSelect.value = selectedId;
+}
+
+async function selectSet(id) {
+  const latestId = weekList[0]?.id;
+  const result = id === latestId ? await request('/api/weeks/latest') : await request(`/api/weeks/${encodeURIComponent(id)}`);
+  latestWeek = result.week;
+  renderWeek(latestWeek);
+}
+
+async function saveSettings() {
+  elements.saveSettings.disabled = true;
+  elements.settingsSaved.hidden = true;
+  try {
+    await request('/api/settings', { method: 'PUT', body: JSON.stringify({ cadenceDays: Number(elements.cadence.value), profileShare: Number(elements.share.value) }) });
+    await loadSettings();
+    elements.settingsSaved.hidden = false;
+  } catch (error) { showNotice(error.message); }
+  finally { elements.saveSettings.disabled = false; }
 }
 
 function renderCard(problem) {
@@ -197,6 +252,7 @@ function renderCard(problem) {
   }
   rating.append(buttons);
   card.append(rating);
+  if (currentWeekReadOnly) card.querySelectorAll('button, select').forEach((control) => { control.disabled = true; });
   elements.cards.append(card);
 }
 
@@ -344,31 +400,34 @@ async function onSaveProfile(event) {
     const week = await request('/api/weeks/latest');
     latestWeek = week.week;
     renderWeek(latestWeek);
-    if (!latestWeek) $('#run-week').textContent = 'Run my week';
-    showNotice('Profile saved. You can run your week now.');
+    await loadSettings();
+    await loadWeekList();
+    if (!latestWeek) $('#run-week').textContent = 'Run a new set';
+    showNotice('Profile saved. You can run a new set now.');
   } catch (error) { showNotice(error.message); }
   finally { if (button) button.disabled = false; }
 }
 
 async function onRun() {
-  if (!savedProfile) return showNotice('Save your profile before you run your week.');
+  if (!savedProfile) return showNotice('Save your profile before you run a new set.');
   elements.run.disabled = true;
-  elements.run.textContent = 'Finding this week’s problems…';
+  elements.run.textContent = 'Finding problems for your new set…';
   showNotice('This can take a few minutes. Keep this page open.');
   try {
     const result = await request('/api/run', { method: 'POST', body: '{}' });
     const report = result.report;
-    $('#week-state').textContent = `Week of ${new Date().toISOString().slice(0, 10)}`;
+    $('#week-state').textContent = `Set of ${report.weekStart} · version ${report.version}`;
     latestWeek = {
       id: report.weekId,
+      version: report.version, week_start: report.weekStart, state: report.count < 12 ? 'partial' : 'ready',
       problems: report.problems.map((problem) => ({ ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle })),
     };
     elements.cards.replaceChildren();
     for (const problem of latestWeek.problems) renderCard(problem);
     const reportWeek = {
-      id: report.weekId,
+      id: report.weekId, version: report.version,
       state: report.count < 12 ? 'partial' : 'ready',
-      week_start: new Date().toISOString().slice(0, 10),
+      week_start: report.weekStart,
       search_queries: report.searchQueries,
       problems: report.problems.map((problem) => ({
         ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle,
@@ -379,12 +438,15 @@ async function onRun() {
     $('#report-geos').textContent = `Places: ${report.geographies.join(', ')}.`;
     $('#query-privacy').textContent = `Privacy check: ${report.profileTextInSearchQueries ? 'fail' : 'pass'}. Profile text was not included in search queries.`;
     latestWeek = reportWeek;
-    elements.run.textContent = 'Week already run';
-    showNotice('Your week is ready. Ratings save when you choose them.');
+    currentWeekReadOnly = false;
+    elements.run.disabled = false;
+    await loadWeekList(report.weekId);
+    await loadSettings();
+    showNotice('Your new set is ready. Ratings save when you choose them.');
   } catch (error) {
     showNotice(error.message);
     elements.run.disabled = false;
-    elements.run.textContent = 'Run my week';
+    elements.run.textContent = 'Run a new set';
   }
 }
 
@@ -450,6 +512,9 @@ async function setup() {
     elements.source.value = '';
   });
   elements.run.addEventListener('click', onRun);
+  elements.share.addEventListener('input', updateProfileShareLabel);
+  elements.saveSettings.addEventListener('click', saveSettings);
+  elements.setSelect.addEventListener('change', () => selectSet(elements.setSelect.value).catch((error) => showNotice(error.message)));
 }
 
 setup().catch((error) => {
