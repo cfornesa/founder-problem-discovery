@@ -67,10 +67,12 @@ async function ensureSchema(pool) {
       user_id text PRIMARY KEY,
       cadence_days integer NOT NULL DEFAULT 7 CHECK (cadence_days BETWEEN 1 AND 30),
       profile_share integer NOT NULL DEFAULT 60 CHECK (profile_share BETWEEN 50 AND 90),
+      graph_weight_enabled boolean NOT NULL DEFAULT true,
       window_start date,
       next_run_at timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE run_settings ADD COLUMN IF NOT EXISTS graph_weight_enabled boolean NOT NULL DEFAULT true;
     CREATE TABLE IF NOT EXISTS monthly_usage (
       user_id text NOT NULL,
       month_start date NOT NULL,

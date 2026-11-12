@@ -2,7 +2,8 @@ const $ = (selector) => document.querySelector(selector);
 const elements = {
   signIn: $('#sign-in-view'), app: $('#app-view'), profileStart: $('#profile-start'), profileEdit: $('#profile-edit'),
   week: $('#week-view'), source: $('#profile-source'), draft: $('#make-draft'), notice: $('#notice'), cards: $('#cards'),
-  report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), cadence: $('#cadence-days'), share: $('#profile-share'),
+  report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), settingsView: $('#settings-view'), openSettings: $('#open-settings'),
+  backFromSettings: $('#back-from-settings'), graphWeight: $('#graph-weight'), graphWeightState: $('#graph-weight-state'), cadence: $('#cadence-days'), share: $('#profile-share'),
   shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
   settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'),
   ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'),
@@ -131,6 +132,9 @@ async function loadSettings() {
   const settings = await request('/api/settings');
   elements.cadence.value = settings.cadenceDays;
   elements.share.value = settings.profileShare;
+  elements.graphWeight.checked = settings.graphWeightEnabled;
+  elements.graphWeightState.hidden = settings.decisionsCount >= 10;
+  if (settings.decisionsCount < 10) elements.graphWeightState.textContent = `Not active yet — ${settings.decisionsCount} of 10 decisions recorded.`;
   updateProfileShareLabel();
   elements.nextRun.textContent = settings.nextRunAt ? `Next scheduled run: ${new Date(settings.nextRunAt).toISOString().slice(0, 10)}.` : 'The first run starts your first window.';
   elements.runsUsed.textContent = `${settings.runsUsed} of ${settings.runsAllowed} runs used this month.`;
@@ -163,7 +167,7 @@ async function saveSettings() {
   elements.saveSettings.disabled = true;
   elements.settingsSaved.hidden = true;
   try {
-    await request('/api/settings', { method: 'PUT', body: JSON.stringify({ cadenceDays: Number(elements.cadence.value), profileShare: Number(elements.share.value) }) });
+    await request('/api/settings', { method: 'PUT', body: JSON.stringify({ cadenceDays: Number(elements.cadence.value), profileShare: Number(elements.share.value), graphWeightEnabled: elements.graphWeight.checked }) });
     await loadSettings();
     elements.settingsSaved.hidden = false;
   } catch (error) { showNotice(error.message); }
@@ -697,6 +701,8 @@ async function setup() {
   elements.saveSettings.addEventListener('click', saveSettings);
   elements.setSelect.addEventListener('change', () => selectSet(elements.setSelect.value).catch((error) => showNotice(error.message)));
   $('#open-ideas').addEventListener('click', openIdeas);
+  elements.openSettings.addEventListener('click', () => { elements.week.hidden = true; elements.settingsView.hidden = false; });
+  elements.backFromSettings.addEventListener('click', () => { elements.settingsView.hidden = true; elements.week.hidden = false; });
   $('#back-to-sets').addEventListener('click', () => { elements.ideas.hidden = true; elements.week.hidden = false; });
   elements.clearIdeaFilter.addEventListener('click', () => { ideaFilter = ''; request('/api/ideas').then((data) => renderIdeas(data.clusters || [])).catch((error) => showNotice(error.message)); });
 }

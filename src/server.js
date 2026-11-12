@@ -765,10 +765,12 @@ function withinTargetMix(lanes, count, profileShare) {
 
 async function settingsPayload(userId) {
   await pool.query('INSERT INTO run_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [userId]);
-  const setting = (await pool.query('SELECT cadence_days, profile_share, next_run_at, window_start FROM run_settings WHERE user_id = $1', [userId])).rows[0];
+  const setting = (await pool.query('SELECT cadence_days, profile_share, graph_weight_enabled, next_run_at, window_start FROM run_settings WHERE user_id = $1', [userId])).rows[0];
   const monthStart = currentMonthStart();
   const usage = await pool.query('SELECT run_count FROM monthly_usage WHERE user_id = $1 AND month_start = $2', [userId, monthStart]);
+  const decisions = await pool.query('SELECT COUNT(*)::integer AS count FROM decisions WHERE user_id = $1 AND is_current = true', [userId]);
   return { cadenceDays: setting.cadence_days, profileShare: setting.profile_share, nextRunAt: setting.next_run_at,
+    graphWeightEnabled: setting.graph_weight_enabled, decisionsCount: decisions.rows[0].count,
     windowStart: setting.window_start, runsUsed: usage.rows[0]?.run_count || 0, runsAllowed: 30 };
 }
 
@@ -779,8 +781,11 @@ app.get('/api/settings', requireDb, requireUser, async (req, res, next) => {
 app.put('/api/settings', sameOrigin, requireDb, requireUser, async (req, res, next) => {
   try {
     const body = req.body || {};
-    if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length || Object.keys(body).some((key) => !['cadenceDays', 'profileShare'].includes(key))) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length || Object.keys(body).some((key) => !['cadenceDays', 'profileShare', 'graphWeightEnabled'].includes(key))) {
       return res.status(400).json({ error: 'Save cadence days or profile share.' });
+    }
+    if (Object.hasOwn(body, 'graphWeightEnabled') && typeof body.graphWeightEnabled !== 'boolean') {
+      return res.status(400).json({ error: 'Graph weighting must be on or off.' });
     }
     if (Object.hasOwn(body, 'cadenceDays') && (!Number.isInteger(body.cadenceDays) || body.cadenceDays < 1 || body.cadenceDays > 30)) {
       return res.status(400).json({ error: 'Days between scheduled runs must be a whole number from 1 to 30.' });
@@ -799,6 +804,9 @@ app.put('/api/settings', sameOrigin, requireDb, requireUser, async (req, res, ne
     }
     if (Object.hasOwn(body, 'profileShare')) {
       await pool.query('UPDATE run_settings SET profile_share = $2, updated_at = now() WHERE user_id = $1', [req.userId, body.profileShare]);
+    }
+    if (Object.hasOwn(body, 'graphWeightEnabled')) {
+      await pool.query('UPDATE run_settings SET graph_weight_enabled = $2, updated_at = now() WHERE user_id = $1', [req.userId, body.graphWeightEnabled]);
     }
     res.json(await settingsPayload(req.userId));
   } catch (error) { next(error); }
