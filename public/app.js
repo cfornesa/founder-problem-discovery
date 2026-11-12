@@ -797,7 +797,7 @@ async function setup() {
   elements.share.addEventListener('input', updateProfileShareLabel);
   elements.saveSettings.addEventListener('click', saveSettings);
   elements.setSelect.addEventListener('change', () => selectSet(elements.setSelect.value).catch((error) => showNotice(error.message)));
-  $('#open-ideas').addEventListener('click', openIdeas);
+  $('#open-ideas').addEventListener('click', () => openIdeas());
   $('#open-backlog').addEventListener('click', openBacklog);
   $('#open-gauge').addEventListener('click', openGauge);
   $('#ideas-to-backlog').addEventListener('click', openBacklog);
