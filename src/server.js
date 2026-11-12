@@ -366,9 +366,6 @@ async function runForUser(userId, trigger) {
     const versionResult = await client.query('SELECT COALESCE(MAX(version), 0)::int AS max_version FROM weeks WHERE user_id = $1 AND week_start = $2', [userId, weekStart]);
     const version = opensWindow ? 1 : versionResult.rows[0].max_version + 1;
     const nextRunAt = opensWindow ? new Date(`${addDays(weekStart, settings.cadence_days)}T00:00:00.000Z`) : null;
-    if (trigger === 'scheduled') {
-      await pool.query(`UPDATE run_settings SET window_start = $2, next_run_at = COALESCE($3, next_run_at), updated_at = now() WHERE user_id = $1`, [userId, weekStart, nextRunAt]);
-    }
     const monthStart = currentMonthStart();
     const allowance = await pool.connect();
     let allowanceReached = false;
@@ -397,8 +394,8 @@ async function runForUser(userId, trigger) {
     );
     const activeNotMe = notMeResult.rows.filter((mark) => {
       const markedWeek = new Date(mark.not_me_week_start).toISOString().slice(0, 10);
-      const weeksAfter = (Date.parse(`${weekStart}T00:00:00Z`) - Date.parse(`${markedWeek}T00:00:00Z`)) / (7 * dayMs);
-      return weeksAfter === 1 || weeksAfter === 2;
+      const daysAfter = (Date.parse(`${weekStart}T00:00:00Z`) - Date.parse(`${markedWeek}T00:00:00Z`)) / dayMs;
+      return daysAfter >= 1 && daysAfter <= 14;
     });
     const searchTasks = [];
     for (let index = 0; index < topicSeeds.length; index += 1) {
@@ -749,7 +746,7 @@ app.put('/api/settings', sameOrigin, requireDb, requireUser, async (req, res, ne
       const current = await pool.query('SELECT cadence_days FROM run_settings WHERE user_id = $1', [req.userId]);
       if (current.rows[0].cadence_days !== body.cadenceDays) {
         await pool.query(`UPDATE run_settings SET cadence_days = $2,
-          next_run_at = CASE WHEN window_start IS NULL THEN NULL ELSE ((window_start + $2)::timestamp AT TIME ZONE 'UTC') END,
+          next_run_at = CASE WHEN window_start IS NULL THEN NULL ELSE ((window_start + $2::integer)::timestamp AT TIME ZONE 'UTC') END,
           updated_at = now() WHERE user_id = $1`, [req.userId, body.cadenceDays]);
       }
     }
@@ -883,6 +880,8 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
   try {
     const week = await pool.query('SELECT id, week_start, state, search_queries FROM weeks WHERE id = $1 AND user_id = $2', [req.params.id, req.userId]);
     if (!week.rowCount) return res.status(404).json({ error: 'This week was not found in your account.' });
+    const settings = await pool.query('SELECT profile_share FROM run_settings WHERE user_id = $1', [req.userId]);
+    const profileShare = settings.rows[0]?.profile_share ?? 60;
     const problems = await pool.query(
       `SELECT title, statement, direction, deliverable, gate_facts, lane, geography, tags, lead_article FROM problems
        WHERE week_id = $1 AND user_id = $2 ORDER BY created_at`, [req.params.id, req.userId],
@@ -906,7 +905,7 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
         count: all.length,
         countPass: all.length >= 8 && all.length <= 24,
         lanes,
-        lanePass: withinTargetMix(lanes, all.length, 60),
+        lanePass: withinTargetMix(lanes, all.length, profileShare),
         geographies: geos,
         geographyPass: geos.length >= 3,
         checks,
