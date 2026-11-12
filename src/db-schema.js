@@ -56,6 +56,8 @@ async function ensureSchema(pool) {
     ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cost_usd numeric(12,6) NOT NULL DEFAULT 0;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS direction text;
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS deliverable text;
     ALTER TABLE ratings ALTER COLUMN interest DROP NOT NULL;
     ALTER TABLE ratings ADD COLUMN IF NOT EXISTS priority integer;
     ALTER TABLE ratings ADD COLUMN IF NOT EXISTS not_me boolean NOT NULL DEFAULT false;
