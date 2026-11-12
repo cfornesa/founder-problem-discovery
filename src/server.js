@@ -14,7 +14,7 @@ const root = path.resolve(here, '..');
 const app = express();
 const port = Number(process.env.PORT || 3000);
 const maxProfileChars = Number(process.env.AI_MAX_PROFILE_CHARS || 15000);
-const maxOutputTokens = Number(process.env.AI_MAX_OUTPUT_TOKENS || 5000);
+const maxOutputTokens = Number(process.env.AI_MAX_OUTPUT_TOKENS || 10000);
 const maxRunInputChars = 30000;
 // Monthly cost cap retains the prior $0.05 weekly guard as a monthly allowance.
 const monthlyCostCap = Number(process.env.AI_MONTHLY_CAP_USD || 0.20);
@@ -111,7 +111,15 @@ async function askModel(system, user, { maxTokens = maxOutputTokens } = {}) {
     throw Object.assign(new Error(`The AI provider returned HTTP ${response.status}.`), { status: 502 });
   }
   const result = await response.json();
-  return { value: parseJsonContent(result?.choices?.[0]?.message?.content), usage: result?.usage || null };
+  const content = result?.choices?.[0]?.message?.content;
+  let value;
+  try {
+    value = parseJsonContent(content);
+  } catch (error) {
+    console.error(`Model JSON parse failed: ${JSON.stringify({ finish_reason: result?.choices?.[0]?.finish_reason ?? null, completion_tokens: result?.usage?.completion_tokens ?? null, content_chars: String(content ?? '').length })}`);
+    throw error;
+  }
+  return { value, usage: result?.usage || null };
 }
 
 function estimateUsd(system, user, maxTokens) {
