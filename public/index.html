@@ -75,18 +75,7 @@
             <button id="run-week" class="button" type="button">Run a new set</button>
           </div>
           <button id="open-ideas" class="button button-quiet" type="button">Project Ideas</button>
-          <section id="run-settings" class="panel" aria-labelledby="settings-title">
-            <h3 id="settings-title">Your run settings</h3>
-            <label for="cadence-days">Days between scheduled runs</label>
-            <input id="cadence-days" type="number" min="1" max="30" step="1">
-            <p id="next-run-date" class="quiet"></p>
-            <label for="profile-share">Profile share</label>
-            <input id="profile-share" type="range" min="50" max="90" step="5">
-            <p id="profile-share-label"></p>
-            <p id="runs-used" class="quiet"></p>
-            <button id="save-settings" class="button button-quiet" type="button">Save settings</button>
-            <p id="settings-saved" class="quiet" role="status" hidden>Settings saved.</p>
-          </section>
+          <button id="open-settings" class="button button-quiet" type="button">Run settings</button>
           <p id="older-set-notice" class="notice" hidden>Older set. You can view it. Actions apply to your latest set only.</p>
           <section id="run-report" class="report panel" aria-labelledby="report-title" hidden>
             <h3 id="report-title">Run check</h3>
@@ -116,6 +105,27 @@
           <button id="clear-idea-filter" class="button button-quiet" type="button" hidden>Clear filter</button>
           <p id="ideas-empty" class="quiet" hidden>No project ideas yet. Choose a project from a problem set.</p>
           <div id="ideas-list" class="ideas-list"></div>
+        </section>
+        <section id="settings-view" hidden>
+          <div class="week-heading">
+            <h2>Run settings</h2>
+            <button id="back-from-settings" class="button button-quiet" type="button">Back to your sets</button>
+          </div>
+          <section id="run-settings" class="panel" aria-labelledby="settings-title">
+            <h3 id="settings-title">Your run settings</h3>
+            <label for="cadence-days">Days between scheduled runs</label>
+            <input id="cadence-days" type="number" min="1" max="30" step="1">
+            <p id="next-run-date" class="quiet"></p>
+            <label for="profile-share">Profile share</label>
+            <input id="profile-share" type="range" min="50" max="90" step="5">
+            <p id="profile-share-label"></p>
+            <p id="runs-used" class="quiet"></p>
+            <label for="graph-weight"><input id="graph-weight" type="checkbox"> Let my picks shape future sets</label>
+            <p class="quiet">When this is on, tags from projects you picked or wrote weigh more in the profile part of a set. It never changes the open part. It starts after you have recorded 10 decisions.</p>
+            <p id="graph-weight-state" class="quiet" hidden></p>
+            <button id="save-settings" class="button button-quiet" type="button">Save settings</button>
+            <p id="settings-saved" class="quiet" role="status" hidden>Settings saved.</p>
+          </section>
         </section>
       </section>
       <p id="setup-state" class="quiet setup-state" hidden></p>
