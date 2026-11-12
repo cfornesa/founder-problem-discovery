@@ -181,6 +181,11 @@ export async function computeGauge(db, userId) {
         statedCount: profileLines.filter((line) => line.includes(tag)).length,
         shownFor: new Set(),
         shownAgainst: new Set(),
+        mechanismTags: new Set(),
+        audienceTags: new Set(),
+        problemTags: new Set(),
+        keptProblems: new Set(),
+        problems: new Map(),
       });
     }
     return tags.get(tag);
@@ -209,7 +214,16 @@ export async function computeGauge(db, userId) {
       for (const tag of [...problemTagSet, ...optionTagSet]) shownFor.add(tag);
     }
 
-    for (const tag of allTags(problem)) ensureTag(tag);
+    for (const tag of allTags(problem)) {
+      const signal = ensureTag(tag);
+      if (problemTagSet.includes(tag)) signal.problemTags.add(problem.id);
+      if (problem.options.some((option) => normalize(option.mechanismTag) === tag)) signal.mechanismTags.add(problem.id);
+      if (problem.options.some((option) => normalize(option.audienceTag) === tag)) signal.audienceTags.add(problem.id);
+      signal.problems.set(problem.id, problem);
+      if (keptOptions.some((option) => tagsOnOption(option).includes(tag)) || (keptOptions.length && problemTagSet.includes(tag))) {
+        signal.keptProblems.add(problem.id);
+      }
+    }
     for (const tag of shownFor) ensureTag(tag).shownFor.add(problem.id);
     for (const tag of shownAgainst) ensureTag(tag).shownAgainst.add(problem.id);
   }
@@ -220,7 +234,16 @@ export async function computeGauge(db, userId) {
       const shownScore = signal.shownFor.size - signal.shownAgainst.size;
       const stated = level(signal.statedCount);
       const shown = shownScore <= 0 ? 'low' : shownScore === 1 ? 'middle' : 'high';
-      return { tag, stated, shown, note: signalNote(stated, shown), shownScore };
+      const kind = signal.mechanismTags.size ? 'mechanism' : signal.audienceTags.size ? 'audience' : 'problem';
+      const relatedTitles = [...signal.problems.values()]
+        .sort((left, right) => Number(signal.keptProblems.has(right.id)) - Number(signal.keptProblems.has(left.id))
+          || (right.rating ?? -Infinity) - (left.rating ?? -Infinity)
+          || left.setOrder - right.setOrder
+          || left.problemOrder - right.problemOrder)
+        .slice(0, 2)
+        .map((problem) => problem.title);
+      const shownAvailable = signal.shownFor.size > 0 || signal.shownAgainst.size > 0;
+      return { tag, kind, relatedTitles, stated, shown, note: shownAvailable ? signalNote(stated, shown) : null, shownAvailable, shownScore };
     })
     .sort((left, right) => Number(right.note !== null) - Number(left.note !== null)
       || right.shownScore - left.shownScore
@@ -232,7 +255,8 @@ export async function computeGauge(db, userId) {
     const shownCount = problems.reduce((count, problem) => count + problem.options
       .filter((option) => isKept(problem, option) && option.intent === intent).length, 0);
     const shown = level(shownCount);
-    return { intent, stated, shown, note: signalNote(stated, shown) };
+    const shownAvailable = shownCount > 0;
+    return { intent, stated, shown, note: shownAvailable ? signalNote(stated, shown) : null, shownAvailable };
   });
 
   return { tags: tagRows, intents: intentRows };

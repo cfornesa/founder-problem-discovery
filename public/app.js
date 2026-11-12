@@ -7,7 +7,7 @@ const elements = {
   shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
   settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'),
   ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'),
-  clearIdeaFilter: $('#clear-idea-filter'),
+  clearIdeaFilter: $('#clear-idea-filter'), ideaFilterLine: $('#idea-filter-line'), ideaFilterName: $('#idea-filter-name'),
   backlog: $('#backlog-view'), backlogList: $('#backlog-list'), gauge: $('#gauge-view'), gaugeIntents: $('#gauge-intents'), gaugeTags: $('#gauge-tags'),
 };
 let clerk;
@@ -18,6 +18,7 @@ let currentWeekReadOnly = false;
 let weekList = [];
 let ideasData = [];
 let ideaFilter = '';
+let ideaIntentFilter = '';
 const notMeReasons = [
   ['too_big', 'Too big'], ['no_energy', 'No energy'], ['wrong_market', 'Wrong market'],
   ['wrong_skill', 'Wrong skill'], ['bad_timing', 'Bad timing'],
@@ -489,9 +490,11 @@ async function saveRating(problemId, value, buttons) {
   }
 }
 
-async function openIdeas() {
+async function openIdeas(intent = '') {
   try {
-    const data = await request('/api/ideas');
+    ideaIntentFilter = intent;
+    if (intent) ideaFilter = '';
+    const data = await request(`/api/ideas${intent ? `?intent=${encodeURIComponent(intent)}` : ''}`);
     ideasData = data.ideas || [];
     renderIdeas(data.clusters || []);
     elements.week.hidden = true;
@@ -503,16 +506,24 @@ function renderIdeas(clusters) {
   elements.ideaClusters.replaceChildren();
   elements.ideasList.replaceChildren();
   elements.ideasEmpty.hidden = ideasData.length > 0;
-  elements.clearIdeaFilter.hidden = !ideaFilter;
+  const activeFilter = ideaIntentFilter
+    ? (optionIntentLabels[ideaIntentFilter] || ideaIntentFilter)
+    : ideaFilter ? titleCaseTag(ideaFilter) : '';
+  elements.ideaFilterLine.hidden = !activeFilter;
+  if (activeFilter) elements.ideaFilterName.textContent = `Showing ideas for ${activeFilter}`;
   for (const cluster of clusters) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'idea-cluster';
     button.setAttribute('aria-pressed', String(ideaFilter === cluster.tag.trim().toLowerCase()));
     button.textContent = `${cluster.tag} · ${cluster.count}`;
-    button.addEventListener('click', () => { ideaFilter = cluster.tag.trim().toLowerCase(); renderIdeas(clusters); });
+    button.addEventListener('click', () => {
+      ideaFilter = cluster.tag.trim().toLowerCase();
+      if (ideaIntentFilter) openIdeas();
+      else renderIdeas(clusters);
+    });
     elements.ideaClusters.append(button);
   }
   const statusLabels = { picked: 'Picked', own: 'Your project', unchosen: 'Not chosen' };
-  const visibleIdeas = ideasData.filter((idea) => !ideaFilter || [idea.mechanismTag, idea.audienceTag].some((tag) => String(tag || '').trim().toLowerCase() === ideaFilter));
+  const visibleIdeas = ideasData.filter((idea) => !ideaFilter || [idea.mechanismTag, idea.audienceTag, ...(idea.problemTags || []).map((tag) => typeof tag === 'string' ? tag : tag?.tag ?? tag?.name)].some((tag) => String(tag || '').trim().toLowerCase() === ideaFilter));
   const byRating = (list) => list.map((idea, index) => ({ idea, index }))
     .sort((a, b) => (b.idea.rankRating ?? 0) - (a.idea.rankRating ?? 0) || a.index - b.index).map((entry) => entry.idea);
   const sections = [
@@ -555,23 +566,34 @@ async function openBacklog() {
   } catch (error) { showNotice(error.message); }
 }
 
-function gaugeRow(name, row) {
-  const card = document.createElement('article'); card.className = 'idea-card';
-  appendText(card, 'h3', name);
-  appendText(card, 'p', `Stated: ${row.stated}`, 'quiet');
-  appendText(card, 'p', `Shown: ${row.shown}`, 'quiet');
-  if (row.note) appendText(card, 'p', row.note);
-  return card;
+function titleCaseTag(tag) {
+  return String(tag || '').split(' ').map((word) => word ? word[0].toUpperCase() + word.slice(1) : word).join(' ');
+}
+
+function gaugeRow(name, row, { intent = '' } = {}) {
+  const link = document.createElement('a'); link.className = 'idea-card gauge-link'; link.href = '#ideas';
+  appendText(link, 'h3', name);
+  if (row.relatedTitles?.length) appendText(link, 'p', row.relatedTitles.join(' · '), 'quiet');
+  appendText(link, 'p', `Stated: ${row.stated}`, 'quiet');
+  appendText(link, 'p', `Shown: ${row.shownAvailable === false ? 'Not available' : row.shown}`, 'quiet');
+  if (row.note) appendText(link, 'p', row.note);
+  link.addEventListener('click', (event) => { event.preventDefault(); if (intent) openIdeas(intent); else { ideaFilter = row.tag; openIdeas(); } });
+  return link;
 }
 
 async function openGauge() {
   try {
     const data = await request('/api/gauge');
     elements.gaugeIntents.replaceChildren(); elements.gaugeTags.replaceChildren();
-    for (const row of data.intents || []) elements.gaugeIntents.append(gaugeRow(optionIntentLabels[row.intent] || row.intent, row));
+    for (const row of data.intents || []) elements.gaugeIntents.append(gaugeRow(optionIntentLabels[row.intent] || row.intent, row, { intent: row.intent }));
     const tags = data.tags || [];
     if (!tags.length) appendText(elements.gaugeTags, 'p', 'No tags carry signal yet. Tags appear here as you rate, pick, and write.', 'quiet');
-    for (const row of tags) elements.gaugeTags.append(gaugeRow(row.tag, row));
+    for (const [kind, heading] of [['mechanism', 'Mechanism'], ['audience', 'Audience'], ['problem', 'Problem themes']]) {
+      const rows = tags.filter((row) => row.kind === kind);
+      if (!rows.length) continue;
+      appendText(elements.gaugeTags, 'h3', heading, 'idea-section-title');
+      for (const row of rows) elements.gaugeTags.append(gaugeRow(titleCaseTag(row.tag), row));
+    }
     elements.week.hidden = true; elements.gauge.hidden = false;
   } catch (error) { showNotice(error.message); }
 }
@@ -784,7 +806,7 @@ async function setup() {
   elements.openSettings.addEventListener('click', () => { elements.week.hidden = true; elements.settingsView.hidden = false; });
   elements.backFromSettings.addEventListener('click', () => { elements.settingsView.hidden = true; elements.week.hidden = false; });
   $('#back-to-sets').addEventListener('click', () => { elements.ideas.hidden = true; elements.week.hidden = false; });
-  elements.clearIdeaFilter.addEventListener('click', () => { ideaFilter = ''; request('/api/ideas').then((data) => renderIdeas(data.clusters || [])).catch((error) => showNotice(error.message)); });
+  elements.clearIdeaFilter.addEventListener('click', () => { ideaFilter = ''; ideaIntentFilter = ''; openIdeas(); });
 }
 
 setup().catch((error) => {
