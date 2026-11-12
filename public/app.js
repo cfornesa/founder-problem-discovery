@@ -113,6 +113,8 @@ function renderCard(problem) {
   card.className = 'problem-card';
   appendText(card, 'h3', problem.title);
   appendText(card, 'p', problem.statement);
+  if (problem.direction) appendText(card, 'p', `Direction: ${problem.direction}`, 'direction');
+  if (problem.deliverable) appendText(card, 'p', `You would make: ${problem.deliverable}`, 'deliverable');
   if (problem.first_move) appendText(card, 'p', problem.first_move, 'first-move');
   const why = `Why you: This needs ${problem.gate_facts.join(' and ')}.`;
   appendText(card, 'p', why, 'gate-line');
@@ -271,6 +273,7 @@ async function saveRating(problemId, value, buttons) {
 
 function showReport(week) {
   const problems = week.problems || [];
+  const normalize = (value) => String(value || '').toLowerCase().trim().replace(/\s+/g, ' ');
   const lanes = Object.fromEntries(['Novel', 'Interest', 'Project'].map((lane) => [lane, problems.filter((item) => item.lane === lane).length]));
   const geos = [...new Set(problems.map((item) => item.geography))];
   $('#report-count').textContent = `Count: ${problems.length} (${problems.length >= 8 && problems.length <= 24 ? 'pass' : 'check'})`;
@@ -294,6 +297,26 @@ function showReport(week) {
   }
   $('#report-gates').textContent = `Gate lines cite two or more profile facts: ${gatesPass ? 'pass' : 'check'}.`;
   $('#report-dates').textContent = `Lead articles are within seven days: ${datesPass ? 'pass' : 'check'}.`;
+  const directionCount = problems.filter((problem) => {
+    const text = String(problem.direction || '').trim();
+    return text.length >= 30 && normalize(text) !== normalize(problem.title) && normalize(text) !== normalize(problem.statement);
+  }).length;
+  const deliverableCount = problems.filter((problem) => {
+    const text = String(problem.deliverable || '').trim();
+    return text.length >= 10 && normalize(text) !== normalize(problem.direction);
+  }).length;
+  for (const [id, text] of [
+    ['report-directions', `Direction field checks: ${directionCount}/${problems.length} pass.`],
+    ['report-deliverables', `Deliverable field checks: ${deliverableCount}/${problems.length} pass.`],
+  ]) {
+    let line = $(`#${id}`);
+    if (!line) {
+      line = document.createElement('p');
+      line.id = id;
+      elements.report.insertBefore(line, elements.report.querySelector('details'));
+    }
+    line.textContent = text;
+  }
   elements.report.hidden = false;
 }
 
