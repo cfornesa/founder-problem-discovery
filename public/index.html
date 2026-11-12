@@ -48,6 +48,12 @@
               <label>Interests<textarea data-profile-lines="interests" rows="3"></textarea></label>
               <label>Projects<textarea data-profile-lines="projects" rows="3"></textarea></label>
               <label>Limits<textarea data-profile-lines="limits" rows="3"></textarea></label>
+              <fieldset class="intent-picker"><legend>What are your projects for? Pick any.</legend>
+                <label><input type="checkbox" data-intent value="career"> Career or income</label>
+                <label><input type="checkbox" data-intent value="learning"> Learning or study</label>
+                <label><input type="checkbox" data-intent value="fun"> Fun</label>
+                <label><input type="checkbox" data-intent value="community"> Community</label>
+              </fieldset>
               <label>Profile facts for “Why you”<textarea data-profile-lines="facts" rows="4"></textarea></label>
             </div>
             <fieldset>
@@ -81,6 +87,8 @@
             <h3 id="report-title">Run check</h3>
             <p id="report-count"></p>
             <p id="report-lanes"></p>
+            <p id="report-roles" hidden></p>
+            <p id="report-intents" hidden></p>
             <p id="report-geos"></p>
             <p id="report-gates"></p>
             <p id="report-dates"></p>

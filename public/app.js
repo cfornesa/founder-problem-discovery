@@ -21,6 +21,8 @@ const notMeReasons = [
   ['too_big', 'Too big'], ['no_energy', 'No energy'], ['wrong_market', 'Wrong market'],
   ['wrong_skill', 'Wrong skill'], ['bad_timing', 'Bad timing'],
 ];
+const optionIntents = ['career', 'learning', 'fun', 'community'];
+const optionIntentLabels = { career: 'Career or income', learning: 'Learning or study', fun: 'Fun', community: 'Community' };
 
 function showNotice(message = '') {
   elements.notice.textContent = message;
@@ -49,6 +51,9 @@ function fillProfile(profile = {}) {
   document.querySelectorAll('[data-geo-field]').forEach((field) => {
     field.value = profile.geography?.[field.dataset.geoField] || '';
   });
+  document.querySelectorAll('[data-intent]').forEach((field) => {
+    field.checked = Array.isArray(profile.intents) && profile.intents.includes(field.value);
+  });
   elements.profileEdit.dataset.sourceText = profile.sourceText || '';
 }
 
@@ -64,6 +69,7 @@ function readProfileForm() {
   document.querySelectorAll('[data-geo-field]').forEach((field) => {
     profile.geography[field.dataset.geoField] = field.value.trim();
   });
+  profile.intents = optionIntents.filter((intent) => [...document.querySelectorAll('[data-intent]')].some((field) => field.value === intent && field.checked));
   return profile;
 }
 
@@ -370,8 +376,12 @@ function renderOwnForm(block, problem) {
   const empty = document.createElement('option'); empty.value = ''; empty.textContent = 'Choose one reason'; select.append(empty);
   for (const value of failureReasons) { const option = document.createElement('option'); option.value = value; option.textContent = reasonLabels[value]; select.append(option); }
   form.append(select);
+  const intentSelect = document.createElement('select'); intentSelect.required = true; intentSelect.setAttribute('aria-label', 'What is this project for?');
+  const intentEmpty = document.createElement('option'); intentEmpty.value = ''; intentEmpty.textContent = 'What is this project for?'; intentEmpty.disabled = true; intentEmpty.selected = true; intentSelect.append(intentEmpty);
+  for (const intent of optionIntents) { const option = document.createElement('option'); option.value = intent; option.textContent = optionIntentLabels[intent]; intentSelect.append(option); }
+  form.append(intentSelect);
   const save = document.createElement('button'); save.className = 'button'; save.type = 'submit'; save.textContent = 'Save my project'; form.append(save);
-  form.addEventListener('submit', (event) => { event.preventDefault(); if (input.value.trim() && select.value) saveDecision(problem, { kind: 'own', ownText: input.value, chip: { value: select.value } }); }); block.append(form);
+  form.addEventListener('submit', (event) => { event.preventDefault(); if (input.value.trim() && select.value && intentSelect.value) saveDecision(problem, { kind: 'own', ownText: input.value, chip: { value: select.value }, intent: intentSelect.value }); }); block.append(form);
 }
 
 function renderEditForm(block, problem, option) {
@@ -521,6 +531,17 @@ function showReport(week) {
   const geos = [...new Set(problems.map((item) => item.geography))];
   $('#report-count').textContent = `Count: ${problems.length} (${problems.length >= 8 && problems.length <= 24 ? 'pass' : 'check'})`;
   $('#report-lanes').textContent = `Lanes: Novel ${lanes.Novel}, Interest ${lanes.Interest}, Project ${lanes.Project}.`;
+  const optionRows = problems.flatMap((problem) => problem.options || []);
+  const roleCounts = week.roleCounts || Object.fromEntries(['strong', 'unusual', 'wild'].map((role) => [role, optionRows.filter((option) => option.role === role).length]));
+  const intentCounts = week.intentCounts || Object.fromEntries(optionIntents.map((intent) => [intent, optionRows.filter((option) => option.intent === intent).length]));
+  const roleTotal = Object.values(roleCounts).reduce((sum, count) => sum + Number(count || 0), 0);
+  const intentTotal = Object.values(intentCounts).reduce((sum, count) => sum + Number(count || 0), 0);
+  const rolesLine = $('#report-roles');
+  rolesLine.textContent = `Projects by kind: Strong fit ${roleCounts.strong}, Unusual angle ${roleCounts.unusual}, Wild card ${roleCounts.wild}.`;
+  rolesLine.hidden = roleTotal === 0;
+  const intentsLine = $('#report-intents');
+  intentsLine.textContent = `Projects by intent: Career ${intentCounts.career}, Learning ${intentCounts.learning}, Fun ${intentCounts.fun}, Community ${intentCounts.community}.`;
+  intentsLine.hidden = intentTotal === 0;
   $('#report-geos').textContent = `Places: ${geos.join(', ')}.`;
   const queryList = $('#report-queries');
   queryList.replaceChildren();
@@ -611,6 +632,8 @@ async function onRun() {
       state: report.count < 12 ? 'partial' : 'ready',
       week_start: report.weekStart,
       search_queries: report.searchQueries,
+      roleCounts: report.roleCounts,
+      intentCounts: report.intentCounts,
       problems: report.problems.map((problem) => ({
         ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle,
       })),

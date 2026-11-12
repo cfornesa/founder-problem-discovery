@@ -109,10 +109,12 @@ async function ensureSchema(pool) {
       difference_label text,
       mechanism_tag text,
       audience_tag text,
+      intent text CHECK (intent IN ('career', 'learning', 'fun', 'community')),
       created_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (id, user_id),
       FOREIGN KEY (problem_id, user_id) REFERENCES problems(id, user_id) ON DELETE CASCADE
     );
+    ALTER TABLE options ADD COLUMN IF NOT EXISTS intent text CHECK (intent IN ('career', 'learning', 'fun', 'community'));
     CREATE TABLE IF NOT EXISTS decisions (
       id text PRIMARY KEY,
       user_id text NOT NULL,
