@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
     <title>Founder Problem Discovery</title>
-    <link rel="stylesheet" href="/styles.css?v=fix-20261112">
+    <link rel="stylesheet" href="/styles.css?v=pages2-20261112">
     <script src="/config.js?v=iteration-1-5"></script>
     <script src="/vendor/clerk.js?v=iteration-1-5" defer></script>
-    <script src="/app.js?v=fix-20261112" defer></script>
+    <script src="/app.js?v=pages2-20261112" defer></script>
   </head>
   <body>
     <main class="page">
@@ -27,6 +27,13 @@
           <button id="sign-out" class="button button-quiet" type="button">Sign out</button>
         </div>
         <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+        <nav id="main-navigation" class="main-navigation" aria-label="Main navigation" hidden>
+          <button type="button" data-view="week">Sets</button>
+          <button type="button" data-view="ideas">All Ideas</button>
+          <button type="button" data-view="backlog">Backlog</button>
+          <button type="button" data-view="gauge">Interest Gauge</button>
+          <button type="button" data-view="settings">Run settings</button>
+        </nav>
         <section id="profile-start" class="panel" aria-labelledby="profile-title" hidden>
           <h2 id="profile-title">Start with your profile</h2>
           <p>Paste your work history or a short bio. We will make a draft for you to edit.</p>
@@ -80,10 +87,6 @@
             </div>
             <button id="run-week" class="button" type="button">Run a new set</button>
           </div>
-          <button id="open-ideas" class="button button-quiet" type="button">Project Ideas</button>
-          <button id="open-backlog" class="button button-quiet" type="button">Backlog</button>
-          <button id="open-gauge" class="button button-quiet" type="button">Interest Gauge</button>
-          <button id="open-settings" class="button button-quiet" type="button">Run settings</button>
           <p id="older-set-notice" class="notice" hidden>Older set. You can view it. Actions apply to your latest set only.</p>
           <section id="run-report" class="report panel" aria-labelledby="report-title" hidden>
             <h3 id="report-title">Run check</h3>
@@ -108,35 +111,32 @@
         </section>
         <section id="ideas-view" hidden>
           <div class="week-heading">
-            <div><h2>Project Ideas</h2><p class="quiet">Projects you picked or made across your sets.</p></div>
-            <button id="back-to-sets" class="button button-quiet" type="button">Back to your sets</button>
-            <button id="ideas-to-backlog" class="button button-quiet" type="button">Backlog</button>
+            <div><h2>All Ideas</h2><p class="quiet">Projects across all your sets.</p></div>
           </div>
+          <p class="quiet">Strong fit — The option that matches your profile and your past picks most closely. · Unusual angle — The option that comes at the problem from an unexpected side. · Wild card — The option that takes the biggest leap from the obvious answer.</p>
           <div id="idea-clusters" class="idea-clusters"></div>
+          <label for="idea-search">Search ideas</label><input id="idea-search" type="search">
+          <p class="quiet">Filter by tags</p><details id="idea-tag-picker"><summary id="idea-tag-summary">Choose tags</summary><div id="idea-tag-options"></div></details>
           <p id="idea-filter-line" class="quiet" hidden><span id="idea-filter-name"></span> <button id="clear-idea-filter" class="button button-quiet" type="button">Clear</button></p>
           <p id="ideas-empty" class="quiet" hidden>No project ideas yet. Choose a project from a problem set.</p>
           <div id="ideas-list" class="ideas-list"></div>
         </section>
         <section id="backlog-view" hidden>
           <div class="week-heading">
-            <div><h2>Backlog</h2><p class="quiet">Ideas you picked, wrote, or rated 4 or 5.</p></div>
-            <button id="back-from-backlog" class="button button-quiet" type="button">Back to your sets</button>
+            <div><h2>Backlog</h2><p class="quiet">Problems waiting for a decision.</p></div>
           </div>
-          <div id="backlog-list" class="ideas-list"></div>
+          <div id="backlog-list" class="cards" aria-live="polite"></div>
         </section>
         <section id="gauge-view" hidden>
           <div class="week-heading">
             <div><h2>Interest Gauge</h2><p class="quiet">What you say, next to what your choices show.</p></div>
-            <button id="back-from-gauge" class="button button-quiet" type="button">Back to your sets</button>
           </div>
-          <h3>Your projects are for</h3>
           <div id="gauge-intents" class="ideas-list"></div>
           <div id="gauge-tags" class="ideas-list"></div>
         </section>
         <section id="settings-view" hidden>
           <div class="week-heading">
             <h2>Run settings</h2>
-            <button id="back-from-settings" class="button button-quiet" type="button">Back to your sets</button>
           </div>
           <section id="run-settings" class="panel" aria-labelledby="settings-title">
             <h3 id="settings-title">Your run settings</h3>

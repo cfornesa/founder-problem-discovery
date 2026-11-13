@@ -5,6 +5,11 @@ async function ensureSchema(pool) {
       profile_json jsonb NOT NULL,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS tag_glosses (
+      tag text PRIMARY KEY,
+      sentence text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS weeks (
       id text PRIMARY KEY,
       user_id text NOT NULL,

@@ -1,5 +1,4 @@
 const INTENTS = ['career', 'learning', 'fun', 'community'];
-const ROLE_LABELS = { strong: 'Strong fit', unusual: 'Unusual angle', wild: 'Wild card' };
 
 function normalize(value) {
   return String(value ?? '').trim().toLowerCase();
@@ -128,47 +127,54 @@ function allTags(problem) {
   return [...new Set([...tagsOnProblem(problem), ...problem.options.flatMap(tagsOnOption)])];
 }
 
-export async function computeBacklog(db, userId) {
-  const { problems } = await loadLearningRows(db, userId);
-  const items = [];
-
-  for (const problem of problems) {
-    for (const option of problem.options.filter((candidate) => isKept(problem, candidate))) {
-      let reason;
-      if (problem.decisionKind === 'pick') reason = 'You picked this.';
-      else if (problem.decisionKind === 'own') reason = 'You wrote this.';
-      else reason = `You rated its problem ${problem.rating}, with no decision yet.`;
-      items.push({
-        text: option.text,
-        edited: option.edited,
-        problemTitle: problem.title,
-        roleLabel: option.origin === 'user' ? 'Your own' : (ROLE_LABELS[option.role] || option.role),
-        reason,
-        priorityPlace: problem.priority,
-        _priority: problem.priority,
-        _rating: problem.rating,
-        _setOrder: problem.setOrder,
-        _problemOrder: problem.problemOrder,
-        _optionPosition: option.position,
-      });
+export async function computeQueue(db, userId) {
+  const result = await db.query(`
+    WITH latest_set AS (
+      SELECT id FROM weeks WHERE user_id = $1
+      ORDER BY week_start DESC, version DESC, created_at DESC, id DESC LIMIT 1
+    )
+    SELECT p.id, p.title, p.statement, p.direction, p.first_move, p.gate_facts,
+      p.lane, p.geography, p.tags, p.lead_article, p.created_at, r.priority,
+      r.interest AS rating, COALESCE(r.not_me, false) AS not_me,
+      d.id AS decision_id, o.id AS option_id, o.role, o.origin, o.position,
+      o.text, o.difference_label, o.mechanism_tag, o.audience_tag, o.intent,
+      COALESCE(e.after_text, o.text) AS current_text, (e.id IS NOT NULL) AS edited
+    FROM latest_set w
+    JOIN problems p ON p.week_id = w.id AND p.user_id = $1
+    LEFT JOIN ratings r ON r.problem_id = p.id AND r.user_id = $1
+    LEFT JOIN decisions d ON d.problem_id = p.id AND d.user_id = $1 AND d.is_current = true
+    LEFT JOIN options o ON o.problem_id = p.id AND o.user_id = $1 AND o.origin = 'model'
+    LEFT JOIN LATERAL (
+      SELECT oe.id, oe.after_text FROM option_edits oe
+      WHERE oe.decision_id = d.id AND oe.option_id = o.id
+      ORDER BY oe.created_at DESC, oe.id DESC LIMIT 1
+    ) e ON true
+    WHERE d.id IS NULL AND r.interest IS NULL AND COALESCE(r.not_me, false) = false
+    ORDER BY r.priority ASC NULLS LAST, p.created_at, p.id, o.position NULLS LAST, o.id
+  `, [userId]);
+  const items = new Map();
+  for (const row of result.rows) {
+    let item = items.get(row.id);
+    if (!item) {
+      item = { id: row.id, title: row.title, statement: row.statement, direction: row.direction,
+        first_move: row.first_move, gate_facts: row.gate_facts || [], lane: row.lane, geography: row.geography,
+        tags: row.tags || [], lead_article: row.lead_article || {}, sources: [], options: [], decision: null,
+        rating: null, not_me: false };
+      items.set(row.id, item);
     }
+    if (row.option_id) item.options.push({ id: row.option_id, role: row.role, origin: row.origin, position: Number(row.position),
+      text: row.text, currentText: row.current_text, differenceLabel: row.difference_label, mechanismTag: row.mechanism_tag,
+      audienceTag: row.audience_tag, intent: row.intent, edited: Boolean(row.edited) });
   }
-
-  items.sort((left, right) => {
-    const leftHasPriority = left._priority !== null;
-    const rightHasPriority = right._priority !== null;
-    if (leftHasPriority !== rightHasPriority) return leftHasPriority ? -1 : 1;
-    if (leftHasPriority && left._priority !== right._priority) return left._priority - right._priority;
-    const ratingOrder = (right._rating ?? 0) - (left._rating ?? 0);
-    if (ratingOrder) return ratingOrder;
-    if (left._setOrder !== right._setOrder) return left._setOrder - right._setOrder;
-    if (left._problemOrder !== right._problemOrder) return left._problemOrder - right._problemOrder;
-    return left._optionPosition - right._optionPosition;
-  });
-
-  return {
-    items: items.slice(0, 10).map(({ _priority, _rating, _setOrder, _problemOrder, _optionPosition, ...item }) => item),
-  };
+  const sourceResult = await db.query(`SELECT s.* FROM problem_sources s JOIN problems p ON p.id = s.problem_id
+    JOIN weeks w ON w.id = p.week_id WHERE s.user_id = $1 AND w.id = (SELECT id FROM weeks WHERE user_id = $1
+    ORDER BY week_start DESC, version DESC, created_at DESC, id DESC LIMIT 1) ORDER BY s.created_at, s.id`, [userId]);
+  for (const source of sourceResult.rows) {
+    const item = items.get(source.problem_id);
+    if (item) item.sources.push({ id: source.id, title: source.title, type: source.type, publisher: source.publisher,
+      sourceDate: source.source_date, link: source.link, isLead: source.is_lead, paywall: source.paywall });
+  }
+  return { items: [...items.values()] };
 }
 
 export async function computeGauge(db, userId) {
@@ -243,7 +249,13 @@ export async function computeGauge(db, userId) {
         .slice(0, 2)
         .map((problem) => problem.title);
       const shownAvailable = signal.shownFor.size > 0 || signal.shownAgainst.size > 0;
-      return { tag, kind, relatedTitles, stated, shown, note: shownAvailable ? signalNote(stated, shown) : null, shownAvailable, shownScore };
+      const chosenProjects = [...signal.keptProblems].flatMap((problemId) => {
+        const problem = signal.problems.get(problemId);
+        return problem.options.filter((option) => isKept(problem, option)
+          && (tagsOnOption(option).includes(tag) || (problem.options.some((candidate) => isKept(problem, candidate)) && tagsOnProblem(problem).includes(tag))))
+          .map((option) => ({ text: option.text, problemTitle: problem.title }));
+      });
+      return { tag, kind, relatedTitles, chosenProjects, stated, shown, note: shownAvailable ? signalNote(stated, shown) : null, shownAvailable, shownScore };
     })
     .sort((left, right) => Number(right.note !== null) - Number(left.note !== null)
       || right.shownScore - left.shownScore
@@ -256,7 +268,9 @@ export async function computeGauge(db, userId) {
       .filter((option) => isKept(problem, option) && option.intent === intent).length, 0);
     const shown = level(shownCount);
     const shownAvailable = shownCount > 0;
-    return { intent, stated, shown, note: shownAvailable ? signalNote(stated, shown) : null, shownAvailable };
+    const chosenProjects = problems.flatMap((problem) => problem.options.filter((option) => isKept(problem, option) && option.intent === intent)
+      .map((option) => ({ text: option.text, problemTitle: problem.title })));
+    return { intent, stated, shown, note: shownAvailable ? signalNote(stated, shown) : null, shownAvailable, chosenProjects };
   });
 
   return { tags: tagRows, intents: intentRows };

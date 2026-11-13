@@ -28,6 +28,9 @@ h3 { font-size: 20px; line-height: 1.3; margin-bottom: 12px; }
 .quiet { color: var(--text-quiet); }
 .account-row, .week-heading, .button-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .account-row { margin-bottom: 18px; }
+.main-navigation { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
+.main-navigation button { min-height: 44px; border: 1px solid #718179; border-radius: 8px; padding: 7px 12px; color: var(--accent); background: white; font: inherit; }
+.main-navigation button:hover { background: #edf3f0; }
 .account-row p { margin: 0; }
 .week-heading { margin: 30px 0 18px; }
 .week-heading h2, .week-heading p { margin-bottom: 3px; }
@@ -90,6 +93,12 @@ legend { font-size: 18px; font-weight: 700; padding-right: 10px; }
 .decision-state { font-weight: 650; margin-top: 10px; }
 .sources-block .source-line { margin-bottom: 7px; }
 .idea-clusters { margin: 16px 0; }
+.tag-option { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+.tag-option input { width: 20px; min-height: 20px; margin: 0; }
+#idea-tag-picker { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 16px; }
+#idea-tag-picker summary, .gauge-section > summary, .gauge-row > summary { cursor: pointer; font-weight: 650; }
+.gauge-section { background: var(--surface-card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+.gauge-row { padding: 12px; margin: 10px 0; }
 .ideas-list { display: grid; gap: 12px; }
 .idea-card { background: var(--surface-card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
 .gauge-link { color: inherit; text-decoration: none; }
