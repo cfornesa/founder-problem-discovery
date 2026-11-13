@@ -808,11 +808,15 @@ function passesShapeGate(problem, tools, profile) {
   const held = new Map((tools || []).filter((tool) => ['expert', 'understands'].includes(tool.level)).map((tool) => [String(tool.name).toLowerCase(), tool.level]));
   const supported = `${(profile?.facts || []).join(' ')} ${(profile?.skills || []).join(' ')} ${(profile?.projects || []).join(' ')} ${(profile?.interests || []).join(' ')}`.toLowerCase();
   const supportedShapes = [
-    ['service', /\b(service|serve|deliver|client|customer|help)\b/], ['teaching', /\b(teach|taught|train|coach|mentor|education)\b/],
-    ['licensing', /\b(license|licensing|patent|intellectual property|own)\b/], ['edition', /\b(edit|write|publish|content|editor)\b/],
-    ['programme', /\b(program|programme|organize|organise|community|run)\b/], ['pilot', /\b(pilot|trial|test|experiment|research)\b/],
-    ['manual test', /\b(manual|interview|survey|research|test)\b/], ['no-code build', /\b(no.code|spreadsheet|workflow|automation|form)\b/],
-    ['code build', /\b(code|software|developer|programming|technical|engineer)\b/],
+    [/\b(service|serve|deliver|help|support)\b/, /\b(service|serve|deliver|client|customer|help|support)\b/],
+    [/\b(teach|train|coach|mentor|class|lesson)\b/, /\b(teach|taught|train|coach|mentor|education)\b/],
+    [/\b(license|licensing|patent)\b/, /\b(license|licensing|patent|intellectual property|own)\b/],
+    [/\b(edit|write|publish|newsletter|guide|content)\b/, /\b(edit|write|publish|content|editor)\b/],
+    [/\b(program|programme|organize|organise|event|group)\b/, /\b(program|programme|organize|organise|community|run)\b/],
+    [/\b(pilot|trial|experiment|test)\b/, /\b(pilot|trial|test|experiment|research)\b/],
+    [/\b(manual|interview|survey|research|test)\b/, /\b(manual|interview|survey|research|test)\b/],
+    [/\b(no.code|spreadsheet|workflow|automation|form)\b/, /\b(no.code|spreadsheet|workflow|automation|form)\b/],
+    [/\b(code|software|developer|programming|app)\b/, /\b(code|software|developer|programming|technical|engineer)\b/],
   ];
   return (problem.options || []).some((option) => {
     const toolsOk = (option.tools || []).length > 0 && option.tools.every((tool) => {
@@ -820,7 +824,7 @@ function passesShapeGate(problem, tools, profile) {
       return tool.relation === 'adjacent' && Boolean(tool.base && held.has(tool.base.toLowerCase()));
     });
     const text = String(option.text || '').toLowerCase();
-    return toolsOk && supportedShapes.some(([shape, pattern]) => text.includes(shape) && pattern.test(supported));
+    return toolsOk && supportedShapes.some(([textPattern, profilePattern]) => textPattern.test(text) && profilePattern.test(supported));
   });
 }
 
