@@ -11,7 +11,7 @@ Status note: This SRS specifies the test build. The build proceeds in iterations
 This document states what the system must do, how well it must do it, and how each point is tested. A builder (human or agent) must be able to build from this document and prove each requirement with a check.
 
 ### 1.2 Scope
-The system is a weekly web app. It builds a personal fit profile for one founder. It finds problems from the past week's events. It gates each problem against the profile. It learns from the founder's ratings. It keeps a top 10 backlog. It writes deep dive briefs from typed sources with citations.
+The system is a weekly web app. It builds a personal fit profile for one founder. It finds problems from the past week's events. It gates each problem against the profile. It learns from the founder's ratings. It keeps a Backlog of untouched problems from the latest set, each decidable in place. Decided and rated problems live in All Ideas and the Interest Gauge. It writes deep dive briefs from typed sources with citations.
 
 ### 1.3 Out of scope for version 1
 Community, founder matching, market size scores, MVP or code generation, fundraising tools, native mobile apps, team accounts, and payment card handling inside the system (payments use a third-party processor only, if added at all in version 1).
@@ -26,7 +26,7 @@ Community, founder matching, market size scores, MVP or code generation, fundrai
 - **Source types**: Reputable news, viral social, scientific paper, whitepaper, policy report, art publication.
 - **Deep dive**: A brief on one problem, written from 4 to 10 sources, with in-text citations and a source list.
 - **Interest Gauge**: The view that infers a user's interest per theme from current and prior weeks' ratings and actions.
-- **Backlog**: The user's top 10 problems across all weeks, by rating and priority.
+- **Backlog**: Problems from the user's latest set that the user has not touched at all: no current decision, no rating, and no Not me mark. Each can be decided in place. Decided and rated problems live in All Ideas and the Interest Gauge.
 - **BYOK**: Bring your own key. The user supplies an AI provider key. The system uses it for that user's runs.
 - **OpenAI compatible endpoint**: A single endpoint standard that accepts requests in the OpenAI API shape. OpenAI, Mistral, LM Studio, and Ollama can all sit behind this standard.
 - **Plain English**: The ASD-STE100 style. Short sentences. One idea per sentence. Simple words. **Standard English**: Normal prose without the style rule.
@@ -78,9 +78,9 @@ Acceptance: (a) A first-week problem shows no mark. (b) A returning problem with
 Each problem shall show one first move: one action, one named target or source, and a time limit of under two hours.
 Acceptance: (a) 100 percent of cards show a first move. (b) The move names a concrete target (a person type, a source, or a dataset), not a general step such as "research the market."
 
-### FR-10 Backlog top 10 (Founder User)
-The system shall keep a Backlog of the user's top 10 problems across all weeks, ranked by rating and then priority. The full history of all problems stays stored and can be asked about by the user at any time.
-Acceptance: (a) The Backlog never shows more than 10. (b) A problem rated 5 in week one stays in the Backlog until ten higher or equal problems push it out by the stated rank rule. (c) A user request can retrieve any past problem by title or week.
+### FR-10 Backlog: untouched problems (Founder User)
+The system shall list in the Backlog only problems from the user's latest set that the user has not touched at all: no current decision, no rating, and no Not me mark. Each problem can be decided in place. Decided and rated problems live in All Ideas and the Interest Gauge. The full history of all problems stays stored and can be asked about by the user at any time.
+Acceptance: (a) The Backlog contains only untouched problems from the user's latest set. (b) A queued problem disappears from the Backlog after the user records a decision, rating, or Not me mark. (c) A user request can retrieve any past problem by title or week.
 
 ### FR-11 Interest Gauge (Founder User)
 A separate view shall infer interest per theme and tag from the current and prior weeks. Inputs: ratings, priority order, "Not me" reasons, deep dives opened, and first moves marked done.

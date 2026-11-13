@@ -25,7 +25,7 @@ Segment 4 (later): Small venture studios and accelerators. They need problem set
 
 The direct market is founders who pay for idea and trend tools today. Proof of spend exists. IdeaBrowser sells a Pro plan at $1,499 per year (price checked October 2026; recheck before any public claim). Low cost rivals sell from about $10 to $60 per report or month. A free tier of trend tools also exists.
 
-The gap is not "no tools." The gap is fit over time. Rival tools give the same list to all users, or a one-time list from a profile. This Product gives a weekly list that learns from ratings and keeps a top 10 backlog. That learning loop is the market claim to test.
+The gap is not "no tools." The gap is fit over time. Rival tools give the same list to all users, or a one-time list from a profile. This Product gives a weekly list that learns from ratings and keeps a Backlog of problems from the latest set that users have not touched (no current decision, rating, or Not me mark), each decidable in place. Decided and rated problems live in All Ideas and the Interest Gauge. That learning loop is the market claim to test.
 
 Market size is not estimated in this draft. A size claim needs a source and a method. The test phase is small by design, so a size claim would not change the next step.
 

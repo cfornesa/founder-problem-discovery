@@ -12,7 +12,7 @@ Founders do not lack ideas. The web gives founders more ideas than they can use.
 
 The missing step is fit. A good problem for one founder is a bad problem for another founder. Background, skills, traits, and limits decide the fit. Current events decide the timing. A founder needs both in one place, each week, in plain words.
 
-A working personal version already exists. The owner built a personal dashboard on November 8–9, 2026. The dashboard makes 12 to 24 problems per week. Each problem comes from the past week's events. Each problem carries a gate line. The gate line states why the problem fits the owner's specific mix and not just any person. The owner rates each problem from 1 to 5. The owner sets priority by order. A gauge learns from ratings over weeks. A backlog keeps the top 10 problems across all weeks.
+A working personal version already exists. The owner built a personal dashboard on November 8–9, 2026. The dashboard makes 12 to 24 problems per week. Each problem comes from the past week's events. Each problem carries a gate line. The gate line states why the problem fits the owner's specific mix and not just any person. The owner rates each problem from 1 to 5. The owner sets priority by order. A gauge learns from ratings over weeks. The Backlog holds only problems from the latest set that the owner has not touched: no decision, rating, or Not me mark. Each waits for an in-place decision. Decided and rated problems live in All Ideas and the Interest Gauge.
 
 The owner's mix in the test was this. Liberal Studies degree. MS in Data Science. MS in Software Engineering in progress, AI Engineering track. Five years of enterprise data work at Chevron. System building and quantitative storytelling. A neurodivergent perspective. A creative practice in AI-assisted art.
 
@@ -55,7 +55,7 @@ Onboarding takes about ten minutes. The founder pastes a resume, a profile text,
 
 Each Sunday, the system makes 12 to 24 problems. The count depends on the week's events and on fit. The mix is about one third new to the founder, one third based on shown interest, and one third tied to the founder's active projects. The mix covers global, national, state, and city events. Each problem has tags, a gate line, a lead article from the past week, and a first move.
 
-The founder rates interest from 1 to 5. The founder sets priority by drag order. The founder can mark "Not me" and pick a reason. The Interest Gauge learns from this and prior weeks. A problem that returns in later weeks and holds a high rating gets a clear recurring mark and a strength meter. The Backlog keeps the top 10 problems across all weeks.
+The founder rates interest from 1 to 5. The founder sets priority by drag order. The founder can mark "Not me" and pick a reason. The Interest Gauge learns from this and prior weeks. A problem that returns in later weeks and holds a high rating gets a clear recurring mark and a strength meter. The Backlog holds only problems from the latest set that the founder has not touched: no decision, rating, or Not me mark. The founder can decide each problem in place. Decided and rated problems live in All Ideas and the Interest Gauge.
 
 A deep dive gives 4 to 10 linked sources. Sources can be news, viral social posts, scientific papers, whitepapers, policy reports, and art publications. The brief uses in-text citations and a full source list. The founder can share or export one brief.
 

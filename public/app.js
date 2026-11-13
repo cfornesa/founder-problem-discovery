@@ -2,13 +2,13 @@ const $ = (selector) => document.querySelector(selector);
 const elements = {
   signIn: $('#sign-in-view'), app: $('#app-view'), profileStart: $('#profile-start'), profileEdit: $('#profile-edit'),
   week: $('#week-view'), source: $('#profile-source'), draft: $('#make-draft'), notice: $('#notice'), cards: $('#cards'),
-  report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), settingsView: $('#settings-view'), openSettings: $('#open-settings'),
-  backFromSettings: $('#back-from-settings'), graphWeight: $('#graph-weight'), graphWeightState: $('#graph-weight-state'), cadence: $('#cadence-days'), share: $('#profile-share'),
+  report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), settingsView: $('#settings-view'),
+  graphWeight: $('#graph-weight'), graphWeightState: $('#graph-weight-state'), cadence: $('#cadence-days'), share: $('#profile-share'),
   shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
   settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'),
-  ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'),
+  ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'), ideaSearch: $('#idea-search'), ideaTagOptions: $('#idea-tag-options'), ideaTagSummary: $('#idea-tag-summary'),
   clearIdeaFilter: $('#clear-idea-filter'), ideaFilterLine: $('#idea-filter-line'), ideaFilterName: $('#idea-filter-name'),
-  backlog: $('#backlog-view'), backlogList: $('#backlog-list'), gauge: $('#gauge-view'), gaugeIntents: $('#gauge-intents'), gaugeTags: $('#gauge-tags'),
+  backlog: $('#backlog-view'), backlogList: $('#backlog-list'), gauge: $('#gauge-view'), gaugeIntents: $('#gauge-intents'), gaugeTags: $('#gauge-tags'), navigation: $('#main-navigation'),
 };
 let clerk;
 let savedProfile = null;
@@ -17,8 +17,11 @@ let loadedUserId = null;
 let currentWeekReadOnly = false;
 let weekList = [];
 let ideasData = [];
-let ideaFilter = '';
+let ideaClusters = [];
+let ideaTags = new Set();
+let ideaSort = { kept: 'rating', other: 'rating' };
 let ideaIntentFilter = '';
+let queueItems = null;
 const notMeReasons = [
   ['too_big', 'Too big'], ['no_energy', 'No energy'], ['wrong_market', 'Wrong market'],
   ['wrong_skill', 'Wrong skill'], ['bad_timing', 'Bad timing'],
@@ -29,6 +32,21 @@ const optionIntentLabels = { career: 'Career or income', learning: 'Learning or 
 function showNotice(message = '') {
   elements.notice.textContent = message;
   elements.notice.hidden = !message;
+}
+
+function showView(name) {
+  for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView })) element.hidden = key !== name;
+}
+
+function renderQueueNav() {
+  const button = elements.navigation.querySelector('[data-view="backlog"]');
+  if (button) button.textContent = queueItems === null ? 'Backlog' : `Backlog · ${queueItems.length}`;
+}
+
+async function refreshQueue() {
+  try {
+    const data = await request('/api/queue'); queueItems = data.items || []; renderQueueNav(); return data;
+  } catch { queueItems = null; renderQueueNav(); return null; }
 }
 
 async function request(path, options = {}) {
@@ -92,6 +110,7 @@ async function loadAccount() {
   try {
     const data = await request('/api/me');
     savedProfile = data.profile;
+    elements.navigation.hidden = !savedProfile;
     elements.profileStart.hidden = Boolean(savedProfile);
     elements.profileEdit.hidden = true;
     elements.week.hidden = !savedProfile;
@@ -99,6 +118,7 @@ async function loadAccount() {
       const week = await request('/api/weeks/latest');
       latestWeek = week.week;
       renderWeek(latestWeek);
+      await refreshQueue();
       await loadSettings();
       await loadWeekList();
     }
@@ -182,7 +202,7 @@ async function saveSettings() {
   finally { elements.saveSettings.disabled = false; }
 }
 
-function renderCard(problem) {
+function renderCard(problem, { queue = false } = {}) {
   const card = document.createElement('article');
   card.className = 'problem-card';
   appendText(card, 'h3', problem.title);
@@ -210,6 +230,7 @@ function renderCard(problem) {
   appendText(marks, 'span', problem.lane);
   appendText(marks, 'span', problem.geography);
   card.append(marks);
+  if (!queue) {
   const index = (latestWeek?.problems || []).findIndex((item) => item.id === problem.id);
   const orderControls = document.createElement('div');
   orderControls.className = 'priority-controls';
@@ -269,7 +290,8 @@ function renderCard(problem) {
   rating.append(buttons);
   card.append(rating);
   if (currentWeekReadOnly) card.querySelectorAll('button, select').forEach((control) => { control.disabled = true; });
-  elements.cards.append(card);
+  }
+  (queue ? elements.backlogList : elements.cards).append(card);
 }
 
 const roleLabels = { strong: 'Strong fit', unusual: 'Unusual angle', wild: 'Wild card' };
@@ -309,7 +331,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
   for (const [index, option] of (problem.options || []).filter((item) => item.origin === 'model').sort((a, b) => a.position - b.position).entries()) {
     const row = document.createElement(decision?.kind === 'none' && mode !== 'change' ? 'div' : 'label'); row.className = 'option-row';
     if (decision?.kind === 'none' && mode !== 'change') row.classList.add('option-muted');
-    if (!currentWeekReadOnly && (!decision || mode === 'change')) {
+    if ((problem.queueCard || !currentWeekReadOnly) && (!decision || mode === 'change')) {
       const input = document.createElement('input'); input.type = 'radio'; input.name = `choice-${problem.id}`; input.value = option.id;
       input.checked = selected === option.id; input.setAttribute('aria-label', `${roleLabels[option.role] || option.role}: ${option.currentText}`);
       input.addEventListener('change', () => saveDecision(problem, { kind: 'pick', optionId: option.id })); row.append(input);
@@ -354,7 +376,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
       }
     }
   }
-  if (!currentWeekReadOnly && !decision) {
+  if ((problem.queueCard || !currentWeekReadOnly) && !decision) {
     const actions = document.createElement('div'); actions.className = 'choice-actions';
     const none = document.createElement('button'); none.className = 'button button-quiet'; none.type = 'button'; none.textContent = 'None of these'; none.addEventListener('click', () => renderCardChoice(problem, 'none'));
     const own = document.createElement('button'); own.className = 'button button-quiet'; own.type = 'button'; own.textContent = 'Write my own'; own.addEventListener('click', () => renderCardChoice(problem, 'own'));
@@ -395,7 +417,8 @@ function renderEditForm(block, problem, option) {
 }
 
 function renderCardChoice(problem, modeOverride) {
-  const card = [...elements.cards.querySelectorAll('.problem-card')].find((node) => node.querySelector('.choice-block')?.dataset.problemId === problem.id);
+  const container = problem.queueCard ? elements.backlogList : elements.cards;
+  const card = [...container.querySelectorAll('.problem-card')].find((node) => node.querySelector('.choice-block')?.dataset.problemId === problem.id);
   if (!card) return;
   const old = card.querySelector('.choice-block'); const mode = modeOverride === undefined ? old?.dataset.choiceMode || '' : modeOverride;
   const replacement = document.createElement('div'); replacement.className = 'choice-holder';
@@ -406,7 +429,12 @@ function renderCardChoice(problem, modeOverride) {
 async function saveDecision(problem, payload) {
   try {
     const result = await request(`/api/problems/${encodeURIComponent(problem.id)}/decision`, { method: 'POST', body: JSON.stringify(payload) });
-    problem.decision = result.decision; problem.options = result.options; renderCardChoice(problem, ''); showNotice('Choice saved.');
+    problem.decision = result.decision; problem.options = result.options;
+    if (problem.queueCard) {
+      await openBacklog();
+      const week = await request('/api/weeks/latest'); latestWeek = week.week; renderWeek(latestWeek);
+    } else { await refreshQueue(); renderCardChoice(problem, ''); }
+    showNotice('Choice saved.');
   } catch (error) { showNotice(error.message); }
 }
 
@@ -469,6 +497,7 @@ async function saveNotMe(problemId, notMe, reason = null) {
     const data = await request('/api/weeks/latest');
     latestWeek = data.week;
     renderWeek(latestWeek);
+    await refreshQueue();
     showNotice(notMe ? 'Not me mark saved.' : 'Not me mark cleared.');
   } catch (error) { showNotice(error.message); }
 }
@@ -479,6 +508,7 @@ async function saveRating(problemId, value, buttons) {
     await request(`/api/problems/${encodeURIComponent(problemId)}/rating`, {
       method: 'PUT', body: JSON.stringify({ rating: value }),
     });
+    await refreshQueue();
     buttons.querySelectorAll('button').forEach((button, index) => {
       button.disabled = false;
       button.setAttribute('aria-pressed', String(index + 1 === value));
@@ -493,12 +523,12 @@ async function saveRating(problemId, value, buttons) {
 async function openIdeas(intent = '') {
   try {
     ideaIntentFilter = intent;
-    if (intent) ideaFilter = '';
+    if (intent) ideaTags.clear();
     const data = await request(`/api/ideas${intent ? `?intent=${encodeURIComponent(intent)}` : ''}`);
     ideasData = data.ideas || [];
-    renderIdeas(data.clusters || []);
-    elements.week.hidden = true;
-    elements.ideas.hidden = false;
+    ideaClusters = data.clusters || [];
+    renderIdeas(ideaClusters);
+    showView('ideas');
   } catch (error) { showNotice(error.message); }
 }
 
@@ -506,34 +536,49 @@ function renderIdeas(clusters) {
   elements.ideaClusters.replaceChildren();
   elements.ideasList.replaceChildren();
   elements.ideasEmpty.hidden = ideasData.length > 0;
-  const activeFilter = ideaIntentFilter
-    ? (optionIntentLabels[ideaIntentFilter] || ideaIntentFilter)
-    : ideaFilter ? titleCaseTag(ideaFilter) : '';
+  const activeFilter = [ideaIntentFilter && (optionIntentLabels[ideaIntentFilter] || ideaIntentFilter), ...[...ideaTags].map(titleCaseTag), elements.ideaSearch.value.trim()].filter(Boolean).join(', ');
   elements.ideaFilterLine.hidden = !activeFilter;
   if (activeFilter) elements.ideaFilterName.textContent = `Showing ideas for ${activeFilter}`;
+  elements.ideaTagOptions.replaceChildren();
+  const allTags = [...new Set(ideasData.flatMap((idea) => [idea.mechanismTag, idea.audienceTag, ...(idea.problemTags || []).map((tag) => typeof tag === 'string' ? tag : tag?.tag ?? tag?.name)]).map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean))].sort();
+  elements.ideaTagSummary.textContent = `Choose tags${ideaTags.size ? ` · ${ideaTags.size} selected` : ''}`;
+  for (const tag of allTags) {
+    const label = document.createElement('label'); label.className = 'tag-option';
+    const check = document.createElement('input'); check.type = 'checkbox'; check.checked = ideaTags.has(tag);
+    check.addEventListener('change', () => { if (check.checked) ideaTags.add(tag); else ideaTags.delete(tag); renderIdeas(clusters); });
+    label.append(check, document.createTextNode(titleCaseTag(tag))); elements.ideaTagOptions.append(label);
+  }
   for (const cluster of clusters) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'idea-cluster';
-    button.setAttribute('aria-pressed', String(ideaFilter === cluster.tag.trim().toLowerCase()));
+    button.setAttribute('aria-pressed', String(ideaTags.has(cluster.tag.trim().toLowerCase())));
     button.textContent = `${cluster.tag} · ${cluster.count}`;
     button.addEventListener('click', () => {
-      ideaFilter = cluster.tag.trim().toLowerCase();
-      if (ideaIntentFilter) openIdeas();
-      else renderIdeas(clusters);
+      ideaTags = new Set([cluster.tag.trim().toLowerCase()]);
+      if (ideaIntentFilter) openIdeas(); else renderIdeas(clusters);
     });
     elements.ideaClusters.append(button);
   }
   const statusLabels = { picked: 'Picked', own: 'Your project', unchosen: 'Not chosen' };
-  const visibleIdeas = ideasData.filter((idea) => !ideaFilter || [idea.mechanismTag, idea.audienceTag, ...(idea.problemTags || []).map((tag) => typeof tag === 'string' ? tag : tag?.tag ?? tag?.name)].some((tag) => String(tag || '').trim().toLowerCase() === ideaFilter));
-  const byRating = (list) => list.map((idea, index) => ({ idea, index }))
-    .sort((a, b) => (b.idea.rankRating ?? 0) - (a.idea.rankRating ?? 0) || a.index - b.index).map((entry) => entry.idea);
+  const query = elements.ideaSearch.value.trim().toLowerCase();
+  const visibleIdeas = ideasData.filter((idea) => (!query || `${idea.currentText} ${idea.title}`.toLowerCase().includes(query))
+    && (!ideaTags.size || [idea.mechanismTag, idea.audienceTag, ...(idea.problemTags || []).map((tag) => typeof tag === 'string' ? tag : tag?.tag ?? tag?.name)].some((tag) => ideaTags.has(String(tag || '').trim().toLowerCase()))));
+  elements.ideasEmpty.hidden = visibleIdeas.length > 0;
+  elements.ideasEmpty.textContent = ideasData.length ? 'No ideas match these filters.' : 'No project ideas yet. Choose a project from a problem set.';
   const sections = [
-    ['Your picks and own ideas', visibleIdeas.filter((idea) => idea.status === 'picked' || idea.status === 'own')],
-    ['Not chosen yet', visibleIdeas.filter((idea) => idea.status === 'unchosen')],
+    ['Your picks and own ideas', visibleIdeas.filter((idea) => idea.status === 'picked' || idea.status === 'own'), 'kept'],
+    ['Not chosen yet', visibleIdeas.filter((idea) => idea.status === 'unchosen'), 'other'],
   ];
-  for (const [heading, list] of sections) {
+  for (const [heading, list, key] of sections) {
     if (!list.length) continue;
     appendText(elements.ideasList, 'h3', heading, 'idea-section-title');
-    for (const idea of byRating(list)) {
+    const sort = document.createElement('select'); sort.setAttribute('aria-label', `Sort ${heading}`);
+    for (const [value, label] of [['rating', 'Problem rating'], ['date', 'Set date'], ['az', 'Idea A–Z'], ['za', 'Idea Z–A']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; sort.append(option); }
+    sort.value = ideaSort[key]; sort.addEventListener('change', () => { ideaSort[key] = sort.value; renderIdeas(clusters); }); elements.ideasList.append(sort);
+    const ordered = [...list].sort((a, b) => ideaSort[key] === 'date' ? String(b.weekStart).localeCompare(String(a.weekStart))
+      : ideaSort[key] === 'az' ? a.currentText.localeCompare(b.currentText)
+        : ideaSort[key] === 'za' ? b.currentText.localeCompare(a.currentText)
+          : (b.rankRating ?? 0) - (a.rankRating ?? 0));
+    for (const idea of ordered) {
       const card = document.createElement('article'); card.className = 'idea-card';
       appendText(card, 'h3', idea.currentText);
       if (idea.edited) appendText(card, 'span', 'Edited', 'edited-mark');
@@ -548,21 +593,16 @@ function renderIdeas(clusters) {
 
 async function openBacklog() {
   try {
-    const data = await request('/api/backlog');
+    const data = await refreshQueue();
+    if (!data) return;
     elements.backlogList.replaceChildren();
     const items = data.items || [];
-    if (!items.length) appendText(elements.backlogList, 'p', 'Nothing here yet. Ideas you pick, write, or rate 4 or 5 will appear here.', 'quiet');
+    if (!items.length) appendText(elements.backlogList, 'p', 'Nothing waits for a decision. New sets will fill this page.', 'quiet');
     for (const item of items) {
-      const card = document.createElement('article'); card.className = 'idea-card';
-      appendText(card, 'h3', item.text);
-      if (item.edited) appendText(card, 'span', 'Edited', 'edited-mark');
-      appendText(card, 'p', item.problemTitle, 'idea-problem-title');
-      appendText(card, 'p', item.roleLabel, 'quiet');
-      appendText(card, 'p', item.reason, 'quiet');
-      if (item.priorityPlace !== null && item.priorityPlace !== undefined) appendText(card, 'p', `Your priority place ${item.priorityPlace}`, 'quiet');
-      elements.backlogList.append(card);
+      item.queueCard = true;
+      renderCard(item, { queue: true });
     }
-    elements.week.hidden = true; elements.ideas.hidden = true; elements.backlog.hidden = false;
+    showView('backlog');
   } catch (error) { showNotice(error.message); }
 }
 
@@ -570,31 +610,68 @@ function titleCaseTag(tag) {
   return String(tag || '').split(' ').map((word) => word ? word[0].toUpperCase() + word.slice(1) : word).join(' ');
 }
 
+const gaugeSentences = {
+  mechanism: 'How a project works: the method, tool, or system at its center.',
+  audience: 'Who a project is for: the people it serves or reaches.',
+  problem: 'What a problem is about: the topic it sits in.',
+  career: 'Projects that build your work, your role, or your income.',
+  learning: 'Projects that teach you a skill or a subject.',
+  fun: 'Projects you would take on for the enjoyment of them.',
+  community: 'Projects that help a group of people you are part of.',
+};
+
 function gaugeRow(name, row, { intent = '' } = {}) {
-  const link = document.createElement('a'); link.className = 'idea-card gauge-link'; link.href = '#ideas';
-  appendText(link, 'h3', name);
-  if (row.relatedTitles?.length) appendText(link, 'p', row.relatedTitles.join(' · '), 'quiet');
-  appendText(link, 'p', `Stated: ${row.stated}`, 'quiet');
-  appendText(link, 'p', `Shown: ${row.shownAvailable === false ? 'Not available' : row.shown}`, 'quiet');
-  if (row.note) appendText(link, 'p', row.note);
-  link.addEventListener('click', (event) => { event.preventDefault(); if (intent) openIdeas(intent); else { ideaFilter = row.tag; openIdeas(); } });
-  return link;
+  const details = document.createElement('details'); details.className = 'idea-card gauge-row';
+  const summary = document.createElement('summary'); summary.textContent = name; details.append(summary);
+  if (row.sentence) appendText(details, 'p', row.sentence, 'quiet');
+  appendText(details, 'p', `Stated: ${row.stated}`, 'quiet');
+  appendText(details, 'p', `Shown: ${row.shownAvailable === false ? 'Not available' : row.shown}`, 'quiet');
+  if (row.note) appendText(details, 'p', row.note);
+  if (row.gloss) appendText(details, 'p', row.gloss, 'quiet');
+  if (row.relatedTitles?.length) appendText(details, 'p', `Related problems: ${row.relatedTitles.join(' · ')}`, 'quiet');
+  const chosen = row.chosenProjects || [];
+  if (chosen.length) {
+    appendText(details, 'p', 'Chosen projects', 'quiet');
+    const list = document.createElement('ul');
+    for (const project of chosen.slice(0, 10)) {
+      const li = document.createElement('li'); const link = document.createElement('a'); link.href = '#ideas';
+      link.textContent = `${project.text} · ${project.problemTitle}`;
+      link.addEventListener('click', (event) => { event.preventDefault(); if (intent) openIdeas(intent); else { ideaTags = new Set([row.tag]); openIdeas(); } });
+      li.append(link); list.append(li);
+    }
+    details.append(list);
+  }
+  return details;
 }
 
 async function openGauge() {
   try {
     const data = await request('/api/gauge');
+    let tags = data.tags || [];
+    if (tags.some((row) => row.gloss == null)) {
+      try {
+        const result = await request('/api/gauge/glosses', { method: 'POST', body: JSON.stringify({}) });
+        tags = tags.map((row) => ({ ...row, gloss: result.glosses?.[row.tag] || null }));
+      } catch { /* The Gauge remains usable when gloss generation fails. */ }
+    }
     elements.gaugeIntents.replaceChildren(); elements.gaugeTags.replaceChildren();
-    for (const row of data.intents || []) elements.gaugeIntents.append(gaugeRow(optionIntentLabels[row.intent] || row.intent, row, { intent: row.intent }));
-    const tags = data.tags || [];
+    const intentSection = document.createElement('details'); intentSection.className = 'gauge-section';
+    const intentSummary = document.createElement('summary'); intentSummary.textContent = `Your projects are for — ${(data.intents || []).length}`; intentSection.append(intentSummary);
+    for (const row of data.intents || []) {
+      intentSection.append(gaugeRow(optionIntentLabels[row.intent] || row.intent, { ...row, sentence: gaugeSentences[row.intent] }, { intent: row.intent }));
+    }
+    elements.gaugeIntents.append(intentSection);
     if (!tags.length) appendText(elements.gaugeTags, 'p', 'No tags carry signal yet. Tags appear here as you rate, pick, and write.', 'quiet');
     for (const [kind, heading] of [['mechanism', 'Mechanism'], ['audience', 'Audience'], ['problem', 'Problem themes']]) {
       const rows = tags.filter((row) => row.kind === kind);
       if (!rows.length) continue;
-      appendText(elements.gaugeTags, 'h3', heading, 'idea-section-title');
-      for (const row of rows) elements.gaugeTags.append(gaugeRow(titleCaseTag(row.tag), row));
+      const section = document.createElement('details'); section.className = 'gauge-section';
+      const summary = document.createElement('summary'); summary.textContent = `${heading} — ${rows.length} tags`; section.append(summary);
+      appendText(section, 'p', gaugeSentences[kind], 'quiet');
+      for (const row of rows) section.append(gaugeRow(titleCaseTag(row.tag), row));
+      elements.gaugeTags.append(section);
     }
-    elements.week.hidden = true; elements.gauge.hidden = false;
+    showView('gauge');
   } catch (error) { showNotice(error.message); }
 }
 
@@ -673,12 +750,14 @@ async function onSaveProfile(event) {
   try {
     const result = await request('/api/profile', { method: 'PUT', body: JSON.stringify({ profile: readProfileForm() }) });
     savedProfile = result.profile;
+    elements.navigation.hidden = false;
     showSavedProfile();
     const week = await request('/api/weeks/latest');
     latestWeek = week.week;
     renderWeek(latestWeek);
     await loadSettings();
     await loadWeekList();
+    await refreshQueue();
     if (!latestWeek) $('#run-week').textContent = 'Run a new set';
     showNotice('Profile saved. You can run a new set now.');
   } catch (error) { showNotice(error.message); }
@@ -724,6 +803,7 @@ async function onRun() {
     const saved = await request('/api/weeks/latest');
     latestWeek = saved.week;
     renderWeek(latestWeek);
+    await refreshQueue();
     showNotice('Your new set is ready. Ratings save when you choose them.');
   } catch (error) {
     showNotice(error.message);
@@ -797,16 +877,15 @@ async function setup() {
   elements.share.addEventListener('input', updateProfileShareLabel);
   elements.saveSettings.addEventListener('click', saveSettings);
   elements.setSelect.addEventListener('change', () => selectSet(elements.setSelect.value).catch((error) => showNotice(error.message)));
-  $('#open-ideas').addEventListener('click', () => openIdeas());
-  $('#open-backlog').addEventListener('click', openBacklog);
-  $('#open-gauge').addEventListener('click', openGauge);
-  $('#ideas-to-backlog').addEventListener('click', openBacklog);
-  $('#back-from-backlog').addEventListener('click', () => { elements.backlog.hidden = true; elements.week.hidden = false; });
-  $('#back-from-gauge').addEventListener('click', () => { elements.gauge.hidden = true; elements.week.hidden = false; });
-  elements.openSettings.addEventListener('click', () => { elements.week.hidden = true; elements.settingsView.hidden = false; });
-  elements.backFromSettings.addEventListener('click', () => { elements.settingsView.hidden = true; elements.week.hidden = false; });
-  $('#back-to-sets').addEventListener('click', () => { elements.ideas.hidden = true; elements.week.hidden = false; });
-  elements.clearIdeaFilter.addEventListener('click', () => { ideaFilter = ''; ideaIntentFilter = ''; openIdeas(); });
+  elements.navigation.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
+    const view = button.dataset.view;
+    if (view === 'ideas') openIdeas();
+    else if (view === 'backlog') openBacklog();
+    else if (view === 'gauge') openGauge();
+    else showView(view);
+  }));
+  elements.ideaSearch.addEventListener('input', () => renderIdeas(ideaClusters));
+  elements.clearIdeaFilter.addEventListener('click', () => { elements.ideaSearch.value = ''; ideaTags.clear(); ideaIntentFilter = ''; openIdeas(); });
 }
 
 setup().catch((error) => {
