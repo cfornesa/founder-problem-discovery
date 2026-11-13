@@ -18,6 +18,7 @@ async function ensureSchema(pool) {
       reason text,
       cost_usd numeric(12,6) NOT NULL DEFAULT 0,
       search_queries jsonb NOT NULL DEFAULT '[]'::jsonb,
+      steering_facts jsonb,
       created_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (id, user_id)
     );
@@ -59,6 +60,7 @@ async function ensureSchema(pool) {
     );
     ALTER TABLE weeks ADD COLUMN IF NOT EXISTS cost_usd numeric(12,6) NOT NULL DEFAULT 0;
     ALTER TABLE weeks ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+    ALTER TABLE weeks ADD COLUMN IF NOT EXISTS steering_facts jsonb;
     DO $$ DECLARE constraint_name text; BEGIN
       SELECT conname INTO constraint_name FROM pg_constraint
       WHERE conrelid = 'weeks'::regclass AND contype = 'u'
