@@ -67,6 +67,10 @@ legend { font-size: 18px; font-weight: 700; padding-right: 10px; }
 .rating-button { width: 48px; min-height: 48px; border: 1px solid #718179; border-radius: 8px; background: #fff; color: var(--text-main); font-weight: 700; }
 .rating-button[aria-pressed="true"] { background: var(--accent); color: white; border-color: var(--accent); }
 .report { font-size: 15px; }
+.profile-proposal, .profile-history-entry { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 16px; }
+.profile-proposal input { max-width: 70ch; }
+#profile-current h4 { margin: 16px 0 6px; }
+#profile-current p, #profile-history p { margin: 4px 0 10px; }
 .report p { margin-bottom: 6px; }
 .report details { margin-top: 12px; }
 .report summary { cursor: pointer; font-weight: 650; }

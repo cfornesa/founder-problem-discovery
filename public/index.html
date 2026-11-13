@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
     <title>Founder Problem Discovery</title>
-    <link rel="stylesheet" href="/styles.css?v=form2a-20261112">
+    <link rel="stylesheet" href="/styles.css?v=loop-20261112">
     <script src="/config.js?v=iteration-1-5"></script>
     <script src="/vendor/clerk.js?v=iteration-1-5" defer></script>
-    <script src="/app.js?v=form2a-20261112" defer></script>
+    <script src="/app.js?v=loop-20261112" defer></script>
   </head>
   <body>
     <main class="page">
@@ -33,6 +33,7 @@
           <button type="button" data-view="backlog">Backlog</button>
           <button type="button" data-view="gauge">Interest Gauge</button>
           <button type="button" data-view="settings">Run settings</button>
+          <button type="button" data-view="profile">Profile</button>
         </nav>
         <section id="profile-start" class="panel" aria-labelledby="profile-title" hidden>
           <h2 id="profile-title">Start with your profile</h2>
@@ -40,6 +41,14 @@
           <label for="profile-source">Profile text</label>
           <textarea id="profile-source" rows="8" maxlength="30000" placeholder="Paste your work history or bio here."></textarea>
           <button id="make-draft" class="button" type="button">Make my draft</button>
+        </section>
+        <section id="profile-loop-view" hidden aria-labelledby="profile-loop-title">
+          <div class="week-heading"><h2 id="profile-loop-title">Profile</h2><p id="profile-version" class="quiet"></p></div>
+          <section class="panel"><h3>Your profile</h3><div id="profile-current"></div></section>
+          <section class="panel"><h3>Proposed changes</h3><div id="profile-proposals"></div></section>
+          <section class="panel"><h3>Follow-up questions</h3><div id="profile-followup"></div></section>
+          <p id="profile-share-offer" class="quiet" hidden>A profile share change is proposed in <a href="#" data-open-settings>Run settings</a>.</p>
+          <section class="panel"><h3>Profile history</h3><div id="profile-history"></div></section>
         </section>
         <section id="profile-edit" class="panel" aria-labelledby="edit-title" hidden>
           <h2 id="edit-title">Edit your profile</h2>
@@ -145,6 +154,12 @@
             <input id="cadence-days" type="number" min="1" max="30" step="1">
             <p id="next-run-date" class="quiet"></p>
             <label for="profile-share">Profile share</label>
+            <section id="share-offer" class="profile-share-offer" aria-live="polite" hidden>
+              <p id="share-offer-text"></p>
+              <label for="share-offer-value">Proposed value</label>
+              <input id="share-offer-value" type="number" min="50" max="90" step="1">
+              <div id="share-offer-actions" class="button-row"></div>
+            </section>
             <input id="profile-share" type="range" min="50" max="90" step="5">
             <p id="profile-share-label"></p>
             <p id="runs-used" class="quiet"></p>
