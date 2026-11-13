@@ -1148,6 +1148,10 @@ function showReport(week) {
   }
   $('#report-gates').textContent = `Gate lines cite two or more profile facts: ${gatesPass ? 'pass' : 'check'}.`;
   $('#report-dates').textContent = `Lead articles are within seven days: ${datesPass ? 'pass' : 'check'}.`;
+  const dropCounts = week.dropCounts || {};
+  const dropLine = $('#report-drops');
+  dropLine.textContent = `Card candidates rejected by checks: problem ${dropCounts.g1 || 0}, source ${dropCounts.g2 || 0}, fit ${dropCounts.g3 || 0}, first move ${dropCounts.g4 || 0}, project shape ${dropCounts.shape || 0}.`;
+  dropLine.hidden = !Object.keys(dropCounts).length;
   const directionCount = problems.filter((problem) => {
     const text = String(problem.direction || '').trim();
     return text.length >= 30 && normalize(text) !== normalize(problem.title) && normalize(text) !== normalize(problem.statement);
@@ -1229,6 +1233,7 @@ async function onRun() {
       search_queries: report.searchQueries,
       roleCounts: report.roleCounts,
       intentCounts: report.intentCounts,
+      dropCounts: report.dropCounts,
       problems: report.problems.map((problem) => ({
         ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle,
       })),
