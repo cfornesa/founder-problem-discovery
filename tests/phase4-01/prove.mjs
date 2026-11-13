@@ -5,70 +5,106 @@ import vm from 'node:vm';
 const fixture = JSON.parse(await readFile(new URL('./fixtures/cards.json', import.meta.url), 'utf8'));
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const app = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
-const start = server.indexOf('const qualityStopWords');
-const end = server.indexOf('async function validateProblems', start);
-assert.ok(start >= 0 && end > start, 'quality gate functions must remain in the shared run module');
-const qualityContext = {};
-vm.runInNewContext(`${server.slice(start, end)}\nglobalThis.quality = { passesProblemGate, passesFirstMoveGate, passesGateFact, passesShapeGate, emptyQualityDrops, readQualityDropCounts };`, qualityContext);
-const { passesProblemGate, passesFirstMoveGate, passesGateFact, passesShapeGate, emptyQualityDrops, readQualityDropCounts } = qualityContext.quality;
+const qualityStart = server.indexOf('const qualityStopWords');
+const validatorStart = server.indexOf('async function validateProblems', qualityStart);
+const validatorEnd = server.indexOf('\nconst problemShapeStopWords', validatorStart);
+assert.ok(qualityStart >= 0 && validatorStart > qualityStart && validatorEnd > validatorStart, 'quality validation must stay in the shared run module');
 
-function inspectFixtureCard(card, gateFact, sourceSupported, options = card.options || []) {
-  const failed = [];
-  if (!passesProblemGate(card)) failed.push('g1');
-  if (!sourceSupported) failed.push('g2');
-  if (!passesGateFact(gateFact)) failed.push('g3');
-  if (!passesFirstMoveGate(card.firstMove, 'three clinic intake staff', card.firstMoveMinutes)) failed.push('g4');
-  if (!passesShapeGate({ options }, fixture.tools, fixture.profile)) failed.push('shape');
-  return failed;
+const context = {
+  dayMs: 24 * 60 * 60 * 1000,
+  laneNames: ['Novel', 'Interest', 'Project'],
+  optionIntents: ['career', 'learning', 'fun', 'community'],
+  optionToolRelations: ['yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new'],
+  toolNameKey: (name) => String(name || '').toLowerCase().trim(),
+  factLabel: (index) => String.fromCharCode(65 + index),
+  cleanLines: (value) => Array.isArray(value) ? value : [],
+  validProblemShape: (who, statement) => context.passesProblemGate({ whoHasIt: who, statement }),
+  validFirstMove: () => true,
+  validDirection: () => true,
+  mockSourceSupported: true,
+  callForUser: async (_userId, _purpose, _system, _payload, _maxTokens) => ({
+    value: { supported: context.mockSourceSupported }, costUsd: 0.00001,
+  }),
+};
+vm.runInNewContext(`${server.slice(qualityStart, validatorEnd)}\nglobalThis.validateProblems = validateProblems;\nglobalThis.quality = { passesProblemGate, passesFirstMoveGate, passesGateFact, passesShapeGate, emptyQualityDrops, readQualityDropCounts };`, context);
+const quality = context.quality;
+context.passesProblemGate = quality.passesProblemGate;
+
+const article = { title: 'Clinic intake staff face repeated form entry', publisher: 'Local Health News', date: new Date().toISOString(), publishedAt: new Date().toISOString(), query: 'clinic intake', geography: 'United States', link: 'https://example.test/clinic-intake' };
+const geographies = [{ query: 'United States', label: 'national' }];
+const baseProfile = { ...fixture.profile, facts: [...fixture.profile.facts] };
+const makeCandidate = (overrides = {}) => ({
+  title: 'Repeated clinic intake forms',
+  whoHasIt: fixture.clean.whoHasIt,
+  statement: fixture.clean.statement,
+  direction: 'Compare intake forms to find fields that staff enter more than once.',
+  firstMoveAction: fixture.clean.firstMove,
+  firstMoveTarget: 'three clinic intake staff',
+  firstMoveMinutes: fixture.clean.firstMoveMinutes,
+  sourceIndex: 0,
+  lane: 'Novel',
+  geography: 'United States',
+  factRefs: ['A', 'B'],
+  tags: ['health'],
+  options: [
+    { role: 'strong', text: 'Offer a manual test service for clinic intake staff', differenceLabel: 'fast', mechanismTag: 'service', audienceTag: 'clinics', intent: 'career', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
+    { role: 'unusual', text: 'Teach clinic staff to map repeated intake fields', differenceLabel: 'simple', mechanismTag: 'teaching', audienceTag: 'clinics', intent: 'learning', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
+    { role: 'wild', text: 'Run a manual survey about repeated intake forms', differenceLabel: 'wide', mechanismTag: 'survey', audienceTag: 'clinics', intent: 'community', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
+  ],
+  ...overrides,
+});
+const heldTools = [{ name: 'Interviewing', level: 'understands' }];
+async function validate(card, profile = baseProfile, sourceSupported = true) {
+  context.mockSourceSupported = sourceSupported;
+  return context.validateProblems('fixture-user', [card], [article], profile, geographies, heldTools);
 }
 
-async function regenerateOnce(card, repairedCard, gateFact, sourceSupported, options) {
-  const failed = inspectFixtureCard(card, gateFact, sourceSupported, options);
-  return failed.length ? { failed, result: inspectFixtureCard(repairedCard, fixture.clean.gateFact, true) } : { failed, result: [] };
-}
+const headline = makeCandidate({ statement: 'A new study shows clinics are changing their intake systems.' });
+assert.equal(quality.passesProblemGate(headline), false);
+assert.equal((await validate(headline)).qualityDrops.g1, 1);
+assert.equal((await validate(makeCandidate())).problems.length, 1);
+console.log('P1 PASS: headline fixture is rejected; one clean retry passes G1.');
 
-assert.equal(passesProblemGate(fixture.headline), false, 'P1 headline form must fail');
-assert.equal(passesProblemGate(fixture.clean), true, 'P1 problem form must pass');
-assert.deepEqual((await regenerateOnce({ ...fixture.clean, ...fixture.headline }, fixture.clean, fixture.clean.gateFact, true)).result, []);
-console.log('P1 PASS: headline fixture fails the problem gate; clean fixture passes.');
-
+assert.equal((await validate(makeCandidate(), baseProfile, false)).qualityDrops.g2, 1);
 assert.match(server, /Check whether at least one supplied source supports the stated problem[\s\S]*Topic similarity alone is not support/);
-assert.equal(fixture.unsupportedSource.title.includes('clinic'), false);
-assert.deepEqual((await regenerateOnce({ ...fixture.clean, ...fixture.unsupportedSource }, fixture.clean, fixture.clean.gateFact, false)).result, []);
-console.log('P2 PASS: production validation makes a bounded source support check; unrelated source fixture is unrelated.');
+assert.equal((await validate(makeCandidate(), baseProfile, true)).problems.length, 1);
+console.log('P2 PASS: unsupported source verdict drops the fixture; supported retry passes G2.');
 
-assert.equal(passesGateFact(fixture.employerOnlyFact), false, 'P3 employer and location only must fail');
-assert.equal(passesGateFact(fixture.clean.gateFact), true, 'P3 market knowledge fact must pass');
-assert.deepEqual((await regenerateOnce(fixture.clean, fixture.clean, fixture.employerOnlyFact, true)).result, []);
-console.log('P3 PASS: employer and location only fail; clinic knowledge fact passes.');
+const employerProfile = { ...baseProfile, facts: ['I worked at Acme Hospital', 'I live in Denver'] };
+assert.equal((await validate(makeCandidate(), employerProfile)).qualityDrops.g3, 1);
+assert.equal((await validate(makeCandidate())).problems.length, 1);
+console.log('P3 PASS: employer and location facts fail G3; market knowledge retry passes.');
 
-assert.equal(passesShapeGate({ options: fixture.unstartableOptions }, fixture.tools, fixture.profile), false);
-assert.equal(passesShapeGate({ options: [fixture.clean.options[0]] }, fixture.tools, fixture.profile), true);
-assert.deepEqual((await regenerateOnce(fixture.clean, fixture.clean, fixture.clean.gateFact, true, fixture.unstartableOptions)).result, []);
-console.log('P4 PASS: unstartable options fail; supported manual service option passes.');
+const unstartable = makeCandidate({ options: fixture.unstartableOptions });
+assert.equal((await validate(unstartable)).qualityDrops.shape, 1);
+assert.equal((await validate(makeCandidate())).problems.length, 1);
+console.log('P4 PASS: all-unstartable options fail; clean retry has a startable option.');
 
-const cleanDrops = emptyQualityDrops();
-assert.deepEqual(JSON.parse(JSON.stringify(cleanDrops)), { g1: 0, g2: 0, g3: 0, g4: 0, shape: 0 });
-assert.equal(passesFirstMoveGate(fixture.clean.firstMove, 'three clinic intake staff', fixture.clean.firstMoveMinutes), true);
-const cleanRun = Array.from({ length: 8 }, () => inspectFixtureCard(fixture.clean, fixture.clean.gateFact, true));
-assert.ok(cleanRun.every((failed) => failed.length === 0));
-console.log('P5 PASS: clean eight-card fixture passes all gates with zero drops.');
+const cleanCards = Array.from({ length: 8 }, (_, index) => makeCandidate({ title: `Clean clinic idea ${index + 1}` }));
+context.mockSourceSupported = true;
+const cleanRun = await context.validateProblems('fixture-user', cleanCards, [article], baseProfile, geographies, heldTools);
+assert.equal(cleanRun.problems.length, 8);
+assert.deepEqual(JSON.parse(JSON.stringify(cleanRun.qualityDrops)), { g1: 0, g2: 0, g3: 0, g4: 0, shape: 0 });
+console.log('P5 PASS: clean eight-card fixture validates with zero drops.');
 
-const seeded = { g1: 0, g2: 0, g3: 0, g4: 0, shape: 0 };
-for (const gate of inspectFixtureCard({ ...fixture.clean, ...fixture.headline }, fixture.clean.gateFact, true)) seeded[gate] += 1;
-for (const gate of inspectFixtureCard(fixture.clean, fixture.clean.gateFact, false)) seeded[gate] += 1;
-for (const gate of inspectFixtureCard(fixture.clean, fixture.employerOnlyFact, true)) seeded[gate] += 1;
-for (const gate of inspectFixtureCard({ ...fixture.clean, firstMove: 'Build a page for clinics', firstMoveMinutes: 45 }, fixture.clean.gateFact, true)) seeded[gate] += 1;
-for (const gate of inspectFixtureCard(fixture.clean, fixture.clean.gateFact, true, fixture.unstartableOptions)) seeded[gate] += 1;
-assert.deepEqual(seeded, { g1: 1, g2: 1, g3: 1, g4: 1, shape: 1 });
+const firstMoveFailure = makeCandidate({ firstMoveAction: 'Build a page for clinics' });
+const failures = [
+  await validate(headline),
+  await validate(makeCandidate(), baseProfile, false),
+  await validate(makeCandidate(), employerProfile),
+  await validate(firstMoveFailure),
+  await validate(unstartable),
+];
+const seeded = failures.reduce((sum, run) => { for (const key of Object.keys(sum)) sum[key] += run.qualityDrops[key]; return sum; }, quality.emptyQualityDrops());
+assert.deepEqual(JSON.parse(JSON.stringify(seeded)), { g1: 1, g2: 1, g3: 1, g4: 1, shape: 1 });
 const storedReason = JSON.stringify({ qualityDrops: seeded });
-assert.deepEqual(JSON.parse(JSON.stringify(readQualityDropCounts(storedReason))), seeded);
-console.log('P6 PASS: all five seeded failure counts round-trip from run diagnostics.');
+assert.deepEqual(JSON.parse(JSON.stringify(quality.readQualityDropCounts(storedReason))), JSON.parse(JSON.stringify(seeded)));
+console.log('P6 PASS: one seeded failure per gate yields matching stored counts.');
 
-const oldBefore = JSON.stringify(fixture.oldStoredSet);
-const oldDropCounts = readQualityDropCounts('attempt=1,candidates=12,valid=12');
-assert.deepEqual(JSON.parse(JSON.stringify(oldDropCounts)), {});
-assert.equal(JSON.stringify(fixture.oldStoredSet), oldBefore);
+const oldStoredSet = fixture.oldStoredSet;
+const oldBefore = JSON.stringify(oldStoredSet);
+assert.deepEqual(JSON.parse(JSON.stringify(quality.readQualityDropCounts('attempt=1,candidates=12,valid=12'))), {});
+assert.equal(JSON.stringify(oldStoredSet), oldBefore);
 assert.match(app, /dropLine\.hidden = !Object\.keys\(dropCounts\)\.length/);
 console.log('P7 PASS: old set fixture stays byte-identical; absent counts hide the new report line.');
 
