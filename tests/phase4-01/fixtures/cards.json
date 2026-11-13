@@ -1,0 +1,22 @@
+{
+  "profile": {
+    "facts": ["I know how local clinics manage patient intake", "I built simple spreadsheets for clinic staff"],
+    "skills": ["spreadsheet design", "interviewing"],
+    "projects": ["Built a manual intake tracker"],
+    "interests": ["health access"]
+  },
+  "tools": [{ "name": "Spreadsheets", "level": "expert" }, { "name": "Interviewing", "level": "understands" }],
+  "clean": {
+    "whoHasIt": "small clinic intake staff",
+    "statement": "Small clinic intake staff are blocked by repeated paper forms, so they spend more time entering the same patient details.",
+    "gateFact": "I know how local clinics manage patient intake",
+    "firstMove": "Interview three intake staff and record how many repeat fields they enter; stop if fewer than two report repeat entry.",
+    "firstMoveMinutes": 45,
+    "options": [{ "role": "strong", "text": "Offer a manual test service for clinic intake staff", "tools": [{ "name": "Interviewing", "relation": "yours_known" }] }]
+  },
+  "headline": { "whoHasIt": "clinic managers", "statement": "A new study shows clinics are changing their intake systems." },
+  "employerOnlyFact": "I worked at Acme Hospital and live in Denver",
+  "unsupportedSource": { "title": "New city park opens downtown", "whoHasIt": "small clinic intake staff", "statement": "Small clinic intake staff are blocked by repeated paper forms, so they spend more time entering the same patient details." },
+  "unstartableOptions": [{ "role": "strong", "text": "Build a code build for clinics", "tools": [{ "name": "NewPlatform", "relation": "new" }] }, { "role": "unusual", "text": "Build a no-code build for clinics", "tools": [{ "name": "NewPlatform", "relation": "new" }] }, { "role": "wild", "text": "Build a code build for clinics", "tools": [{ "name": "NewPlatform", "relation": "new" }] }],
+  "oldStoredSet": { "id": "old-week", "problems": [{ "id": "old-problem", "title": "Old idea", "statement": "Stored before gates", "gate_facts": null }] }
+}
