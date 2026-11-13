@@ -15,7 +15,7 @@ P1. **Content is the interface.** Problems, gate lines, and sources carry the pa
 
 P2. **Calm by default.** No streaks, no badges for behaviour, no urgency badges, no red dots, no pop-ups, no autoplay, no infinite scroll. Nothing in the design asks for attention the content did not earn.
 
-P3. **One primary action per card.** Rate is the primary action. All other actions (order, "Not me," deep dive, share) are present but quiet.
+P3. **One primary action per card.** Decide is the primary action: pick one of the card's three options, choose None of these, or write your own. All other actions (rate, order, "Not me," deep dive, share) are present but quiet.
 
 P4. **Fixed card anatomy.** Every card holds the same parts in the same order (§4). A user learns the pattern once. Scanning gets faster each week.
 
