@@ -7,7 +7,7 @@ import express from 'express';
 import { clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
-import { computeQueue as readQueue, computeGauge as readGauge } from './learning.js';
+import { computeQueue as readQueue, computeGauge as readGauge, readStrongTags } from './learning.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -421,6 +421,11 @@ async function runForUser(userId, trigger) {
     }
     if (!hasNoProfileText(searchQueries, profile)) return { status: 500, body: { error: 'The search privacy check did not pass. No search was sent.' } };
 
+    const activation = await client.query('SELECT graph_weight_enabled FROM run_settings WHERE user_id = $1', [userId]);
+    const decisionCount = await currentDecisionCount(client, userId);
+    const steeringActive = Boolean(activation.rows[0]?.graph_weight_enabled) && decisionCount >= 10;
+    const strongTags = steeringActive ? await readStrongTags(pool, userId) : [];
+
     const monthStart = currentMonthStart();
     const allowance = await pool.connect();
     let allowanceReached = false;
@@ -502,7 +507,7 @@ async function runForUser(userId, trigger) {
         const key = `${problem.sourceIndex}:${problem.title.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ')}`;
         if (!merged.has(key)) merged.set(key, problem);
       }
-      selected = selectWeek([...merged.values()], settings.profile_share);
+      selected = selectWeekWithSteering([...merged.values()], settings.profile_share, steeringActive, strongTags).problems;
       const counts = Object.fromEntries(laneNames.map((lane) => [lane, selected.filter((item) => item.lane === lane).length]));
       const geosNow = new Set(selected.map((item) => item.geography));
       const validLanes = Object.fromEntries(laneNames.map((lane) => [lane, validated.problems.filter((item) => item.lane === lane).length]));
@@ -512,7 +517,8 @@ async function runForUser(userId, trigger) {
       console.info(`Run attempt ${attempt}: articles=${log.articles} candidates=${log.candidates} valid=${log.valid} drops=${dropText} badRefs=${log.badRefs.length ? log.badRefs.join(',') : 'none'}`);
       if (selected.length >= 8 && geosNow.size >= 3 && withinTargetMix(counts, selected.length, settings.profile_share)) break;
     }
-    const problems = selectWeek([...merged.values()], settings.profile_share);
+    const selection = selectWeekWithSteering([...merged.values()], settings.profile_share, steeringActive, strongTags);
+    const problems = selection.problems;
     if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < 3) {
       return { status: 502, body: { error: 'The source set did not make eight valid problems across three places.', attempts: attemptReports } };
     }
@@ -524,8 +530,8 @@ async function runForUser(userId, trigger) {
     await client.query('BEGIN');
     transactionOpen = true;
     await client.query(
-      'INSERT INTO weeks (id, user_id, week_start, version, state, cost_usd, search_queries, reason) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)',
-      [id, userId, weekStart, version, problems.length < 12 || !withinTargetMix(lanes, problems.length, settings.profile_share) ? 'partial' : 'ready', totalCostUsd, JSON.stringify(searchQueries), diagnostics],
+      'INSERT INTO weeks (id, user_id, week_start, version, state, cost_usd, search_queries, reason, steering_facts) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb)',
+      [id, userId, weekStart, version, problems.length < 12 || !withinTargetMix(lanes, problems.length, settings.profile_share) ? 'partial' : 'ready', totalCostUsd, JSON.stringify(searchQueries), diagnostics, JSON.stringify(selection.steeringFacts)],
     );
     for (const problem of problems) {
       const leadArticle = articles[problem.sourceIndex];
@@ -568,6 +574,7 @@ async function runForUser(userId, trigger) {
       geographies: [...geos],
       searchQueries,
       profileTextInSearchQueries: !hasNoProfileText(searchQueries, profile),
+      steeringFacts: selection.steeringFacts,
       problems: problems.map(({ articleDate, ...problem }) => ({ ...problem, leadArticle: articles[problem.sourceIndex] })),
       costUsd: totalCostUsd,
       attempts: attemptReports,
@@ -759,6 +766,34 @@ function selectWeek(poolItems, profileShare = 60) {
   return fallback;
 }
 
+function selectWeekWithSteering(poolItems, profileShare, active, topTags) {
+  const baseline = selectWeek(poolItems, profileShare);
+  const steeringFacts = { active: Boolean(active), topTags: active ? topTags : [], displaced: 0, surplus: 0 };
+  if (!active) return { problems: baseline, steeringFacts };
+
+  const quotas = Object.fromEntries(['Interest', 'Project'].map((lane) => [lane,
+    baseline.filter((problem) => problem.lane === lane).length]));
+  const strong = new Set(topTags);
+  const ranked = Object.fromEntries(['Interest', 'Project'].map((lane) => [lane,
+    poolItems.filter((problem) => problem.lane === lane).map((problem, index) => ({ problem, index, score: problem.options
+      .flatMap((option) => [option.mechanismTag, option.audienceTag])
+      .filter((tag) => strong.has(String(tag || '').trim().toLowerCase())).length }))
+      .sort((left, right) => right.score - left.score
+        || new Date(articlesDate(right.problem)).valueOf() - new Date(articlesDate(left.problem)).valueOf()
+        || left.index - right.index)
+      .slice(0, quotas[lane]).map(({ problem }) => problem)]));
+  const novel = baseline.filter((problem) => problem.lane === 'Novel');
+  let problems = ['Novel', 'Interest', 'Project'].flatMap((lane) => lane === 'Novel' ? novel : ranked[lane]);
+  // Keep the existing three-geography floor. If a ranked fill would break it,
+  // retain the already valid inactive selection for this set.
+  if (new Set(problems.map((problem) => problem.geography)).size < 3) problems = baseline;
+  const selected = new Set(problems);
+  const baselineProfile = baseline.filter((problem) => problem.lane !== 'Novel');
+  steeringFacts.displaced = baselineProfile.filter((problem) => !selected.has(problem)).length;
+  steeringFacts.surplus = poolItems.filter((problem) => problem.lane !== 'Novel' && !selected.has(problem)).length;
+  return { problems, steeringFacts };
+}
+
 function articlesDate(problem) { return problem.articleDate || new Date().toISOString(); }
 
 function normalizeForm(value) {
@@ -781,10 +816,15 @@ async function settingsPayload(userId) {
   const setting = (await pool.query('SELECT cadence_days, profile_share, graph_weight_enabled, next_run_at, window_start FROM run_settings WHERE user_id = $1', [userId])).rows[0];
   const monthStart = currentMonthStart();
   const usage = await pool.query('SELECT run_count FROM monthly_usage WHERE user_id = $1 AND month_start = $2', [userId, monthStart]);
-  const decisions = await pool.query('SELECT COUNT(*)::integer AS count FROM decisions WHERE user_id = $1 AND is_current = true', [userId]);
+  const decisionsCount = await currentDecisionCount(pool, userId);
   return { cadenceDays: setting.cadence_days, profileShare: setting.profile_share, nextRunAt: setting.next_run_at,
-    graphWeightEnabled: setting.graph_weight_enabled, decisionsCount: decisions.rows[0].count,
+    graphWeightEnabled: setting.graph_weight_enabled, decisionsCount,
     windowStart: setting.window_start, runsUsed: usage.rows[0]?.run_count || 0, runsAllowed: 30 };
+}
+
+async function currentDecisionCount(db, userId) {
+  const result = await db.query('SELECT COUNT(*)::integer AS count FROM decisions WHERE user_id = $1 AND is_current = true', [userId]);
+  return result.rows[0].count;
 }
 
 app.get('/api/settings', requireDb, requireUser, async (req, res, next) => {
@@ -827,13 +867,13 @@ app.put('/api/settings', sameOrigin, requireDb, requireUser, async (req, res, ne
 
 app.get('/api/weeks', requireDb, requireUser, async (req, res, next) => {
   try {
-    const result = await pool.query(`SELECT id, week_start, version, state, created_at FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC`, [req.userId]);
+    const result = await pool.query(`SELECT id, week_start, version, state, steering_facts, created_at FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC`, [req.userId]);
     res.json({ weeks: result.rows });
   } catch (error) { next(error); }
 });
 
 async function readWeek(userId, id) {
-  const result = await pool.query(`SELECT id, week_start, version, state, reason, search_queries, created_at FROM weeks WHERE id = $1 AND user_id = $2`, [id, userId]);
+  const result = await pool.query(`SELECT id, week_start, version, state, reason, search_queries, steering_facts, created_at FROM weeks WHERE id = $1 AND user_id = $2`, [id, userId]);
   if (!result.rowCount) return null;
   const row = result.rows[0];
   const latest = await pool.query(`SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [userId]);

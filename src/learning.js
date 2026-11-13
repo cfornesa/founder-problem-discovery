@@ -275,3 +275,21 @@ export async function computeGauge(db, userId) {
 
   return { tags: tagRows, intents: intentRows };
 }
+
+export async function readStrongTags(db, userId) {
+  const { problems } = await loadLearningRows(db, userId);
+  const counts = new Map();
+  for (const problem of problems) {
+    const tags = new Set(problem.options.filter((option) => isKept(problem, option)).flatMap(tagsOnOption));
+    for (const tag of tags) counts.set(tag, (counts.get(tag) || 0) + 1);
+  }
+  const gauge = await computeGauge(db, userId);
+  const order = new Map(gauge.tags.map((row, index) => [normalize(row.tag), index]));
+  return [...counts.entries()]
+    .filter(([, count]) => count >= 2)
+    .sort(([leftTag, leftCount], [rightTag, rightCount]) => rightCount - leftCount
+      || (order.get(leftTag) ?? Number.MAX_SAFE_INTEGER) - (order.get(rightTag) ?? Number.MAX_SAFE_INTEGER)
+      || leftTag.localeCompare(rightTag))
+    .slice(0, 3)
+    .map(([tag]) => tag);
+}

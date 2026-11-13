@@ -693,6 +693,11 @@ function showReport(week) {
   const intentsLine = $('#report-intents');
   intentsLine.textContent = `Projects by intent: Career ${intentCounts.career}, Learning ${intentCounts.learning}, Fun ${intentCounts.fun}, Community ${intentCounts.community}.`;
   intentsLine.hidden = intentTotal === 0;
+  const steeringFacts = week.steering_facts;
+  const steeringLine = $('#report-steering');
+  const steeringTags = Array.isArray(steeringFacts?.topTags) ? steeringFacts.topTags.map(titleCaseTag) : [];
+  steeringLine.textContent = `This set leans toward ${steeringTags.join(', ')} — from your picks and high ratings.`;
+  steeringLine.hidden = !(steeringFacts?.active === true && Number(steeringFacts.displaced) >= 1 && steeringTags.length > 0);
   $('#report-geos').textContent = `Places: ${geos.join(', ')}.`;
   const queryList = $('#report-queries');
   queryList.replaceChildren();
