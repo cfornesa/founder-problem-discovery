@@ -8,6 +8,7 @@ import { clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
 import { computeQueue as readQueue, computeGauge as readGauge, readStrongTags } from './learning.js';
+import { captureDecision, captureRating, captureNotMe } from './profile-loop.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1116,6 +1117,7 @@ app.post('/api/problems/:id/decision', sameOrigin, requireDb, requireUser, async
     const latestWeek = await pool.query(`SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [userId]);
     const read = await readWeek(userId, latestWeek.rows[0].id);
     const problem = read.week.problems.find((item) => item.id === problemId);
+    await captureDecision(pool, userId, { id: decisionId, kind: body.kind, role: body.kind === 'pick' ? (problem.options.find((item) => item.id === optionId)?.role || 'strong') : null, ownText }, chips, problem);
     res.json({ decision: await readDecision(userId, decisionId), options: problem.options });
   } catch (error) { next(error); }
 });
@@ -1133,6 +1135,8 @@ app.post('/api/decisions/:id/chips', sameOrigin, requireDb, requireUser, async (
     if (old.rowCount) return res.json({ chip: { id: old.rows[0].id, kind: old.rows[0].chip_kind, value: old.rows[0].chip_value, freeText: old.rows[0].free_text } });
     const saved = await pool.query(`INSERT INTO decision_chips (id, user_id, decision_id, chip_kind, chip_value, free_text) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, chip_kind, chip_value, free_text`, [crypto.randomUUID(), req.userId, req.params.id, kind, value, freeText || null]);
     const row = saved.rows[0];
+    const problem = await pool.query('SELECT title FROM problems WHERE id=$1 AND user_id=$2', [decision.rows[0].problem_id, req.userId]);
+    await captureDecision(pool, req.userId, { id: req.params.id, kind: 'pick' }, [{ kind, value }], { title: problem.rows[0]?.title || 'a recent project' });
     res.json({ chip: { id: row.id, kind: row.chip_kind, value: row.chip_value, freeText: row.free_text } });
   } catch (error) { next(error); }
 });
@@ -1175,6 +1179,8 @@ app.put('/api/problems/:id/rating', sameOrigin, requireDb, requireUser, async (r
        RETURNING interest`, [req.userId, req.params.id, rating],
     );
     if (!saved.rowCount) return res.status(404).json({ error: 'This problem was not found in your account.' });
+    const problem = await pool.query('SELECT title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+    await captureRating(pool, req.userId, problem.rows[0], rating);
     res.json({ rating: saved.rows[0].interest, saved: true });
   } catch (error) { next(error); }
 });
@@ -1231,6 +1237,10 @@ app.put('/api/problems/:id/not-me', sameOrigin, requireDb, requireUser, async (r
       [req.userId, req.params.id, notMe, notMe ? reason : null, startOfWeek()],
     );
     if (!saved.rowCount) return res.status(404).json({ error: 'This problem was not found in your account.' });
+    if (notMe) {
+      const problem = await pool.query('SELECT title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+      await captureNotMe(pool, req.userId, problem.rows[0]);
+    }
     res.json({ notMe: saved.rows[0].not_me, reason: saved.rows[0].not_me_reason, saved: true });
   } catch (error) { next(error); }
 });
