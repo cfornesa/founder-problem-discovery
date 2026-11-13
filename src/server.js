@@ -8,6 +8,7 @@ import { clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
 import { computeQueue as readQueue, computeGauge as readGauge, readStrongTags } from './learning.js';
+import { readGraph, readGraphProblem } from './graph.js';
 import { captureDecision, captureChip, captureRating, captureNotMe, decideProposal, initializeProfileHistory, offerFirstSet, evaluateFollowups, answerFollowup, updateProxyWorkingNote, determineShareOffer } from './profile-loop.js';
 
 const { Pool } = pg;
@@ -1046,6 +1047,18 @@ async function optionCounts(userId, problemIds) {
 
 app.get('/api/queue', requireDb, requireUser, async (req, res, next) => {
   try { res.json(await readQueue(pool, req.userId)); } catch (error) { next(error); }
+});
+
+app.get('/api/graph', requireDb, requireUser, async (req, res, next) => {
+  try { res.json(await readGraph(pool, req.userId)); } catch (error) { next(error); }
+});
+
+app.get('/api/graph/problem/:id', requireDb, requireUser, async (req, res, next) => {
+  try {
+    const problem = await readGraphProblem(pool, req.userId, req.params.id);
+    if (!problem) return res.status(404).json({ error: 'This problem was not found in your account.' });
+    res.json({ problem });
+  } catch (error) { next(error); }
 });
 
 app.get('/api/gauge', requireDb, requireUser, async (req, res, next) => {
