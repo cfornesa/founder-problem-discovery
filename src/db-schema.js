@@ -194,6 +194,18 @@ async function ensureSchema(pool) {
       decided_at timestamptz
     );
     CREATE INDEX IF NOT EXISTS tool_proposals_user_status_idx ON tool_proposals(user_id, status, created_at);
+    CREATE TABLE IF NOT EXISTS option_tools (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      option_id text NOT NULL,
+      tool_name text NOT NULL,
+      tool_key text NOT NULL,
+      relation text NOT NULL CHECK (relation IN ('yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new')),
+      base_tool_name text,
+      position integer NOT NULL CHECK (position BETWEEN 1 AND 3),
+      FOREIGN KEY (option_id, user_id) REFERENCES options(id, user_id) ON DELETE CASCADE,
+      CHECK ((relation = 'adjacent' AND base_tool_name IS NOT NULL) OR (relation <> 'adjacent' AND base_tool_name IS NULL))
+    );
     ALTER TABLE options ADD COLUMN IF NOT EXISTS intent text CHECK (intent IN ('career', 'learning', 'fun', 'community'));
     CREATE TABLE IF NOT EXISTS decisions (
       id text PRIMARY KEY,

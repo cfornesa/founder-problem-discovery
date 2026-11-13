@@ -142,7 +142,7 @@ function renderProblem(problem, fromOptionId) {
   appendText(root, 'h3', 'Sources');
   for (const source of problem.sources) { const p = document.createElement('p'); appendSourceLink(p, source); if (source.isLead) appendText(p, 'span', ' · Lead source'); root.append(p); }
   appendText(root, 'h3', 'Options');
-  for (const option of problem.options) { const p = document.createElement('p'); appendText(p, 'span', `${option.text} · ${option.role || 'Own option'}${option.intent ? ` · ${optionIntentLabels[option.intent] || option.intent}` : ''}${option.mechanismTag || option.audienceTag ? ` · ${[option.mechanismTag, option.audienceTag].filter(Boolean).join(' · ')}` : ''}${option.status ? ` · ${option.status}` : ''}`); if (option.id === fromOptionId) appendText(p, 'strong', ' · You opened this option'); root.append(p); }
+  for (const option of problem.options) { const p = document.createElement('p'); appendText(p, 'span', `${option.text} · ${option.role || 'Own option'}${option.intent ? ` · ${optionIntentLabels[option.intent] || option.intent}` : ''}${option.mechanismTag || option.audienceTag ? ` · ${[option.mechanismTag, option.audienceTag].filter(Boolean).join(' · ')}` : ''}${option.status ? ` · ${option.status}` : ''}`); if (option.id === fromOptionId) appendText(p, 'strong', ' · You opened this option'); for(const tool of option.tools||[])appendText(p,'span',toolDisplayLine(tool),'option-tool'); root.append(p); }
   appendText(root, 'p', `Tags: ${problem.tags.join(', ') || 'None'}`);
   appendText(root, 'h3', 'Your decision');
   if (problem.decision) { appendText(root, 'p', `${problem.decision.kind} · ${problem.decision.date}`); for (const chip of problem.decision.chips) appendText(root, 'p', `${chip.kind}: ${chip.value}${chip.freeText ? ` · ${chip.freeText}` : ''}`); }
@@ -681,6 +681,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     const title = decision?.kind === 'pick' && decision.optionId === option.id ? 'Your pick · ' : '';
     appendText(details, 'strong', `${title}${roleLabels[option.role] || option.role} · ${option.differenceLabel}`);
     appendText(details, 'span', option.currentText, 'option-text');
+    for(const tool of option.tools||[])appendText(details,'span',toolDisplayLine(tool),'option-tool');
     appendText(details, 'span', `${option.mechanismTag} · ${option.audienceTag}`, 'option-tags');
     const cue = appendText(details, 'span', option.cue || '', 'option-cue'); cue.hidden = !option.cue; cue.dataset.optionCue = option.id;
     row.append(details); group.append(row);
@@ -728,6 +729,15 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     if (mode === 'own') renderOwnForm(block, problem);
   }
   card.append(block);
+}
+
+function toolDisplayLine(tool) {
+  if(tool.relation==='yours_expert')return `Tool: ${tool.name} — you are an expert.`;
+  if(tool.relation==='yours_known')return `Tool: ${tool.name} — you understand it.`;
+  if(tool.relation==='yours_to_learn')return `Tool: ${tool.name} — you want to learn it.`;
+  if(tool.relation==='adjacent')return `Tool: ${tool.name} — similar to ${tool.base}, a good first step.`;
+  if(tool.relation==='new')return `Tool: ${tool.name} — new to you.`;
+  return '';
 }
 
 function renderFailureChoices(block, problem) {
