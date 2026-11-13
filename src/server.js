@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { clerkMiddleware, getAuth } from '@clerk/express';
+import { clerkClient, clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
 import { computeQueue as readQueue, computeGauge as readGauge, readStrongTags } from './learning.js';
@@ -314,6 +314,97 @@ app.put('/api/projects/:id', sameOrigin, requireDb, requireUser, async (req,res,
 app.delete('/api/projects/:id', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{if(!await deleteProject(pool,req.userId,req.params.id))return res.status(404).json({error:'This project was not found.'});res.json({deleted:true});}catch(error){next(error);}});
 app.post('/api/projects/offer/seen', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{await pool.query('UPDATE profiles SET projects_offer_seen=true WHERE user_id=$1',[req.userId]);res.json({projectsOfferSeen:true});}catch(error){next(error);}});
 app.post('/api/projects/from-option', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{const result=await startProjectFromOption(pool,req.userId,String(req.body?.optionId||''));if(result.notFound)return res.status(404).json({error:'That idea was not found.'});if(result.notKept)return res.status(400).json({error:'That idea is not kept.'});res.status(result.created?201:200).json(result);}catch(error){next(error);}});
+
+async function deleteProblemRows(client, userId, problemIds) {
+  if (!problemIds.length) return;
+  const decisions = await client.query('SELECT id FROM decisions WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
+  const options = await client.query('SELECT id FROM options WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
+  const decisionIds = decisions.rows.map((row) => row.id);
+  const optionIds = options.rows.map((row) => row.id);
+  await client.query(`DELETE FROM signal_ledger WHERE user_id=$1 AND
+    ((source_kind IN ('rating','not_me') AND source_id=ANY($2::text[])) OR
+     (source_kind='decision' AND source_id=ANY($3::text[])))`, [userId, problemIds, decisionIds]);
+  if (decisionIds.length) {
+    await client.query('DELETE FROM option_edits WHERE user_id=$1 AND decision_id=ANY($2::text[])', [userId, decisionIds]);
+    await client.query('DELETE FROM decision_chips WHERE user_id=$1 AND decision_id=ANY($2::text[])', [userId, decisionIds]);
+  }
+  await client.query('DELETE FROM decisions WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
+  await client.query('DELETE FROM ratings WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
+  await client.query('DELETE FROM problem_sources WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
+  if (optionIds.length) await client.query('DELETE FROM option_tools WHERE user_id=$1 AND option_id=ANY($2::text[])', [userId, optionIds]);
+  await client.query('DELETE FROM options WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
+  await client.query('DELETE FROM problems WHERE user_id=$1 AND id=ANY($2::text[])', [userId, problemIds]);
+}
+
+app.delete('/api/problems/:id', sameOrigin, requireDb, requireUser, async (req,res,next) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query(`SELECT p.id,w.id AS week_id,
+      w.id=(SELECT id FROM weeks WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) AS latest
+      FROM problems p JOIN weeks w ON w.id=p.week_id AND w.user_id=p.user_id
+      WHERE p.id=$2 AND p.user_id=$1 FOR UPDATE OF p,w`, [req.userId, req.params.id]);
+    if (!found.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({error:'This problem was not found.'}); }
+    if (!found.rows[0].latest) { await client.query('ROLLBACK'); return res.status(409).json({error:olderSetMessage}); }
+    await deleteProblemRows(client, req.userId, [found.rows[0].id]);
+    await client.query('COMMIT');
+    res.json({deleted:true});
+  } catch(error) { await client.query('ROLLBACK').catch(()=>{}); next(error); }
+  finally { client.release(); }
+});
+
+app.delete('/api/weeks/:id', sameOrigin, requireDb, requireUser, async (req,res,next) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query('SELECT id FROM weeks WHERE id=$1 AND user_id=$2 FOR UPDATE', [req.params.id, req.userId]);
+    if (!found.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({error:'This set was not found in your account.'}); }
+    const problemRows = await client.query('SELECT id FROM problems WHERE week_id=$1 AND user_id=$2 FOR UPDATE', [req.params.id, req.userId]);
+    await deleteProblemRows(client, req.userId, problemRows.rows.map((row) => row.id));
+    await client.query('DELETE FROM weeks WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+    await client.query('COMMIT');
+    res.json({deleted:true});
+  } catch(error) { await client.query('ROLLBACK').catch(()=>{}); next(error); }
+  finally { client.release(); }
+});
+
+app.delete('/api/me/data', sameOrigin, requireDb, requireUser, async (req,res,next) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM signal_ledger WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM decision_chips WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM option_edits WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM decisions WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM ratings WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM problem_sources WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM option_tools WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM options WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM problems WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM weeks WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM projects WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM tool_proposals WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM user_tools WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM profile_followups WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM profile_proposals WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM profile_versions WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM public_profiles WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM ai_usage WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM run_settings WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM monthly_usage WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM profiles WHERE user_id=$1', [req.userId]);
+    await client.query('COMMIT');
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>{});
+    return res.status(500).json({error:'Your data was not deleted. Please try again.'});
+  } finally { client.release(); }
+  try {
+    await clerkClient.users.deleteUser(req.userId);
+    res.json({deleted:true,message:'Your data and sign-in were removed.'});
+  } catch(error) {
+    res.status(502).json({error:'Your app data was removed, but your sign-in was not. Please contact support.'});
+  }
+});
 
 app.get('/api/profile/loop', requireDb, requireUser, async (req, res, next) => {
   try {

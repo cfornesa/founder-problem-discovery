@@ -1,0 +1,15 @@
+{
+  "owner": "fixture-owner",
+  "other": "fixture-other",
+  "week": "week-v2",
+  "problems": ["problem-delete", "problem-keep"],
+  "deleteProblem": "problem-delete",
+  "runCount": 7,
+  "oldSet": {
+    "id": "legacy-week",
+    "week_start": "2026-11-06",
+    "version": 1,
+    "state": "ready",
+    "problems": [{ "id": "legacy-problem", "title": "Old stored problem" }]
+  }
+}
