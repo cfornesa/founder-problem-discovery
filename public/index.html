@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
     <title>Founder Problem Discovery</title>
-    <link rel="stylesheet" href="/styles.css?v=tools-20261113">
+    <link rel="stylesheet" href="/styles.css?v=projects-20261113">
     <script src="/config.js?v=iteration-1-5"></script>
     <script src="/vendor/clerk.js?v=iteration-1-5" defer></script>
-    <script src="/app.js?v=tools-20261113" defer></script>
+    <script src="/app.js?v=projects-20261113" defer></script>
   </head>
   <body>
     <main class="page">
@@ -35,6 +35,7 @@
           <button type="button" data-view="gauge">Interest Gauge</button>
           <button type="button" data-view="settings">Run settings</button>
           <button type="button" data-view="profile">Profile</button>
+          <button type="button" data-view="projects">My Projects</button>
         </nav>
         <section id="profile-start" class="panel" aria-labelledby="profile-title" hidden>
           <h2 id="profile-title">Start with your profile</h2>
@@ -46,6 +47,7 @@
         <section id="profile-loop-view" hidden aria-labelledby="profile-loop-title">
           <div class="week-heading"><h2 id="profile-loop-title">Profile</h2><p id="profile-version" class="quiet"></p></div>
           <section class="panel"><h3>Your profile</h3><div id="profile-current"></div></section>
+          <section class="panel" id="projects-offer" hidden><p>Your projects give your tools and your ideas a home.</p><div class="button-row"><button type="button" class="button" id="projects-offer-add">Add a past project</button><button type="button" class="button button-quiet" id="projects-offer-skip">Skip for now</button></div></section>
           <section class="panel"><h3>Tools</h3><div id="profile-tools"></div></section>
           <section class="panel"><h3>Proposed changes</h3><div id="profile-proposals"></div></section>
           <section class="panel"><h3>Follow-up questions</h3><div id="profile-followup"></div></section>
@@ -142,6 +144,7 @@
           <div id="graph-list" class="graph-list"></div>
         </section>
         <section id="problem-page-view" hidden aria-live="polite"></section>
+        <section id="projects-view" hidden aria-live="polite"></section>
         <section id="backlog-view" hidden>
           <div class="week-heading">
             <div><h2>Backlog</h2><p class="quiet">Problems waiting for a decision.</p></div>

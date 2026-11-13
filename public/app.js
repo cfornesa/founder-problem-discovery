@@ -12,11 +12,14 @@ const elements = {
   clearIdeaFilter: $('#clear-idea-filter'), ideaFilterLine: $('#idea-filter-line'), ideaFilterName: $('#idea-filter-name'),
   backlog: $('#backlog-view'), backlogList: $('#backlog-list'), gauge: $('#gauge-view'), gaugeIntents: $('#gauge-intents'), gaugeTags: $('#gauge-tags'), navigation: $('#main-navigation'),
   graph: $('#graph-view'), graphList: $('#graph-list'), graphSearch: $('#graph-search'), graphTags: $('#graph-tags'), graphStatus: $('#graph-status'), graphEmpty: $('#graph-empty'), problemPage: $('#problem-page-view'),
+  projects: $('#projects-view'), projectsOffer: $('#projects-offer'),
 };
 let clerk;
 let savedProfile = null;
 let latestWeek = null;
 let loadedUserId = null;
+let projectsOfferSeen = false;
+let profileSavedThisSession = false;
 let currentWeekReadOnly = false;
 let weekList = [];
 let ideasData = [];
@@ -42,8 +45,23 @@ function showNotice(message = '') {
 }
 
 function showView(name) {
-  for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, graph: elements.graph, problem: elements.problemPage, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView, profile: elements.profileView })) element.hidden = key !== name;
+  for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, graph: elements.graph, problem: elements.problemPage, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView, profile: elements.profileView, projects: elements.projects })) element.hidden = key !== name;
 }
+
+let projectsCache=[];
+const projectFilters={tag:'',stage:'',tool:''};
+const projectStageLabels={ideation:'Ideation',prototype:'Prototype',production:'Production',paused:'Paused',completed:'Completed'};
+function filterProjects(items,filters){return items.filter(x=>(!filters.tag||x.tags.includes(filters.tag))&&(!filters.stage||x.stage===filters.stage)&&(!filters.tool||x.tools.some(t=>t.name===filters.tool)));}
+function shouldShowProjectsOffer(savedThisSession,seen){return Boolean(savedThisSession&&!seen);}
+async function openProjects(){try{const data=await request('/api/projects');projectsCache=data.projects||[];renderProjects(data.profileProjectLines||[]);showView('projects');}catch(error){showNotice(error.message);}}
+function renderProjects(profileLines=[]){const root=elements.projects;root.replaceChildren();appendText(root,'h2','My Projects');const add=button('Add a project',()=>renderProjectForm());root.append(add);
+  if(!projectsCache.length){appendText(root,'p','No projects yet. Add a past project, or start one from an idea you kept.','quiet');if(profileLines.length){appendText(root,'h3','From your profile');for(const line of profileLines){const row=document.createElement('p');appendText(row,'span',line);row.append(document.createTextNode(' '));row.append(button('Add as a project',()=>renderProjectForm({title:line}),'button button-quiet'));root.append(row);}}return;}
+  const filters=document.createElement('div');filters.className='project-filters';const select=(label,key,values)=>{const wrap=document.createElement('label');wrap.textContent=label+' ';const s=document.createElement('select');s.dataset.projectFilter=key;for(const v of ['All',...values]){const o=document.createElement('option');o.value=v==='All'?'':v;o.textContent=v==='All'?'All':v;s.append(o);}s.value=projectFilters[key];s.addEventListener('change',()=>{projectFilters[key]=s.value;renderProjects(profileLines);});wrap.append(s);filters.append(wrap);return s;};
+  select('Tag','tag',[...new Set(projectsCache.flatMap(x=>x.tags))].sort());select('Stage','stage',[...new Set(projectsCache.map(x=>x.stage))].sort());select('Tool','tool',[...new Set(projectsCache.flatMap(x=>x.tools.map(t=>t.name)))].sort());root.append(filters);
+  for(const p of filterProjects(projectsCache,projectFilters)){const row=document.createElement('article');row.className='panel';const h=document.createElement('h3');h.append(button(p.title,()=>openProject(p.id),'button button-quiet'));row.append(h);appendText(row,'p',`${p.origin==='external'?'Added by you':'From an idea here'} · ${projectStageLabels[p.stage]} · ${p.visibility}`);appendText(row,'p',`Tools: ${p.tools.map(t=>t.name).join(', ')||'None'}`);const tags=document.createElement('p');tags.append(document.createTextNode('Tags: '));for(const name of p.tags){const b=button(name,()=>{projectFilters.tag=name;renderProjects(profileLines);},'button button-quiet');tags.append(b,document.createTextNode(' '));}row.append(tags,button('Edit',()=>renderProjectForm(p),'button button-quiet'));root.append(row);}}
+function button(label,fn,cls='button'){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.addEventListener('click',fn);return b;}
+async function openProject(id){try{const {project}=await request(`/api/projects/${encodeURIComponent(id)}`);const root=elements.projects;root.replaceChildren();root.append(button('Back to My Projects',openProjects,'button button-quiet'));appendText(root,'h2',project.title);appendText(root,'p',project.origin==='external'?'Added by you':'From an idea here');appendText(root,'p',projectStageLabels[project.stage]);appendText(root,'p',project.description||'No description.');if(project.websiteUrl)appendLink(root,'Website',project.websiteUrl);if(project.videoUrl){if(project.videoKind==='youtube'){const frame=document.createElement('iframe');const u=new URL(project.videoUrl);const id=u.hostname.includes('youtu.be')?u.pathname.slice(1):u.searchParams.get('v');if(id){frame.src=`https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`;frame.title='YouTube video';frame.allowFullscreen=true;root.append(frame);}}else appendLink(root,'Video',project.videoUrl);}appendText(root,'p',`Tools: ${project.tools.map(t=>`${t.name} (${t.level||'new'})`).join(', ')||'None'}`);appendText(root,'p',`Tags: ${project.tags.join(', ')||'None'}`);appendText(root,'p',`Visibility: ${project.visibility}`);root.append(button('Edit',()=>renderProjectForm(project),'button button-quiet'));if(['ideation','prototype'].includes(project.stage))root.append(button('Mark as developed',()=>{const select=document.createElement('select');for(const s of ['ideation','prototype','production','paused','completed']){const o=document.createElement('option');o.value=s;o.textContent=projectStageLabels[s];if(s==='production')o.selected=true;select.append(o);}root.append(select,button('Save stage',async()=>{project.stage=select.value;await request(`/api/projects/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(project)});openProject(id);}),button('Cancel',()=>openProject(id),'button button-quiet'));},'button button-quiet'));showView('projects');}catch(error){showNotice(error.message);}}
+function renderProjectForm(project={}){const root=elements.projects;root.replaceChildren();appendText(root,'h2',project.id?'Edit project':'Add a project');const form=document.createElement('form');const field=(label,name,type='text',value='')=>{const l=document.createElement('label');l.textContent=label;let i;if(type==='textarea'){i=document.createElement('textarea');i.value=value||'';}else{i=document.createElement('input');i.type=type;i.value=value||'';}i.name=name;l.append(i);form.append(l);return i;};const selectField=(label,name,values,current)=>{const l=document.createElement('label');l.textContent=label+' ';const s=document.createElement('select');s.name=name;for(const [v,t] of values){const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o);}s.value=current;l.append(s);form.append(l);return s;};const title=field('Title','title','text',project.title),desc=field('Description','description','textarea',project.description);desc.maxLength=1000;const count=appendText(form,'p',`${desc.value.length}/1000`,'quiet');desc.addEventListener('input',()=>count.textContent=`${desc.value.length}/1000`);const stage=selectField('Stage','stage',['ideation','prototype','production','paused','completed'].map(s=>[s,projectStageLabels[s]]),project.stage||'ideation');field('Website','websiteUrl','url',project.websiteUrl);field('Video (YouTube first, or any other video link)','videoUrl','url',project.videoUrl);const tags=field('Tags (comma-separated)','tags','text',(project.tags||[]).join(', '));appendText(form,'p','Up to eight tags. Empty tags are dropped and repeated tags count once.','quiet');const toolList=document.createElement('div');toolList.className='project-tool-list';form.append(toolList);let toolEntries=(project.tools||[]).map(t=>({...t}));const toolInput=field('Add a tool','toolInput');const addTool=button('Add tool',async()=>{const name=toolInput.value.trim();if(!name)return;try{const knownData=await request('/api/tools');const known=(knownData.tools||[]).find(t=>t.name.toLowerCase()===name.toLowerCase());toolEntries.push({name:known?.name||name,level:known?.level||null});toolInput.value='';drawTools(knownData.tools||[]);}catch(error){showNotice(error.message);}});addTool.addEventListener('click',()=>{});form.append(addTool);function drawTools(known=[]){toolList.replaceChildren();for(let i=0;i<toolEntries.length;i++){const t=toolEntries[i],row=document.createElement('div');row.className='button-row';appendText(row,'span',`${t.name}${t.level?` · ${t.level.replaceAll('_',' ')}`:' · pick a level'}`);if(!t.level){const sel=document.createElement('select');sel.setAttribute('aria-label',`Level for ${t.name}`);for(const [v,label] of [['','Choose a level'],['want_to_learn','Want to learn'],['understands','Understands'],['expert','Expert']]){const o=document.createElement('option');o.value=v;o.textContent=label;sel.append(o);}sel.addEventListener('change',()=>t.level=sel.value||null);row.append(sel);}row.append(button('Remove',()=>{toolEntries.splice(i,1);drawTools(known);},'button button-quiet'));toolList.append(row);}}request('/api/tools').then(d=>{const known=d.tools||[];toolEntries=toolEntries.map(t=>{const k=known.find(x=>x.name.toLowerCase()===t.name.toLowerCase());return k?{name:k.name,level:k.level}:t;});drawTools(known);}).catch(()=>drawTools());const visibility=selectField('Visibility','visibility',[['private','Private'],['public','Public']],project.visibility||'private');appendText(form,'p','Your public page comes in a later step. This choice is saved now.','quiet');const save=button('Save project',()=>{});save.type='submit';form.append(save);form.addEventListener('submit',async e=>{e.preventDefault();if(!title.value.trim()){showNotice('A project needs a title.');return;}const toolRows=toolEntries;try{const payload={title:title.value,description:desc.value,stage:stage.value,websiteUrl:form.elements.websiteUrl.value,videoUrl:form.elements.videoUrl.value,tags:tags.value.split(','),tools:toolRows,visibility:visibility.value};const result=await request(project.id?`/api/projects/${encodeURIComponent(project.id)}`:'/api/projects',{method:project.id?'PUT':'POST',body:JSON.stringify(payload)});await openProjects();if(result.project)openProject(result.project.id);}catch(error){showNotice(error.message);}});if(project.id){let confirm=false;const remove=button('Remove this project',async()=>{if(!confirm){confirm=true;remove.textContent='Tap again to remove';return;}try{await request(`/api/projects/${encodeURIComponent(project.id)}`,{method:'DELETE'});openProjects();}catch(error){showNotice(error.message);}},'button button-quiet');form.append(remove);}form.append(button('Cancel',openProjects,'button button-quiet'));root.append(form);showView('projects');}
 
 function appendLink(parent, text, href, className = '') {
   const link = document.createElement('a'); link.textContent = text; link.href = href;
@@ -296,6 +314,7 @@ async function saveProxyNote(id,index,note){
 async function openProfile() {
   const data=await request('/api/profile/loop');
   savedProfile=data.profile;
+  const me=await request('/api/me');projectsOfferSeen=Boolean(me.projectsOfferSeen);elements.projectsOffer.hidden=!shouldShowProjectsOffer(profileSavedThisSession,projectsOfferSeen);
   renderProfileLoop(data);
   await loadToolsSection();
   showView('profile');
@@ -426,6 +445,7 @@ async function loadAccount() {
   try {
     const data = await request('/api/me');
     savedProfile = data.profile;
+    projectsOfferSeen = Boolean(data.projectsOfferSeen);
     elements.navigation.hidden = !savedProfile;
     elements.profileStart.hidden = Boolean(savedProfile);
     elements.profileEdit.hidden = true;
@@ -1137,6 +1157,8 @@ async function onSaveProfile(event) {
     delete profile.toolFinds;
     const result = await request('/api/profile', { method: 'PUT', body: JSON.stringify({ profile, ...(toolFinds ? { toolFinds } : {}) }) });
     savedProfile = result.profile;
+    profileSavedThisSession = true;
+    const me = await request('/api/me'); projectsOfferSeen = Boolean(me.projectsOfferSeen);
     elements.navigation.hidden = false;
     showSavedProfile();
     const week = await request('/api/weeks/latest');
@@ -1272,9 +1294,12 @@ async function setup() {
     else if (view === 'backlog') openBacklog();
     else if (view === 'gauge') openGauge();
     else if (view === 'profile') openProfile().catch((error) => showNotice(error.message));
+    else if (view === 'projects') openProjects();
     else if (view === 'settings') { showView(view); loadSettings().catch((error) => showNotice(error.message)); }
     else showView(view);
   }));
+  $('#projects-offer-add').addEventListener('click',()=>renderProjectForm());
+  $('#projects-offer-skip').addEventListener('click',async()=>{try{await request('/api/projects/offer/seen',{method:'POST',body:'{}'});projectsOfferSeen=true;elements.projectsOffer.hidden=true;}catch(error){showNotice(error.message);}});
   elements.profileShareOffer.querySelector('[data-open-settings]')?.addEventListener('click',(event)=>{event.preventDefault();showView('settings');loadSettings().catch((error)=>showNotice(error.message));});
   elements.ideaSearch.addEventListener('input', () => renderIdeas(ideaClusters));
   elements.graphSearch.addEventListener('input', renderGraph);
