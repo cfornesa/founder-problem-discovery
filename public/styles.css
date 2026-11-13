@@ -87,6 +87,7 @@ legend { font-size: 18px; font-weight: 700; padding-right: 10px; }
 .option-details { display: grid; gap: 4px; }
 .option-text { line-height: 1.45; }
 .option-tags { color: var(--text-quiet); font-size: 14px; }
+.option-cue { display: block; color: var(--text-quiet); font-size: 14px; }
 .option-muted { cursor: default; opacity: .62; }
 .choice-actions, .reason-chips, .idea-clusters { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .choice-actions > .button { flex: 1; }
@@ -109,6 +110,15 @@ legend { font-size: 18px; font-weight: 700; padding-right: 10px; }
 .idea-card h3 { font-size: 18px; margin-bottom: 8px; }
 .idea-card p { margin-bottom: 8px; }
 .idea-problem-title { font-weight: 650; }
+.graph-list { display: grid; gap: 10px; }
+.graph-row { background: var(--surface-card); border: 1px solid var(--line); border-radius: 8px; padding: 0 14px; }
+.graph-row summary { min-height: 52px; display: flex; align-items: center; cursor: pointer; }
+.graph-title-button { border: 0; background: transparent; color: var(--text-main); padding: 4px 0; text-align: left; font-weight: 700; }
+.graph-title-button:hover { text-decoration: underline; }
+.graph-row-body { padding: 8px 4px 18px; }
+.graph-row-body ul { padding-left: 22px; }
+.graph-row-body li { margin: 7px 0; }
+#graph-tags { min-height: 100px; }
 .edited-mark { display: inline-block; color: var(--text-quiet); font-size: 14px; }
 [hidden] { display: none !important; }
 
