@@ -5,6 +5,54 @@ async function ensureSchema(pool) {
       profile_json jsonb NOT NULL,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS signal_ledger (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      signal_class text NOT NULL CHECK (signal_class IN ('direct', 'repeated', 'proxy')),
+      signal_key text NOT NULL,
+      detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+      source_kind text,
+      source_id text,
+      profile_part text,
+      counted_for text,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS signal_ledger_user_key_idx ON signal_ledger(user_id, signal_key, created_at);
+    CREATE TABLE IF NOT EXISTS profile_proposals (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      action text NOT NULL CHECK (action IN ('add', 'replace', 'remove')),
+      profile_part text NOT NULL,
+      old_text text,
+      new_text text,
+      reason_text text NOT NULL,
+      signal_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+      status text NOT NULL CHECK (status IN ('proposed', 'accepted', 'accepted_edited', 'rejected', 'stale')),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      decided_at timestamptz
+    );
+    CREATE INDEX IF NOT EXISTS profile_proposals_user_status_idx ON profile_proposals(user_id, status, created_at);
+    CREATE TABLE IF NOT EXISTS profile_versions (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      version integer NOT NULL,
+      profile_json jsonb NOT NULL,
+      change_note text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (user_id, version)
+    );
+    CREATE TABLE IF NOT EXISTS profile_followups (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      window_start date NOT NULL,
+      trigger_kind text NOT NULL CHECK (trigger_kind IN ('gap', 'conflict', 'new_interest', 'first_set')),
+      questions jsonb NOT NULL DEFAULT '[]'::jsonb,
+      answers jsonb,
+      share_offer jsonb,
+      status text NOT NULL CHECK (status IN ('offered', 'answered', 'skipped')),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (user_id, window_start)
+    );
     CREATE TABLE IF NOT EXISTS tag_glosses (
       tag text PRIMARY KEY,
       sentence text NOT NULL,
