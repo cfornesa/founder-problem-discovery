@@ -1,8 +1,12 @@
 import crypto from 'node:crypto';
-import { toolNameKey, toolLevels } from './tools.js';
+import { toolNameKey, toolLevels, proposeProfileTools } from './tools.js';
+import { writeSignal } from './profile-loop.js';
 
 export const projectStages = ['ideation','prototype','production','paused','completed'];
 const norm = (value) => String(value || '').trim().toLocaleLowerCase();
+export function optionIsKept(kind, selectedOptionId, optionId, origin) {
+  return selectedOptionId === optionId && (kind === 'pick' || (kind === 'own' && ['user','own'].includes(origin)));
+}
 
 export function validateProjectPayload(value = {}) {
   const title=String(value.title||'').trim();
@@ -27,12 +31,45 @@ async function fullProject(db,userId,id) {
 
 export async function listProjects(db,userId){const ids=await db.query('SELECT id FROM projects WHERE user_id=$1 ORDER BY created_at DESC,id',[userId]);const profile=await db.query('SELECT profile_json FROM profiles WHERE user_id=$1',[userId]);const projects=[];for(const row of ids.rows)projects.push(await fullProject(db,userId,row.id));return {projects,profileProjectLines:profile.rows[0]?.profile_json?.projects||[]};}
 export async function getProject(db,userId,id){return fullProject(db,userId,id);}
-export async function saveProject(db,userId,input,id=null){const p=validateProjectPayload(input);const client=await db.connect();const projectId=id||crypto.randomUUID();try{await client.query('BEGIN');
-  if(id){const old=await client.query('SELECT id FROM projects WHERE id=$1 AND user_id=$2 FOR UPDATE',[id,userId]);if(!old.rowCount){await client.query('ROLLBACK');return null;}await client.query(`UPDATE projects SET title=$3,description=$4,stage=$5,website_url=$6,video_url=$7,video_kind=$8,visibility=$9,updated_at=now() WHERE id=$1 AND user_id=$2`,[id,userId,p.title,p.description,p.stage,p.websiteUrl,p.videoUrl,p.videoKind,p.visibility]);await client.query('DELETE FROM project_tools WHERE project_id=$1',[id]);await client.query('DELETE FROM project_tags WHERE project_id=$1',[id]);}
+export async function saveProject(db,userId,input,id=null){const p=validateProjectPayload(input);const client=await db.connect();const projectId=id||crypto.randomUUID();const existingProjectTools=new Set();try{await client.query('BEGIN');
+  if(id){const old=await client.query('SELECT id FROM projects WHERE id=$1 AND user_id=$2 FOR UPDATE',[id,userId]);if(!old.rowCount){await client.query('ROLLBACK');return null;}const oldTools=await client.query('SELECT tool_key FROM project_tools WHERE project_id=$1',[id]);for(const row of oldTools.rows)existingProjectTools.add(row.tool_key);await client.query(`UPDATE projects SET title=$3,description=$4,stage=$5,website_url=$6,video_url=$7,video_kind=$8,visibility=$9,updated_at=now() WHERE id=$1 AND user_id=$2`,[id,userId,p.title,p.description,p.stage,p.websiteUrl,p.videoUrl,p.videoKind,p.visibility]);await client.query('DELETE FROM project_tools WHERE project_id=$1',[id]);await client.query('DELETE FROM project_tags WHERE project_id=$1',[id]);}
   else await client.query(`INSERT INTO projects(id,user_id,origin,title,description,stage,website_url,video_url,video_kind,visibility) VALUES($1,$2,'external',$3,$4,$5,$6,$7,$8,$9)`,[projectId,userId,p.title,p.description,p.stage,p.websiteUrl,p.videoUrl,p.videoKind,p.visibility]);
   const known=await client.query('SELECT name,name_key,level FROM user_tools WHERE user_id=$1',[userId]);const map=new Map(known.rows.map(x=>[x.name_key,x]));
-  for(let i=0;i<p.tools.length;i++){const t=p.tools[i],key=toolNameKey(t.name),held=map.get(key);let level=held?.level||t.level;if(!held&&!toolLevels.includes(level))throw Object.assign(new Error('Pick a level for each new tool.'),{status:400});if(!held){await client.query(`INSERT INTO user_tools(id,user_id,name,name_key,level,source) VALUES($1,$2,$3,$4,$5,'project') ON CONFLICT(user_id,name_key) DO NOTHING`,[crypto.randomUUID(),userId,t.name,key,level]);}await client.query('INSERT INTO project_tools(project_id,tool_key,name,level,position) VALUES($1,$2,$3,$4,$5)',[projectId,key,held?.name||t.name,held?.level||level,i+1]);}
+  for(let i=0;i<p.tools.length;i++){const t=p.tools[i],key=toolNameKey(t.name),held=map.get(key);const preservedNull=!held&&existingProjectTools.has(key)&&t.level==null;let level=held?.level||t.level;if(!held&&!toolLevels.includes(level)&&!preservedNull)throw Object.assign(new Error('Pick a level for each new tool.'),{status:400});if(!held&&!preservedNull){await client.query(`INSERT INTO user_tools(id,user_id,name,name_key,level,source) VALUES($1,$2,$3,$4,$5,'project') ON CONFLICT(user_id,name_key) DO NOTHING`,[crypto.randomUUID(),userId,t.name,key,level]);}await client.query('INSERT INTO project_tools(project_id,tool_key,name,level,position) VALUES($1,$2,$3,$4,$5)',[projectId,key,held?.name||t.name,held?.level??(preservedNull?null:level),i+1]);}
   for(let i=0;i<p.tags.length;i++){const tag=p.tags[i];await client.query('INSERT INTO project_tags(project_id,tag_key,name,position) VALUES($1,$2,$3,$4)',[projectId,norm(tag),tag,i+1]);}
   await client.query('UPDATE profiles SET projects_offer_seen=true WHERE user_id=$1',[userId]);await client.query('COMMIT');
- }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}finally{client.release();}return fullProject(db,userId,projectId);}
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}finally{client.release();}await writeProjectProposals(db,userId,projectId,p);return fullProject(db,userId,projectId);}
+
+function includesToolName(text,name){const escaped=String(name).trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s+');if(!escaped)return false;return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`,'iu').test(text);}
+async function writeProjectProposals(db,userId,projectId,p){
+  const dictionary=await db.query(`SELECT name FROM user_tools WHERE user_id=$1
+    UNION SELECT name FROM tool_proposals WHERE user_id=$1
+    UNION SELECT tool_name AS name FROM option_tools WHERE user_id=$1
+    UNION SELECT pt.name FROM project_tools pt JOIN projects pj ON pj.id=pt.project_id WHERE pj.user_id=$1`,[userId]);
+  const held=await db.query('SELECT name_key FROM user_tools WHERE user_id=$1',[userId]);const heldKeys=new Set(held.rows.map(r=>r.name_key));const savedKeys=new Set(p.tools.map(t=>toolNameKey(t.name)));
+  const text=`${p.title}\n${p.description}`;const candidates=new Map();for(const row of dictionary.rows){const key=toolNameKey(row.name);if(!key||heldKeys.has(key)||savedKeys.has(key)||candidates.has(key)||!includesToolName(text,row.name))continue;candidates.set(key,{name:row.name,level:null});}
+  await proposeProfileTools(db,userId,[...candidates.values()],{sourceKind:'project',sourceId:projectId,reasonText:`Mentioned in project: ${p.title}`});
+  if(p.stage!=='production'||!p.tools.length)return;
+  const waiting=await db.query(`SELECT 1 FROM profile_proposals pp WHERE pp.user_id=$1 AND pp.profile_part='projects' AND pp.action='add' AND pp.status='proposed'
+    AND EXISTS (SELECT 1 FROM signal_ledger sl WHERE sl.user_id=pp.user_id AND sl.counted_for=pp.id AND sl.source_kind='project' AND sl.source_id=$2) LIMIT 1`,[userId,projectId]);
+  if(waiting.rowCount)return;
+  const names=p.tools.map(t=>t.name);const toolText=names.length===1?names[0]:`${names.slice(0,-1).join(', ')} and ${names.at(-1)}`;const sentence=`Built ${p.title} with ${toolText}.`;
+  await writeSignal(db,userId,{signalClass:'direct',signalKey:`project-production:${projectId}`,profilePart:'projects',sourceKind:'project',sourceId:projectId,detail:{answer:sentence,example:p.title,profilePart:'projects'},proposalText:sentence,reasonText:`From your project: ${p.title}`});
+}
+
+export async function startProjectFromOption(db,userId,optionId){
+  const option=await db.query(`SELECT o.id,o.problem_id,o.origin,o.text,COALESCE(e.after_text,o.text) AS current_text,d.kind AS decision_kind,d.option_id AS selected_option_id
+    FROM options o LEFT JOIN decisions d ON d.problem_id=o.problem_id AND d.user_id=o.user_id AND d.is_current=true
+    LEFT JOIN LATERAL (SELECT oe.after_text FROM option_edits oe WHERE oe.decision_id=d.id AND oe.option_id=o.id ORDER BY oe.created_at DESC,oe.id DESC LIMIT 1) e ON true
+    WHERE o.id=$1 AND o.user_id=$2`,[optionId,userId]);
+  if(!option.rowCount)return {notFound:true};const row=option.rows[0];if(!optionIsKept(row.decision_kind,row.selected_option_id,row.id,row.origin))return {notKept:true};
+  const existing=await db.query("SELECT id FROM projects WHERE user_id=$1 AND origin='platform' AND option_id=$2",[userId,optionId]);if(existing.rowCount)return {project:await fullProject(db,userId,existing.rows[0].id),created:false};
+  const client=await db.connect();const id=crypto.randomUUID();let optionTools=[];try{await client.query('BEGIN');
+    await client.query(`INSERT INTO projects(id,user_id,origin,option_id,problem_id,title,description,stage,visibility) VALUES($1,$2,'platform',$3,$4,$5,'','ideation','private')`,[id,userId,row.id,row.problem_id,row.current_text]);
+    const tools=await client.query('SELECT tool_name,tool_key,position FROM option_tools WHERE user_id=$1 AND option_id=$2 ORDER BY position',[userId,row.id]);optionTools=tools.rows;for(const t of optionTools)await client.query('INSERT INTO project_tools(project_id,tool_key,name,level,position) VALUES($1,$2,$3,NULL,$4)',[id,toolNameKey(t.tool_name)||t.tool_key,t.tool_name,t.position]);
+    await client.query('UPDATE profiles SET projects_offer_seen=true WHERE user_id=$1',[userId]);await client.query('COMMIT');
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});if(error.code==='23505'){const concurrent=await db.query("SELECT id FROM projects WHERE user_id=$1 AND origin='platform' AND option_id=$2",[userId,row.id]);if(concurrent.rowCount)return {project:await fullProject(db,userId,concurrent.rows[0].id),created:false};}throw error;}finally{client.release();}
+  const project={title:row.current_text,description:'',stage:'ideation',websiteUrl:'',videoUrl:'',tags:[],tools:optionTools.map(t=>({name:t.tool_name,level:null})),visibility:'private'};await writeProjectProposals(db,userId,id,project);
+  return {project:await fullProject(db,userId,id),created:true};
+}
 export async function deleteProject(db,userId,id){const c=await db.connect();try{await c.query('BEGIN');const q=await c.query('DELETE FROM projects WHERE id=$1 AND user_id=$2 RETURNING id',[id,userId]);if(!q.rowCount){await c.query('ROLLBACK');return false;}await c.query('COMMIT');return true;}catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}}

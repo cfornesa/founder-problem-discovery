@@ -223,7 +223,7 @@ async function ensureSchema(pool) {
       user_id text NOT NULL,
       name text NOT NULL,
       name_key text NOT NULL,
-      level text NOT NULL CHECK (level IN ('want_to_learn', 'understands', 'expert')),
+      level text CHECK (level IS NULL OR level IN ('want_to_learn', 'understands', 'expert')),
       source_kind text NOT NULL CHECK (source_kind IN ('profile_text', 'project')),
       source_id text,
       reason_text text NOT NULL,
@@ -231,6 +231,7 @@ async function ensureSchema(pool) {
       created_at timestamptz NOT NULL DEFAULT now(),
       decided_at timestamptz
     );
+    ALTER TABLE tool_proposals ALTER COLUMN level DROP NOT NULL;
     CREATE INDEX IF NOT EXISTS tool_proposals_user_status_idx ON tool_proposals(user_id, status, created_at);
     CREATE TABLE IF NOT EXISTS option_tools (
       id text PRIMARY KEY,
