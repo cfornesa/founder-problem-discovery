@@ -2,7 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 const elements = {
   signIn: $('#sign-in-view'), app: $('#app-view'), profileStart: $('#profile-start'), profileEdit: $('#profile-edit'),
   week: $('#week-view'), source: $('#profile-source'), draft: $('#make-draft'), notice: $('#notice'), cards: $('#cards'),
-  profileView: $('#profile-loop-view'), profileCurrent: $('#profile-current'), profileProposals: $('#profile-proposals'), profileHistory: $('#profile-history'), profileFollowup: $('#profile-followup'), profileVersion: $('#profile-version'), profileShareOffer: $('#profile-share-offer'),
+  profileView: $('#profile-loop-view'), profileCurrent: $('#profile-current'), profileTools: $('#profile-tools'), profileProposals: $('#profile-proposals'), profileHistory: $('#profile-history'), profileFollowup: $('#profile-followup'), profileVersion: $('#profile-version'), profileShareOffer: $('#profile-share-offer'),
   report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), settingsView: $('#settings-view'),
   graphWeight: $('#graph-weight'), graphWeightState: $('#graph-weight-state'), cadence: $('#cadence-days'), share: $('#profile-share'),
   shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
@@ -142,7 +142,7 @@ function renderProblem(problem, fromOptionId) {
   appendText(root, 'h3', 'Sources');
   for (const source of problem.sources) { const p = document.createElement('p'); appendSourceLink(p, source); if (source.isLead) appendText(p, 'span', ' · Lead source'); root.append(p); }
   appendText(root, 'h3', 'Options');
-  for (const option of problem.options) { const p = document.createElement('p'); appendText(p, 'span', `${option.text} · ${option.role || 'Own option'}${option.intent ? ` · ${optionIntentLabels[option.intent] || option.intent}` : ''}${option.mechanismTag || option.audienceTag ? ` · ${[option.mechanismTag, option.audienceTag].filter(Boolean).join(' · ')}` : ''}${option.status ? ` · ${option.status}` : ''}`); if (option.id === fromOptionId) appendText(p, 'strong', ' · You opened this option'); root.append(p); }
+  for (const option of problem.options) { const p = document.createElement('p'); appendText(p, 'span', `${option.text} · ${option.role || 'Own option'}${option.intent ? ` · ${optionIntentLabels[option.intent] || option.intent}` : ''}${option.mechanismTag || option.audienceTag ? ` · ${[option.mechanismTag, option.audienceTag].filter(Boolean).join(' · ')}` : ''}${option.status ? ` · ${option.status}` : ''}`); if (option.id === fromOptionId) appendText(p, 'strong', ' · You opened this option'); for(const tool of option.tools||[])appendText(p,'span',toolDisplayLine(tool),'option-tool'); root.append(p); }
   appendText(root, 'p', `Tags: ${problem.tags.join(', ') || 'None'}`);
   appendText(root, 'h3', 'Your decision');
   if (problem.decision) { appendText(root, 'p', `${problem.decision.kind} · ${problem.decision.date}`); for (const chip of problem.decision.chips) appendText(root, 'p', `${chip.kind}: ${chip.value}${chip.freeText ? ` · ${chip.freeText}` : ''}`); }
@@ -297,7 +297,64 @@ async function openProfile() {
   const data=await request('/api/profile/loop');
   savedProfile=data.profile;
   renderProfileLoop(data);
+  await loadToolsSection();
   showView('profile');
+}
+
+const toolLevelLabels = { want_to_learn: 'Wants to learn', understands: 'Understands', expert: 'Expert' };
+const toolLevels = ['want_to_learn', 'understands', 'expert'];
+
+function toolLevelSelect(level, label) {
+  const select=document.createElement('select');
+  select.setAttribute('aria-label',label);
+  for(const value of toolLevels){const option=document.createElement('option');option.value=value;option.textContent=toolLevelLabels[value];option.selected=value===level;select.append(option);}
+  return select;
+}
+
+async function loadToolsSection() {
+  const data=await request('/api/tools');
+  renderToolsSection(data);
+}
+
+function renderToolsSection(data) {
+  const root=elements.profileTools;
+  root.replaceChildren();
+  for(const proposal of data.proposals||[]){
+    const card=document.createElement('article');card.className='profile-proposal';
+    appendText(card,'h4',proposal.name);
+    appendText(card,'p',toolLevelLabels[proposal.level]||proposal.level);
+    appendText(card,'p',proposal.reason_text);
+    const level=toolLevelSelect(proposal.level,`Level for proposed ${proposal.name}`);
+    const row=document.createElement('div');row.className='button-row';
+    const accept=document.createElement('button');accept.type='button';accept.className='button';accept.textContent='Accept';
+    accept.addEventListener('click',async()=>{try{const body=level.value===proposal.level?'{}':JSON.stringify({level:level.value});await request(`/api/tool-proposals/${encodeURIComponent(proposal.id)}/accept`,{method:'POST',body});await loadToolsSection();showNotice('Tool proposal saved.');}catch(error){showNotice(error.message);}});
+    const reject=document.createElement('button');reject.type='button';reject.className='button button-quiet';reject.textContent='Reject';
+    reject.addEventListener('click',async()=>{try{await request(`/api/tool-proposals/${encodeURIComponent(proposal.id)}/reject`,{method:'POST',body:'{}'});await loadToolsSection();showNotice('Tool proposal rejected.');}catch(error){showNotice(error.message);}});
+    row.append(level,accept,reject);card.append(row);root.append(card);
+  }
+  for(const level of toolLevels){
+    const rows=(data.tools||[]).filter(tool=>tool.level===level);
+    if(!rows.length)continue;
+    appendText(root,'h4',toolLevelLabels[level]);
+    for(const tool of rows){
+      const row=document.createElement('div');row.className='tool-row';
+      appendText(row,'span',tool.name);
+      const select=toolLevelSelect(tool.level,`Level for ${tool.name}`);
+      const save=document.createElement('button');save.type='button';save.className='button button-quiet';save.textContent='Save';
+      save.addEventListener('click',async()=>{try{await request(`/api/tools/${encodeURIComponent(tool.id)}/level`,{method:'POST',body:JSON.stringify({level:select.value})});await loadToolsSection();showNotice('Tool level saved.');}catch(error){showNotice(error.message);}});
+      const remove=document.createElement('button');remove.type='button';remove.className='button button-quiet';remove.textContent='Remove';
+      remove.addEventListener('click',async()=>{try{await request(`/api/tools/${encodeURIComponent(tool.id)}`,{method:'DELETE'});await loadToolsSection();showNotice('Tool removed.');}catch(error){showNotice(error.message);}});
+      row.append(select,save,remove);root.append(row);
+    }
+  }
+  if(!(data.tools||[]).length)appendText(root,'p','No tools yet. Add the tools you know, and the tools you want to learn.','quiet');
+  const form=document.createElement('form');form.className='tool-add-form';
+  const name=document.createElement('input');name.type='text';name.required=true;name.maxLength=80;name.placeholder='Tool name';name.setAttribute('aria-label','Tool name');
+  const level=toolLevelSelect('understands','Level for new tool');
+  const add=document.createElement('button');add.type='submit';add.className='button';add.textContent='Add';
+  form.append(name,level,add);
+  form.addEventListener('submit',async(event)=>{event.preventDefault();try{const result=await request('/api/tools',{method:'POST',body:JSON.stringify({name:name.value,level:level.value})});await loadToolsSection();showNotice(result.message||'Tool added.');}catch(error){if(error.message.includes('already have this tool')){await loadToolsSection();showNotice(error.message);}else showNotice(error.message);}});
+  appendText(root,'h4','Add a tool');root.append(form);
 }
 
 async function refreshProfileNav() {
@@ -330,6 +387,8 @@ function fillProfile(profile = {}) {
     field.checked = Array.isArray(profile.intents) && profile.intents.includes(field.value);
   });
   elements.profileEdit.dataset.sourceText = profile.sourceText || '';
+  if (Array.isArray(profile.tools)) elements.profileEdit.dataset.toolFinds = JSON.stringify(profile.tools);
+  else delete elements.profileEdit.dataset.toolFinds;
 }
 
 function readProfileForm() {
@@ -338,6 +397,7 @@ function readProfileForm() {
     sourceText: elements.profileEdit.dataset.sourceText || '',
     geography: {},
   };
+  if (elements.profileEdit.dataset.toolFinds) profile.toolFinds = JSON.parse(elements.profileEdit.dataset.toolFinds);
   document.querySelectorAll('[data-profile-lines]').forEach((field) => {
     profile[field.dataset.profileLines] = field.value.split('\n').map((line) => line.trim()).filter(Boolean);
   });
@@ -621,6 +681,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     const title = decision?.kind === 'pick' && decision.optionId === option.id ? 'Your pick · ' : '';
     appendText(details, 'strong', `${title}${roleLabels[option.role] || option.role} · ${option.differenceLabel}`);
     appendText(details, 'span', option.currentText, 'option-text');
+    for(const tool of option.tools||[])appendText(details,'span',toolDisplayLine(tool),'option-tool');
     appendText(details, 'span', `${option.mechanismTag} · ${option.audienceTag}`, 'option-tags');
     const cue = appendText(details, 'span', option.cue || '', 'option-cue'); cue.hidden = !option.cue; cue.dataset.optionCue = option.id;
     row.append(details); group.append(row);
@@ -668,6 +729,15 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     if (mode === 'own') renderOwnForm(block, problem);
   }
   card.append(block);
+}
+
+function toolDisplayLine(tool) {
+  if(tool.relation==='yours_expert')return `Tool: ${tool.name} — you are an expert.`;
+  if(tool.relation==='yours_known')return `Tool: ${tool.name} — you understand it.`;
+  if(tool.relation==='yours_to_learn')return `Tool: ${tool.name} — you want to learn it.`;
+  if(tool.relation==='adjacent')return `Tool: ${tool.name} — similar to ${tool.base}, a good first step.`;
+  if(tool.relation==='new')return `Tool: ${tool.name} — new to you.`;
+  return '';
 }
 
 function renderFailureChoices(block, problem) {
@@ -1062,7 +1132,10 @@ async function onSaveProfile(event) {
   const button = event.submitter;
   if (button) button.disabled = true;
   try {
-    const result = await request('/api/profile', { method: 'PUT', body: JSON.stringify({ profile: readProfileForm() }) });
+    const profile = readProfileForm();
+    const toolFinds = profile.toolFinds;
+    delete profile.toolFinds;
+    const result = await request('/api/profile', { method: 'PUT', body: JSON.stringify({ profile, ...(toolFinds ? { toolFinds } : {}) }) });
     savedProfile = result.profile;
     elements.navigation.hidden = false;
     showSavedProfile();

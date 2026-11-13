@@ -71,6 +71,10 @@ legend { font-size: 18px; font-weight: 700; padding-right: 10px; }
 .profile-proposal input { max-width: 70ch; }
 #profile-current h4 { margin: 16px 0 6px; }
 #profile-current p, #profile-history p { margin: 4px 0 10px; }
+.tool-row, .tool-add-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.tool-row > span { min-width: 12ch; }
+.tool-add-form input { max-width: 32ch; }
+.option-tool { color: var(--text-quiet); font-size: 14px; }
 .report p { margin-bottom: 6px; }
 .report details { margin-top: 12px; }
 .report summary { cursor: pointer; font-weight: 650; }

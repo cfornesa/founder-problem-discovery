@@ -43,7 +43,7 @@ P10. **Performance is design.** The main view must feel instant on a home connec
 1. Problem title.
 2. Problem statement (one to two sentences).
 3. Direction (when present).
-4. Three project options, in role order. Each shows its role and difference label, project text, mechanism and audience tags, and a radio control when no decision is saved and the set is editable. A saved pick shows "Your pick." If no options exist, the legacy "You would make" line appears only when a deliverable value is present.
+4. Three project options, in role order. Each shows its role and difference label, project text, one to three tool lines, mechanism and audience tags, and a radio control when no decision is saved and the set is editable. A tool line says that the user is an expert in the tool, understands it, wants to learn it, has a similar tool (with that base named), or is new to it. A saved pick shows "Your pick." If no options exist, the legacy "You would make" line appears only when a deliverable value is present.
 5. Form 1 link cue (inside each option row, after its tags, when a kept link exists).
 6. Decision controls: a saved pick's Edit, Change, and reason-chip controls follow the selected option (their position varies with the selected role). With no saved decision on an editable set, "None of these" and "Write my own" appear after the option group. None opens reason chips. Write my own opens the project form with required project text, reason selector, and intent selector. A saved None or own choice shows its saved state.
 7. First move, with its time limit (when present).
