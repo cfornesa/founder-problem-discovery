@@ -60,7 +60,7 @@ The problem page adds: set date and decision state, all sources, options and the
 - Body text: 16px or larger. Line length target: 60 to 75 characters for brief text. Line spacing: 1.5 or more.
 - Type scale has four steps only (card title, body, small, page title). No step exists for decoration.
 - Colour tokens are named by job, not by hue (for example: `mark-recurring`, `text-main`, `surface-card`). The recurring mark uses bold weight plus a distinct warm colour (the personal dashboard uses bold vermilion; keep or replace it in one token, in one place).
-- Logo, brand colour beyond tokens, and product name are open decisions. No agent invents them in passing.
+- Logo and brand colour beyond tokens remain open decisions. Public pages use “Your Kind of Change” as their site label. No agent invents other brand elements in passing.
 
 ## 6. Content Design
 
@@ -92,7 +92,15 @@ A change that fails a check does not ship with a note. It ships after the check 
 
 Projects give the user's work a home beside their ideas and tools. The store uses three tables: `projects`, `project_tools`, and `project_tags`. Each project has one of five stages: ideation, prototype, production, paused, or completed. An ideation or prototype project shows "Mark as developed". The user chooses a stage and saves it before the change takes effect.
 
-My Projects lists each project and offers filters for tags, stages, and tools. A project page shows its details. One Add/Edit form holds the title, description, stage, links, tags, tools, and visibility. A project can be private or public. This slice stores the visibility choice. Public pages come in Slice 3C.
+My Projects lists each project and offers filters for tags, stages, and tools. A project page shows its details. One Add/Edit form holds the title, description, stage, links, tags, tools, and visibility. A project can be private or public. A public project appears on the user's public page only when that page is on. The form says: “Public projects show on your public page when it is on.”
+
+The Profile view has a separate Public profile section after Tools. It has its own Save control. The user can set a handle, display name, short bio, long bio, main website, and up to three answers from the eight prompt questions. The switch “Show my public page” starts off. Handles use 3 to 30 letters, numbers, underscores, or hyphens, and start with a letter or number. The app lowercases them and refuses reserved words. The reserved list lives in `src/server.js`. When the saved handle changes, the form says: “If you change your handle, your old address stops working at once. Links you already shared will break.”
+
+Public profiles and answers live in `public_profiles` and `public_profile_answers`. Answers are shown only when they have text. They do not feed generation or the learning signals. A project gets a `public_slug` the first time it is saved as public. The slug stays fixed after title or visibility changes. Boot assigns slugs to older public projects that have none. Slugs are unique per user.
+
+The public pages use one read module, `src/public-pages.js`. Its reads may use only `public_profiles`, `public_profile_answers`, `projects`, `project_tags`, and the project's `project_tools` joined to `user_tools` for level words. A profile page resolves only for a public profile with a handle. Its project cards include only public projects. The routes are `/vision/@{handle}` and `/vision/@{handle}/{public_slug}`. Both use the same 404 page when the profile or project is not public or does not exist. It shows one line: “This page is not here. — Your Kind of Change.”
+
+The public page lists projects by portfolio order, with projects that have no order value after those with an order. My Projects has a Portfolio order mode. It shows public projects with Move up and Move down controls and one Save order control. Leaving the mode without saving keeps the stored order.
 
 After a profile save, the Profile view may show one skippable project step while `projectsOfferSeen` is false. The flag is read from `GET /api/me`. A skip or the first project save sets it. A normal Profile view load does not show the step unless a profile was saved in that session.
 

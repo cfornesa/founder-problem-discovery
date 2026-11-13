@@ -28,6 +28,27 @@ async function ensureSchema(pool) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS projects_platform_option_uidx ON projects(option_id) WHERE origin='platform' AND option_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS projects_user_created_idx ON projects(user_id,created_at,id);
+    CREATE UNIQUE INDEX IF NOT EXISTS projects_user_public_slug_uidx ON projects(user_id,public_slug) WHERE public_slug IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS public_profiles (
+      user_id text PRIMARY KEY,
+      handle text UNIQUE,
+      display_name text,
+      short_bio text CHECK (short_bio IS NULL OR char_length(short_bio) <= 160),
+      long_bio text CHECK (long_bio IS NULL OR char_length(long_bio) <= 1000),
+      website_url text,
+      is_public boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS public_profile_answers (
+      id text PRIMARY KEY,
+      user_id text NOT NULL REFERENCES public_profiles(user_id) ON DELETE CASCADE,
+      question_code text NOT NULL,
+      answer_text text NOT NULL CHECK (char_length(answer_text) <= 280),
+      position integer NOT NULL CHECK (position BETWEEN 1 AND 3),
+      UNIQUE (user_id, question_code),
+      UNIQUE (user_id, position)
+    );
     CREATE TABLE IF NOT EXISTS project_tools (
       project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
       tool_key text NOT NULL,
@@ -311,6 +332,13 @@ async function ensureSchema(pool) {
       AND NULLIF(p.lead_article->>'title', '') IS NOT NULL AND NULLIF(p.lead_article->>'link', '') IS NOT NULL
     ON CONFLICT DO NOTHING;
   `);
+  const legacy = await pool.query("SELECT id,user_id,title FROM projects WHERE visibility='public' AND public_slug IS NULL ORDER BY user_id,created_at,id");
+  for (const project of legacy.rows) {
+    let base = Array.from(String(project.title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')).slice(0, 60).join('').replace(/-+$/g, '') || 'project';
+    let slug = base; let suffix = 2;
+    while ((await pool.query('SELECT 1 FROM projects WHERE user_id=$1 AND public_slug=$2 AND id<>$3', [project.user_id, slug, project.id])).rowCount) slug = `${base}-${suffix++}`;
+    await pool.query("UPDATE projects SET public_slug=$2 WHERE id=$1 AND public_slug IS NULL AND visibility='public'", [project.id, slug]);
+  }
 }
 
 export { ensureSchema };

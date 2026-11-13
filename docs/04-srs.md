@@ -131,9 +131,9 @@ The following shipped behavior supplements this test-build draft. One `runForUse
 
 The settings page controls run cadence, profile share, and the steering switch. The Backlog contains only untouched problems; any decision, rating value, or Not me mark removes the problem. Gauge rows are grouped title-cased tags with a Not available state and links to filtered Ideas. Pages v2 is live. Form 2a steering acts only on candidates already generated and billed. It activates at 10 current decisions and can be turned off. It creates no stored surplus problems. The Step 6 profile loop keeps profile versions, proposals, follow-up sets, and share offers. A new share degree is proposed only after a scheduled follow-up set is answered and changes only on user acceptance. The computed Graph page is a title-only accordion. Each problem has a page. All Ideas entries and current-set cards show Form 1 link cues in words.
 
-### Current Slice 3B behavior (Founder User)
+### Current Slice 3B and 3C behavior (Founder User, Visitor)
 
-Projects use the `projects`, `project_tools`, and `project_tags` tables. Projects have the stages `ideation`, `prototype`, `production`, `paused`, and `completed`. The My Projects page lists projects and filters by tag, stage, and tool. Each project has a detail page and one Add/Edit form. The form stores visibility as `private` or `public`; public pages are for Slice 3C. The "Mark as developed" control appears for ideation and prototype projects. It offers all five stages, with production selected, and saves only after the user chooses Save stage.
+Projects use the `projects`, `project_tools`, and `project_tags` tables. Projects have the stages `ideation`, `prototype`, `production`, `paused`, and `completed`. The My Projects page lists projects and filters by tag, stage, and tool. Each project has a detail page and one Add/Edit form. The form stores visibility as `private` or `public`. A public project appears on the public page only when the user's public profile is on. The form says: “Public projects show on your public page when it is on.” The "Mark as developed" control appears for ideation and prototype projects. It offers all five stages, with production selected, and saves only after the user chooses Save stage.
 
 After a profile save in the current session, the Profile view offers one skippable project step while `projectsOfferSeen` is false. `GET /api/me` returns the top-level `projectsOfferSeen` boolean from `profiles.projects_offer_seen`. `POST /api/projects/offer/seen` sets it. A first project save also sets it. A plain Profile view load does not show the step.
 
@@ -142,6 +142,16 @@ The project API provides `GET /api/projects`, `POST /api/projects`, `GET /api/pr
 An option counts as kept when `/api/ideas` marks it `picked` or `own`; a `none` decision keeps nothing. A kept option can start one private platform project. Its title is the option's `currentText`, including the latest option edit. Kept options in All Ideas and on the problem page return `projectId` or null. The client offers Start a project or Open project from that value.
 
 Project saves have three give-back paths. A new tool entered in the form is written to `user_tools` and `project_tools`. Tool names found in a project's title or description can create `tool_proposals` rows with source kind `project`; these finds do not write `user_tools`. A tool already on that project may retain a null level on update. A new unknown tool still needs a level. A production project with at least one tool can create one profile proposal for the profile projects part. It changes profile text only after acceptance.
+
+The Profile view has a separate Public profile form after Tools. It saves through `GET /api/public-profile` and `PUT /api/public-profile`, outside the profile save. The form stores a handle, display name, short bio (up to 160 characters), long bio (up to 1000 characters), main website, up to three answers from the eight allowed questions, and the `is_public` switch. The switch “Show my public page” starts off. Each answer can hold up to 280 characters. An empty answer is stored but not shown publicly. Answers do not enter generation or profile signals.
+
+Handles are lowercased. They use 3 to 30 letters, numbers, underscores, or hyphens, and start with a letter or number. Reserved words are enforced by the list in `src/server.js`. If a saved handle changes, the form shows: “If you change your handle, your old address stops working at once. Links you already shared will break.”
+
+The `public_profiles` table stores one public profile per user. The `public_profile_answers` table stores its picked questions. A project's `public_slug` is assigned the first time it is saved as public. It is unique per user and never changes after a title edit or a private/public round trip. Boot assigns slugs to older public projects that have none.
+
+All public-page data comes from `src/public-pages.js`. Its reads use only `public_profiles`, `public_profile_answers`, `projects`, `project_tags`, and the project's `project_tools` joined to `user_tools` for tool level words. A public portfolio resolves only when the profile is on and has a handle. It lists only public projects. The routes are `GET /vision/@{handle}` and `GET /vision/@{handle}/{public_slug}`. They need no sign-in. A missing handle, private profile, private project, or missing slug returns the same HTTP 404 page with one line: “This page is not here. — Your Kind of Change.” Pages use server-rendered HTML and make no model call.
+
+The public portfolio sorts by `portfolio_order` ascending, with null values last and creation time as the tie-breaker. `PUT /api/projects/order` accepts exactly the user's public project IDs and stores their order in one transaction. My Projects has a Portfolio order mode with Move up, Move down, and Save order controls. Leaving without saving does not change stored order.
 
 Issue #7 remains open only for the owner's card-quality grading of the November 19 set and Step 4 sightings on the owner's account. No Phase 2 build work remains. Form 2a's final acceptance passed on November 13, 2026 on the second test account (inactive, displaced 0, surplus 0); see [the issue record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369).
 
@@ -201,7 +211,7 @@ All user data exports in open formats (Markdown or CSV for lists, Markdown for b
 
 - A-01: Testers can get an AI provider key, or use the trial, in week one. Owner: Admin. Decide in the validation loop (issue #6).
 - A-02: Search results give dated articles for most fields. Fields with weak dated coverage get fewer problems, per FR-03 acceptance (a). Owner: System design. Check in test cycle 1.
-- O-01: Product name is open. Owner: the owner. Decide before any public page.
+- O-01: Public pages use “Your Kind of Change” as the site label. Logo and broader brand choices remain open. Owner: the owner. Decide before marketing pages.
 - O-02: Exact trial cap values (cost per user, deep dive count) are open. Owner: Admin. Decide before the first tester run, and record the values in the Admin settings, not in this document.
 - O-03: The paid price point inside the test range ($12–$20) is open. Owner: the owner, during the validation loop.
 
