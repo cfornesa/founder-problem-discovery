@@ -131,6 +131,18 @@ The following shipped behavior supplements this test-build draft. One `runForUse
 
 The settings page controls run cadence, profile share, and the steering switch. The Backlog contains only untouched problems; any decision, rating value, or Not me mark removes the problem. Gauge rows are grouped title-cased tags with a Not available state and links to filtered Ideas. Pages v2 is live. Form 2a steering acts only on candidates already generated and billed. It activates at 10 current decisions and can be turned off. It creates no stored surplus problems. The Step 6 profile loop keeps profile versions, proposals, follow-up sets, and share offers. A new share degree is proposed only after a scheduled follow-up set is answered and changes only on user acceptance. The computed Graph page is a title-only accordion. Each problem has a page. All Ideas entries and current-set cards show Form 1 link cues in words.
 
+### Current Slice 3B behavior (Founder User)
+
+Projects use the `projects`, `project_tools`, and `project_tags` tables. Projects have the stages `ideation`, `prototype`, `production`, `paused`, and `completed`. The My Projects page lists projects and filters by tag, stage, and tool. Each project has a detail page and one Add/Edit form. The form stores visibility as `private` or `public`; public pages are for Slice 3C. The "Mark as developed" control appears for ideation and prototype projects. It offers all five stages, with production selected, and saves only after the user chooses Save stage.
+
+After a profile save in the current session, the Profile view offers one skippable project step while `projectsOfferSeen` is false. `GET /api/me` returns the top-level `projectsOfferSeen` boolean from `profiles.projects_offer_seen`. `POST /api/projects/offer/seen` sets it. A first project save also sets it. A plain Profile view load does not show the step.
+
+The project API provides `GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`, and `DELETE /api/projects/:id`. It also provides `POST /api/projects/from-option` and `POST /api/projects/offer/seen`. Reads and writes are owner-scoped. Project deletion removes its tool and tag rows.
+
+An option counts as kept when `/api/ideas` marks it `picked` or `own`; a `none` decision keeps nothing. A kept option can start one private platform project. Its title is the option's `currentText`, including the latest option edit. Kept options in All Ideas and on the problem page return `projectId` or null. The client offers Start a project or Open project from that value.
+
+Project saves have three give-back paths. A new tool entered in the form is written to `user_tools` and `project_tools`. Tool names found in a project's title or description can create `tool_proposals` rows with source kind `project`; these finds do not write `user_tools`. A tool already on that project may retain a null level on update. A new unknown tool still needs a level. A production project with at least one tool can create one profile proposal for the profile projects part. It changes profile text only after acceptance.
+
 Issue #7 remains open only for the owner's card-quality grading of the November 19 set and Step 4 sightings on the owner's account. No Phase 2 build work remains. Form 2a's final acceptance passed on November 13, 2026 on the second test account (inactive, displaced 0, surplus 0); see [the issue record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369).
 
 ## 5. Non-Functional Requirements

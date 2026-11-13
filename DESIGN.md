@@ -87,3 +87,15 @@ The problem page adds: set date and decision state, all sources, options and the
 6. Exploration pass: from any problem, reach a same-tag problem and a prior-week version of a recurring problem in two steps or fewer.
 
 A change that fails a check does not ship with a note. It ships after the check passes, or the check itself is changed by an owner ruling recorded here.
+
+## 9. Projects
+
+Projects give the user's work a home beside their ideas and tools. The store uses three tables: `projects`, `project_tools`, and `project_tags`. Each project has one of five stages: ideation, prototype, production, paused, or completed. An ideation or prototype project shows "Mark as developed". The user chooses a stage and saves it before the change takes effect.
+
+My Projects lists each project and offers filters for tags, stages, and tools. A project page shows its details. One Add/Edit form holds the title, description, stage, links, tags, tools, and visibility. A project can be private or public. This slice stores the visibility choice. Public pages come in Slice 3C.
+
+After a profile save, the Profile view may show one skippable project step while `projectsOfferSeen` is false. The flag is read from `GET /api/me`. A skip or the first project save sets it. A normal Profile view load does not show the step unless a profile was saved in that session.
+
+A kept idea can start one platform project. An option is kept when `/api/ideas` marks it `picked` or `own`; a None decision keeps nothing. The project title is the option's `currentText`, including its latest edit when one exists. The idea then offers "Open project" instead of "Start a project".
+
+Project saves give signal back in three ways. A new tool added in the form is added to the user's tools at once. A tool found in the title or description can become a tool proposal. It does not add the tool to the user's tools until the user accepts it. A tool already on that project may keep a null level; a new unknown tool still needs a level. A production project with tools can propose one line for the profile's projects part. The user must accept a proposal before it changes profile text.
