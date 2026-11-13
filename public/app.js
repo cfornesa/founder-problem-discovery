@@ -11,6 +11,7 @@ const elements = {
   ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'), ideaSearch: $('#idea-search'), ideaTagOptions: $('#idea-tag-options'), ideaTagSummary: $('#idea-tag-summary'),
   clearIdeaFilter: $('#clear-idea-filter'), ideaFilterLine: $('#idea-filter-line'), ideaFilterName: $('#idea-filter-name'),
   backlog: $('#backlog-view'), backlogList: $('#backlog-list'), gauge: $('#gauge-view'), gaugeIntents: $('#gauge-intents'), gaugeTags: $('#gauge-tags'), navigation: $('#main-navigation'),
+  graph: $('#graph-view'), graphList: $('#graph-list'), graphSearch: $('#graph-search'), graphTags: $('#graph-tags'), graphStatus: $('#graph-status'), graphEmpty: $('#graph-empty'), problemPage: $('#problem-page-view'),
 };
 let clerk;
 let savedProfile = null;
@@ -24,6 +25,10 @@ let ideaTags = new Set();
 let ideaSort = { kept: 'rating', other: 'rating' };
 let ideaIntentFilter = '';
 let queueItems = null;
+let graphData = null;
+let problemReturnView = 'week';
+let currentProblemId = null;
+let problemHistory = [];
 const notMeReasons = [
   ['too_big', 'Too big'], ['no_energy', 'No energy'], ['wrong_market', 'Wrong market'],
   ['wrong_skill', 'Wrong skill'], ['bad_timing', 'Bad timing'],
@@ -37,7 +42,126 @@ function showNotice(message = '') {
 }
 
 function showView(name) {
-  for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView, profile: elements.profileView })) element.hidden = key !== name;
+  for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, graph: elements.graph, problem: elements.problemPage, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView, profile: elements.profileView })) element.hidden = key !== name;
+}
+
+function appendLink(parent, text, href, className = '') {
+  const link = document.createElement('a'); link.textContent = text; link.href = href;
+  if (className) link.className = className;
+  parent.append(link); return link;
+}
+
+function appendSourceLink(parent, source) {
+  let url;
+  try { const parsed = new URL(source.url); if (['http:', 'https:'].includes(parsed.protocol)) url = parsed.href; } catch { /* Show invalid source URLs as text. */ }
+  if (url) appendLink(parent, source.title, url);
+  else appendText(parent, 'span', source.title);
+}
+
+function graphTagOptions() {
+  const tags = [...new Set((graphData?.problems || []).flatMap((problem) => problem.tags))].sort((a, b) => a.localeCompare(b));
+  elements.graphTags.replaceChildren();
+  for (const tag of tags) { const option = document.createElement('option'); option.value = tag; option.textContent = titleCaseTag(tag); elements.graphTags.append(option); }
+}
+
+function renderGraph() {
+  if (!graphData) return;
+  elements.graphList.replaceChildren();
+  const search = elements.graphSearch.value.trim().toLowerCase();
+  const tags = [...elements.graphTags.selectedOptions].map((option) => option.value.toLowerCase());
+  const status = elements.graphStatus.value;
+  const all = graphData.problems || [];
+  const rows = all.filter((problem) => (!search || `${problem.title} ${problem.statement}`.toLowerCase().includes(search))
+    && (!tags.length || tags.every((tag) => problem.tags.some((value) => value.toLowerCase() === tag)))
+    && (status === 'all' || (status === 'decided') === Boolean(problem.decision)));
+  elements.graphEmpty.hidden = rows.length > 0;
+  elements.graphEmpty.replaceChildren();
+  if (all.length) elements.graphEmpty.textContent = 'No problems match these filters.';
+  else { elements.graphEmpty.append(document.createTextNode('No problems yet. ')); appendLink(elements.graphEmpty, 'Open Sets', '#sets').addEventListener('click', (event) => { event.preventDefault(); showView('week'); }); elements.graphEmpty.append(document.createTextNode(' to make your first set.')); }
+  for (const problem of rows) {
+    const details = document.createElement('details'); details.className = 'graph-row';
+    const summary = document.createElement('summary'); summary.className = 'graph-title-button'; summary.textContent = problem.title;
+    summary.setAttribute('role', 'button'); summary.setAttribute('aria-expanded', 'false');
+    details.append(summary);
+    details.addEventListener('toggle', () => summary.setAttribute('aria-expanded', String(details.open)));
+    const body = document.createElement('div'); body.className = 'graph-row-body';
+    const pageTitle = document.createElement('h3'); appendLink(pageTitle, problem.title, `#problem/${encodeURIComponent(problem.id)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(problem.id, 'graph'); }); body.append(pageTitle);
+    appendText(body, 'p', problem.statement);
+    appendText(body, 'h3', 'Options');
+    const optionList = document.createElement('ul');
+    for (const option of problem.options) {
+      const line = document.createElement('li');
+      appendText(line, 'span', `${option.text} · ${option.role || 'Own option'}${option.intent ? ` · ${optionIntentLabels[option.intent] || option.intent}` : ''}${option.mechanismTag || option.audienceTag ? ` · ${[option.mechanismTag, option.audienceTag].filter(Boolean).join(' · ')}` : ''}${option.status ? ` · ${option.status}` : ''}`);
+      optionList.append(line);
+    }
+    body.append(optionList);
+    appendText(body, 'p', `Tags: ${problem.tags.join(', ') || 'None'}`);
+    appendText(body, 'h3', 'Sources');
+    const sourceList = document.createElement('ul');
+    for (const source of problem.sources) { const line = document.createElement('li'); appendSourceLink(line, source); if (source.isLead) appendText(line, 'span', ' · Lead source'); sourceList.append(line); }
+    body.append(sourceList);
+    if (problem.decision) { appendText(body, 'h3', 'Decision'); appendText(body, 'p', `${problem.decision.kind} · ${problem.decision.date}`); for (const chip of problem.decision.chips) appendText(body, 'p', `${chip.kind}: ${chip.value}${chip.freeText ? ` · ${chip.freeText}` : ''}`); }
+    if (problem.editHistory.length) { appendText(body, 'h3', 'Edit history'); for (const edit of problem.editHistory) appendText(body, 'p', `${edit.beforeText} → ${edit.afterText}`); }
+    appendText(body, 'h3', 'Links');
+    const linkList = document.createElement('ul');
+    for (const link of problem.links) {
+      const line = document.createElement('li');
+      if (link.kind === 'shared-tag') { appendText(line, 'span', `Shares the tag ${link.tag} with kept ideas: `); link.ideas.forEach((idea, index) => { if (index) line.append(document.createTextNode(', ')); appendLink(line, idea.problemTitle, `#problem/${encodeURIComponent(idea.problemId)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(idea.problemId, 'graph'); }); }); }
+      else if (link.kind === 'pick') appendText(line, 'span', `Picked over ${link.count} other options.`);
+      else if (link.kind === 'passed-over') appendText(line, 'span', 'Passed over for a kept idea on this problem.');
+      else if (link.kind === 'signal') { appendText(line, 'span', `Profile line (${link.profilePart}): ${link.text} · `); appendLink(line, 'Open Profile', '#profile').addEventListener('click', (event) => { event.preventDefault(); openProfile().catch((error) => showNotice(error.message)); }); }
+      linkList.append(line);
+    }
+    if (!problem.links.length) appendText(linkList, 'li', 'No stored links.');
+    body.append(linkList);
+    const full = document.createElement('p'); appendLink(full, 'Open full page', `#problem/${encodeURIComponent(problem.id)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(problem.id, 'graph'); }); body.append(full);
+    details.append(body); elements.graphList.append(details);
+  }
+}
+
+async function openGraph() {
+  graphData = await request('/api/graph'); graphTagOptions(); renderGraph(); showView('graph');
+}
+
+async function backFromProblem() {
+  if (problemHistory.length) {
+    const priorId = problemHistory.pop();
+    try { const prior = await request(`/api/graph/problem/${encodeURIComponent(priorId)}`); renderProblem(prior.problem, null); }
+    catch (error) { showNotice(error.message); }
+  } else { currentProblemId = null; showView(problemReturnView); }
+}
+
+function renderProblem(problem, fromOptionId) {
+  const root = elements.problemPage; root.replaceChildren();
+  const back = document.createElement('button'); back.type = 'button'; back.className = 'button button-quiet'; back.textContent = 'Back'; back.addEventListener('click', backFromProblem); root.append(back);
+  currentProblemId = problem.id;
+  appendText(root, 'h2', problem.title);
+  appendText(root, 'p', `Set of ${String(problem.weekStart).slice(0, 10)} · ${problem.decision ? 'Decided' : 'No decision yet'}`, 'quiet');
+  appendText(root, 'p', problem.statement);
+  if (problem.gateFacts?.length) appendText(root, 'p', `Why you: This needs ${problem.gateFacts.join(' and ')}.`, 'gate-line');
+  appendText(root, 'h3', 'Sources');
+  for (const source of problem.sources) { const p = document.createElement('p'); appendSourceLink(p, source); if (source.isLead) appendText(p, 'span', ' · Lead source'); root.append(p); }
+  appendText(root, 'h3', 'Options');
+  for (const option of problem.options) { const p = document.createElement('p'); appendText(p, 'span', `${option.text} · ${option.role || 'Own option'}${option.intent ? ` · ${optionIntentLabels[option.intent] || option.intent}` : ''}${option.mechanismTag || option.audienceTag ? ` · ${[option.mechanismTag, option.audienceTag].filter(Boolean).join(' · ')}` : ''}${option.status ? ` · ${option.status}` : ''}`); if (option.id === fromOptionId) appendText(p, 'strong', ' · You opened this option'); root.append(p); }
+  appendText(root, 'p', `Tags: ${problem.tags.join(', ') || 'None'}`);
+  appendText(root, 'h3', 'Your decision');
+  if (problem.decision) { appendText(root, 'p', `${problem.decision.kind} · ${problem.decision.date}`); for (const chip of problem.decision.chips) appendText(root, 'p', `${chip.kind}: ${chip.value}${chip.freeText ? ` · ${chip.freeText}` : ''}`); }
+  else appendText(root, 'p', 'No decision yet.');
+  if (problem.editHistory.length) { appendText(root, 'h3', 'Edit history'); for (const edit of problem.editHistory) appendText(root, 'p', `${edit.beforeText} → ${edit.afterText}`); }
+  appendText(root, 'h3', 'Links');
+  for (const link of problem.links) { const p = document.createElement('p'); if (link.kind === 'shared-tag') { p.textContent = `Shares the tag ${link.tag} with kept ideas: `; for (const idea of link.ideas) appendLink(p, `${idea.problemTitle} `, `#problem/${encodeURIComponent(idea.problemId)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(idea.problemId, 'problem'); }); }
+    else if (link.kind === 'signal') { p.textContent = `Profile line (${link.profilePart}): ${link.text} · `; appendLink(p, 'Open Profile', '#profile').addEventListener('click', (event) => { event.preventDefault(); openProfile().catch((error) => showNotice(error.message)); }); }
+    else p.textContent = link.kind === 'pick' ? `Picked over ${link.count} other options.` : 'Passed over for a kept idea on this problem.'; root.append(p); }
+  showView('problem');
+}
+
+async function openProblem(id, fromView, optionId = null) {
+  try {
+    if (fromView === 'problem' && currentProblemId) problemHistory.push(currentProblemId);
+    else { problemHistory = []; problemReturnView = fromView || 'week'; }
+    const data = await request(`/api/graph/problem/${encodeURIComponent(id)}`); renderProblem(data.problem, optionId);
+  }
+  catch (error) { if (error.message.includes('not found')) { elements.problemPage.replaceChildren(); const back = document.createElement('button'); back.type = 'button'; back.className = 'button button-quiet'; back.textContent = 'Back'; back.addEventListener('click', backFromProblem); elements.problemPage.append(back); appendText(elements.problemPage, 'p', 'This problem was not found.'); showView('problem'); } else showNotice(error.message); }
 }
 
 function renderQueueNav() {
@@ -359,7 +483,9 @@ async function saveSettings() {
 function renderCard(problem, { queue = false } = {}) {
   const card = document.createElement('article');
   card.className = 'problem-card';
-  appendText(card, 'h3', problem.title);
+  const title = document.createElement('h3');
+  appendLink(title, problem.title, `#problem/${encodeURIComponent(problem.id)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(problem.id, queue ? 'backlog' : 'week'); });
+  card.append(title);
   appendText(card, 'p', problem.statement);
   if (problem.direction) appendText(card, 'p', `Direction: ${problem.direction}`, 'direction');
   if (Array.isArray(problem.options) && problem.options.length) renderChoiceBlock(problem, card);
@@ -738,9 +864,12 @@ function renderIdeas(clusters) {
           : (b.rankRating ?? 0) - (a.rankRating ?? 0));
     for (const idea of ordered) {
       const card = document.createElement('article'); card.className = 'idea-card';
-      appendText(card, 'h3', idea.currentText);
+      const ideaTitle = document.createElement('h3');
+      appendLink(ideaTitle, idea.currentText, `#problem/${encodeURIComponent(idea.problemId)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(idea.problemId, 'ideas', idea.id); });
+      card.append(ideaTitle);
       if (idea.edited) appendText(card, 'span', 'Edited', 'edited-mark');
-      appendText(card, 'p', idea.title, 'idea-problem-title');
+      const problemTitle = document.createElement('p'); problemTitle.className = 'idea-problem-title';
+      appendLink(problemTitle, idea.title, `#problem/${encodeURIComponent(idea.problemId)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(idea.problemId, 'ideas', idea.id); }); card.append(problemTitle);
       appendText(card, 'p', `${idea.origin === 'user' ? 'Your own' : roleLabels[idea.role] || idea.role} · ${statusLabels[idea.status] || idea.status}`, 'quiet');
       const tags = document.createElement('div'); tags.className = 'tags';
       for (const tag of [idea.mechanismTag, idea.audienceTag]) if (tag) appendText(tags, 'span', tag, 'tag');
@@ -1044,6 +1173,7 @@ async function setup() {
   elements.navigation.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
     const view = button.dataset.view;
     if (view === 'ideas') openIdeas();
+    else if (view === 'graph') openGraph().catch((error) => showNotice(error.message));
     else if (view === 'backlog') openBacklog();
     else if (view === 'gauge') openGauge();
     else if (view === 'profile') openProfile().catch((error) => showNotice(error.message));
@@ -1052,6 +1182,9 @@ async function setup() {
   }));
   elements.profileShareOffer.querySelector('[data-open-settings]')?.addEventListener('click',(event)=>{event.preventDefault();showView('settings');loadSettings().catch((error)=>showNotice(error.message));});
   elements.ideaSearch.addEventListener('input', () => renderIdeas(ideaClusters));
+  elements.graphSearch.addEventListener('input', renderGraph);
+  elements.graphTags.addEventListener('change', renderGraph);
+  elements.graphStatus.addEventListener('change', renderGraph);
   elements.clearIdeaFilter.addEventListener('click', () => { elements.ideaSearch.value = ''; ideaTags.clear(); ideaIntentFilter = ''; openIdeas(); });
 }
 
