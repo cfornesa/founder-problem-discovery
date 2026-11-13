@@ -12,6 +12,7 @@ import { readGraph, readGraphProblem, cueForOption } from './graph.js';
 import { captureDecision, captureChip, captureRating, captureNotMe, decideProposal, initializeProfileHistory, offerFirstSet, evaluateFollowups, answerFollowup, updateProxyWorkingNote, determineShareOffer } from './profile-loop.js';
 import { toolLevels, optionToolRelations, toolNameKey, validateToolFinds, proposeProfileTools, readUserTools, addManualTool, decideToolProposal } from './tools.js';
 import { listProjects, getProject, saveProject, deleteProject, optionIsKept, startProjectFromOption } from './projects.js';
+import { readPublicPortfolio, readPublicProject, renderPortfolio, renderPublicProject, renderNotFound } from './public-pages.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -289,6 +290,7 @@ app.get('/api/me', requireDb, requireUser, async (req, res, next) => {
 });
 
 app.get('/api/projects', requireDb, requireUser, async (req,res,next)=>{try{res.json(await listProjects(pool,req.userId));}catch(error){next(error);}});
+app.put('/api/projects/order', sameOrigin, requireDb, requireUser, async (req,res,next)=>{const ids=req.body?.ids;if(!Array.isArray(ids))return res.status(400).json({error:'That order does not match your public projects.'});const client=await pool.connect();try{await client.query('BEGIN');const rows=await client.query("SELECT id FROM projects WHERE user_id=$1 AND visibility='public' ORDER BY id FOR UPDATE",[req.userId]);const expected=rows.rows.map(x=>x.id);if(ids.length!==expected.length||new Set(ids).size!==ids.length||ids.some(id=>!expected.includes(id))){await client.query('ROLLBACK');return res.status(400).json({error:'That order does not match your public projects.'});}for(let i=0;i<ids.length;i++)await client.query('UPDATE projects SET portfolio_order=$3 WHERE id=$1 AND user_id=$2',[ids[i],req.userId,i+1]);await client.query('COMMIT');res.json({saved:true});}catch(error){await client.query('ROLLBACK').catch(()=>{});next(error);}finally{client.release();}});
 app.get('/api/projects/:id', requireDb, requireUser, async (req,res,next)=>{try{const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});res.json({project});}catch(error){next(error);}});
 const publicQuestions = new Set(['free_month','master_tool','proud_hidden','teach_hour','child_build','favourite_wrong','learning_now','good_day']);
 const reservedHandles = new Set('vision api settings projects admin administrator signup signin login logout register profile me ideas backlog gauge graph sets week weeks help support about terms privacy new edit delete remove public private user users account accounts explore search home index static assets app www mail blog team official staff founder yourkindofchange ykc null undefined true false system root'.split(' '));
@@ -1550,6 +1552,7 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
   } catch (error) { next(error); }
 });
 
+app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
 app.use('/api', (_req, res) => res.status(404).json({ error: 'That action is not available.' }));
 app.use(express.static(path.join(root, 'public'), { index: 'index.html', maxAge: 0 }));
 
