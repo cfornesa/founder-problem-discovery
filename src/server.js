@@ -8,7 +8,7 @@ import { clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
 import { computeQueue as readQueue, computeGauge as readGauge, readStrongTags } from './learning.js';
-import { readGraph, readGraphProblem } from './graph.js';
+import { readGraph, readGraphProblem, cueForOption } from './graph.js';
 import { captureDecision, captureChip, captureRating, captureNotMe, decideProposal, initializeProfileHistory, offerFirstSet, evaluateFollowups, answerFollowup, updateProxyWorkingNote, determineShareOffer } from './profile-loop.js';
 
 const { Pool } = pg;
@@ -1124,10 +1124,12 @@ app.get('/api/ideas', requireDb, requireUser, async (req, res, next) => {
       LEFT JOIN decisions d ON d.problem_id = o.problem_id AND d.user_id = o.user_id AND d.is_current = true
       LEFT JOIN LATERAL (SELECT oe.id, oe.after_text FROM option_edits oe WHERE oe.decision_id = d.id AND oe.option_id = o.id ORDER BY oe.created_at DESC, oe.id DESC LIMIT 1) e ON true
       WHERE o.user_id = $1 AND ($2::text IS NULL OR o.intent = $2) ORDER BY o.created_at, o.id`, [req.userId, intent ?? null]);
+    const cueGraph = await readGraph(pool, req.userId, null, true);
     const ideas = result.rows.map((row) => ({ id: row.id, problemId: row.problem_id, currentText: row.current_text, edited: row.edited,
       role: row.role, origin: row.origin, mechanismTag: row.mechanism_tag, audienceTag: row.audience_tag, problemTags: row.problem_tags || [], intent: row.intent, title: row.problem_title,
       rankRating: row.rank_rating == null ? null : Number(row.rank_rating),
-      status: row.picked ? 'picked' : row.owned ? 'own' : 'unchosen', weekStart: row.week_start }));
+      status: row.picked ? 'picked' : row.owned ? 'own' : 'unchosen', weekStart: row.week_start,
+      cue: cueForOption(cueGraph, row.problem_id, row.id) }));
     const clusters = new Map();
     for (const idea of ideas) {
       const seen = new Set();
@@ -1149,6 +1151,8 @@ app.get('/api/weeks/latest', requireDb, requireUser, async (req, res, next) => {
     const latest = await pool.query(`SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [req.userId]);
     if (!latest.rowCount) return res.json({ week: null });
     const result = await readWeek(req.userId, latest.rows[0].id);
+    const graph = await readGraph(pool, req.userId);
+    for (const problem of result.week.problems) for (const option of problem.options) option.cue = cueForOption(graph, problem.id, option.id);
     delete result.week.readOnly;
     res.json(result);
   } catch (error) { next(error); }

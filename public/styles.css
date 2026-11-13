@@ -87,6 +87,7 @@ legend { font-size: 18px; font-weight: 700; padding-right: 10px; }
 .option-details { display: grid; gap: 4px; }
 .option-text { line-height: 1.45; }
 .option-tags { color: var(--text-quiet); font-size: 14px; }
+.option-cue { display: block; color: var(--text-quiet); font-size: 14px; }
 .option-muted { cursor: default; opacity: .62; }
 .choice-actions, .reason-chips, .idea-clusters { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .choice-actions > .button { flex: 1; }

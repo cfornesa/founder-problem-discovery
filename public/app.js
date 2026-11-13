@@ -483,6 +483,7 @@ async function saveSettings() {
 function renderCard(problem, { queue = false } = {}) {
   const card = document.createElement('article');
   card.className = 'problem-card';
+  card.dataset.problemId = problem.id;
   const title = document.createElement('h3');
   appendLink(title, problem.title, `#problem/${encodeURIComponent(problem.id)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(problem.id, queue ? 'backlog' : 'week'); });
   card.append(title);
@@ -621,6 +622,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     appendText(details, 'strong', `${title}${roleLabels[option.role] || option.role} · ${option.differenceLabel}`);
     appendText(details, 'span', option.currentText, 'option-text');
     appendText(details, 'span', `${option.mechanismTag} · ${option.audienceTag}`, 'option-tags');
+    const cue = appendText(details, 'span', option.cue || '', 'option-cue'); cue.hidden = !option.cue; cue.dataset.optionCue = option.id;
     row.append(details); group.append(row);
     if (decision?.kind === 'pick' && decision.optionId === option.id && !currentWeekReadOnly && mode !== 'change') {
       const actions = document.createElement('div'); actions.className = 'choice-actions';
@@ -650,6 +652,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     const ownOption = problem.options.find((option) => option.id === decision.optionId);
     if (ownOption) {
       appendText(block, 'p', ownOption.currentText, 'own-project-text');
+      if (ownOption.cue) appendText(block, 'p', ownOption.cue, 'option-cue');
       if (!currentWeekReadOnly) {
         const edit = document.createElement('button'); edit.className = 'button button-quiet'; edit.type = 'button'; edit.textContent = 'Edit'; edit.addEventListener('click', () => renderCardChoice(problem, 'edit-own')); block.append(edit);
         if (mode === 'edit-own') renderEditForm(block, problem, ownOption);
@@ -713,10 +716,27 @@ async function saveDecision(problem, payload) {
     if (problem.queueCard) {
       await openBacklog();
       const week = await request('/api/weeks/latest'); latestWeek = week.week; renderWeek(latestWeek);
-    } else { await refreshQueue(); renderCardChoice(problem, ''); }
+    } else { await refreshQueue(); await refreshCurrentSetCues(); renderCardChoice(problem, ''); }
     await refreshProfileNav();
     showNotice('Choice saved.');
   } catch (error) { showNotice(error.message); }
+}
+
+async function refreshCurrentSetCues() {
+  try {
+    const data = await request('/api/weeks/latest');
+    if (!data.week || !latestWeek || data.week.id !== latestWeek.id) return;
+    for (const fresh of data.week.problems || []) {
+      const problem = latestWeek.problems.find((item) => item.id === fresh.id);
+      const card = [...elements.cards.querySelectorAll('.problem-card')].find((item) => item.dataset.problemId === fresh.id);
+      for (const option of fresh.options || []) {
+        const saved = problem?.options.find((item) => item.id === option.id);
+        if (saved) saved.cue = option.cue;
+        const line = [...(card?.querySelectorAll('[data-option-cue]') || [])].find((item) => item.dataset.optionCue === option.id);
+        if (line) { line.textContent = option.cue || ''; line.hidden = !option.cue; }
+      }
+    }
+  } catch { /* Keep a saved choice or rating if the cue refresh is unavailable. */ }
 }
 
 async function saveChip(decisionId, kind, value, problem) {
@@ -791,6 +811,7 @@ async function saveRating(problemId, value, buttons) {
     await request(`/api/problems/${encodeURIComponent(problemId)}/rating`, {
       method: 'PUT', body: JSON.stringify({ rating: value }),
     });
+    await refreshCurrentSetCues();
     await refreshQueue();
     await refreshProfileNav();
     buttons.querySelectorAll('button').forEach((button, index) => {
@@ -867,6 +888,7 @@ function renderIdeas(clusters) {
       const ideaTitle = document.createElement('h3');
       appendLink(ideaTitle, idea.currentText, `#problem/${encodeURIComponent(idea.problemId)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(idea.problemId, 'ideas', idea.id); });
       card.append(ideaTitle);
+      if (idea.cue) appendText(card, 'p', idea.cue, 'option-cue');
       if (idea.edited) appendText(card, 'span', 'Edited', 'edited-mark');
       const problemTitle = document.createElement('p'); problemTitle.className = 'idea-problem-title';
       appendLink(problemTitle, idea.title, `#problem/${encodeURIComponent(idea.problemId)}`).addEventListener('click', (event) => { event.preventDefault(); openProblem(idea.problemId, 'ideas', idea.id); }); card.append(problemTitle);

@@ -12,7 +12,7 @@ function kept(problem, option) {
   return !problem.decision && [4, 5].includes(problem.rating);
 }
 
-export async function readGraph(db, userId, problemId = null) {
+export async function readGraph(db, userId, problemId = null, includeAllVersions = false) {
   const problems = await db.query(`WITH latest_weeks AS (
       SELECT DISTINCT ON (user_id, week_start) id, user_id, week_start, version
       FROM weeks WHERE user_id=$1 ORDER BY user_id, week_start, version DESC, created_at DESC, id DESC
@@ -20,7 +20,7 @@ export async function readGraph(db, userId, problemId = null) {
       SELECT id,user_id,week_start,version FROM latest_weeks
       UNION
       SELECT w.id,w.user_id,w.week_start,w.version FROM weeks w JOIN problems target ON target.week_id=w.id AND target.user_id=w.user_id
-      WHERE $2::text IS NOT NULL AND w.user_id=$1 AND target.id=$2
+      WHERE (($2::text IS NOT NULL AND w.user_id=$1 AND target.id=$2) OR $3::boolean AND w.user_id=$1)
     )
     SELECT p.id, p.week_id, p.title, p.statement, p.gate_facts, p.lane, p.geography, p.tags, p.created_at,
       w.week_start, w.version,
@@ -30,7 +30,7 @@ export async function readGraph(db, userId, problemId = null) {
     FROM selected_weeks w JOIN problems p ON p.week_id=w.id AND p.user_id=w.user_id
     LEFT JOIN ratings r ON r.user_id=p.user_id AND r.problem_id=p.id
     LEFT JOIN decisions d ON d.user_id=p.user_id AND d.problem_id=p.id AND d.is_current=true
-    ORDER BY w.week_start DESC, w.version DESC, w.id DESC, p.created_at, p.id`, [userId, problemId]);
+    ORDER BY w.week_start DESC, w.version DESC, w.id DESC, p.created_at, p.id`, [userId, problemId, includeAllVersions]);
   const rows = problems.rows;
   if (!rows.length) return { problems: [] };
   const ids = rows.map((row) => row.id);
@@ -94,18 +94,19 @@ export async function readGraph(db, userId, problemId = null) {
       } else if (problem.decision && problem.decision.optionId !== option.id) problem.links.push({ kind: 'passed-over', optionId: option.id });
     }
   }
-  const tagsFor = (problem) => [...new Set([...problem.tags, ...problem.options.flatMap((option) => [option.mechanismTag, option.audienceTag])].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean))];
-  for (const problem of byId.values()) for (const tag of tagsFor(problem)) {
+  const tagsFor = (problem) => [...new Set([...problem.tags, ...problem.options.flatMap((option) => [option.mechanismTag, option.audienceTag])].map((value) => String(value || '').trim()).filter(Boolean))];
+  for (const problem of byId.values()) for (const rawTag of tagsFor(problem)) {
+    const tag = rawTag.toLowerCase();
     const keptIdeas = [];
     for (const target of byId.values()) for (const option of target.options) {
       const targetCarries = [option.mechanismTag, option.audienceTag].some((value) => String(value || '').trim().toLowerCase() === tag)
         || (target.tags.some((value) => value.trim().toLowerCase() === tag) && target.options.some((candidate) => kept(target, candidate)));
-      if (kept(target, option) && targetCarries) {
+      if (target.id !== problem.id && kept(target, option) && targetCarries) {
         keptIdeas.push({ optionId: option.id, problemId: target.id, problemTitle: target.title });
       }
     }
     if (keptIdeas.length) {
-      const label = titleCase(tag);
+      const label = titleCase(rawTag);
       problem.links.push({ kind: 'shared-tag', tag: label, ideas: keptIdeas });
     }
   }
@@ -115,4 +116,19 @@ export async function readGraph(db, userId, problemId = null) {
 export async function readGraphProblem(db, userId, id) {
   const graph = await readGraph(db, userId, id);
   return graph.problems.find((problem) => problem.id === id) || null;
+}
+
+export function cueForOption(graph, problemId, optionId) {
+  const problem = graph.problems.find((item) => item.id === problemId);
+  const option = problem?.options.find((item) => item.id === optionId);
+  if (!problem || !option) return null;
+  const optionTags = [option.mechanismTag, option.audienceTag, ...problem.tags]
+    .map((tag) => String(tag || '').trim().toLowerCase()).filter(Boolean);
+  const shared = problem.links.find((link) => link.kind === 'shared-tag' && optionTags.includes(link.tag.toLowerCase()));
+  if (shared) return `Shares the tag ${shared.tag} with ${shared.ideas.length} kept ideas.`;
+  const picked = problem.links.find((link) => link.kind === 'pick' && link.optionId === optionId);
+  if (picked) return `Picked over ${picked.count} other options.`;
+  if (problem.links.some((link) => link.kind === 'passed-over' && link.optionId === optionId)) return 'Passed over for a kept idea on this problem.';
+  if (option.status?.includes('Edited')) return 'Edited from your original option.';
+  return null;
 }
