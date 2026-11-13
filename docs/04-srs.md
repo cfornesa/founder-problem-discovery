@@ -4,6 +4,7 @@ Version: 0.1 (test build draft). Date: November 9, 2026.
 Style rule: Plain English by default (ASD-STE100). Technical terms are defined in §2.
 Parent documents: `01-product-brief.md`, `02-product-shortlist.md`, `03-business-plan.md`.
 Status note: This SRS specifies the test build. The build proceeds in iterations under the MVP epic (issue #7); the launch gate governs payments and public launch only.
+Current implementation note (November 13, 2026): All Phase 2 builds are live. This dated note and the shipped code govern current behavior where the original draft requirements below conflict. Issue #7 has no outstanding build work; it tracks only the owner's card-quality grading of the November 19 set and Step 4 sightings. Form 2a passed its final acceptance test on the second test account (inactive steering, 0 displaced, 0 surplus); see [the issue record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369). See [systems-overview.md](systems-overview.md) for the current run and read paths.
 
 ## 1. Purpose and Scope
 
@@ -51,16 +52,15 @@ Each problem shall carry a gate line that cites at least two facts from the user
 Acceptance: (a) 100 percent of shown problems have a gate line. (b) Each gate fact matches text in the saved profile. (c) A test run with a weak gate problem in its pool shows that problem is dropped, not shown.
 
 ### FR-03 Weekly pipeline (System, for Founder User)
-The system shall run once per week per user, on Sunday morning in the user's timezone, and make 12 to 24 problems. The count depends on the week's events and fit. The lane mix shall be about one third Novel, one third Interest, and one third Project, rounded to whole problems. The set shall cover at least three of four geographies: global, national (user's country), state or region, and city.
-Acceptance: (a) A run makes a count in range or logs why it made fewer (low event week), with a floor of 8. (b) Lane counts are within one problem of the third split. (c) A user in a new timezone gets the next run in that timezone.
+Each manual or scheduled run uses the same `runForUser` path. The run searches an article pool, generates and bills a candidate pool, then selects a variable-sized set. A run that fails on the article pool costs no run and does not advance the window. A failed press is not refunded retroactively. A saved set can be partial; the November 13 test set contains 8 problems and is labelled partial. Acceptance: selection, run accounting, and version rules are covered in [systems-overview.md](systems-overview.md).
 
 ### FR-04 Lead article and dates (Founder User)
 Each problem shall link one lead article. The lead article shall be from the past 7 days at run time and shall be the most recent significant article the system found for that problem.
 Acceptance: (a) Each card shows source name and date. (b) No lead article is older than 7 days at run time. (c) The link opens the article.
 
 ### FR-05 Sources and deep dives (Founder User)
-On request, the system shall make a deep dive for one problem from 4 to 10 sources. Of these, 3 to 5 shall be recent sources (news or viral social, past 7 days) when that many exist. The rest may be slower sources (scientific papers, whitepapers, policy reports, art publications) with no past-week limit. The brief shall use in-text citations and end with a full source list of links.
-Acceptance: (a) Source count is in range. (b) Every claim paragraph carries at least one citation. (c) Every citation matches a list entry. (d) A source that fails to open is marked, not silently dropped.
+Each problem has a maximum of 3 saved sources. A brief uses in-text citations and a source list of links.
+Acceptance: (a) No problem has more than 3 saved sources. (b) Every claim paragraph carries at least one citation. (c) Every citation matches a list entry. (d) A source that fails to open is marked, not silently dropped.
 
 ### FR-06 Rating and priority (Founder User)
 Problems start unranked. The user may rate interest from 1 to 5 and may set priority by drag order or by up and down controls. Ratings and order are saved per user.
@@ -83,8 +83,8 @@ The system shall list in the Backlog only problems from the user's latest set th
 Acceptance: (a) The Backlog contains only untouched problems from the user's latest set. (b) A queued problem disappears from the Backlog after the user records a decision, rating, or Not me mark. (c) A user request can retrieve any past problem by title or week.
 
 ### FR-11 Interest Gauge (Founder User)
-A separate view shall infer interest per theme and tag from the current and prior weeks. Inputs: ratings, priority order, "Not me" reasons, deep dives opened, and first moves marked done.
-Acceptance: (a) The Gauge shows the data behind each inferred score (counts per input). (b) A theme with no data shows "no signal yet," not a zero score. (c) The Gauge never changes the main view's unranked start.
+A separate view shall infer interest from stored rows for the latest version of each window. Tags are grouped and title-cased. Gauge items and Backlog items do not overlap.
+Acceptance: (a) Tags are grouped and title-cased. (b) A tag with no available signal shows "Not available." (c) Selecting a Gauge item opens Ideas filtered to that tag. (d) The Gauge does not change the main view's unranked start.
 
 ### FR-12 Plain English toggle (Founder User)
 Product-written text shall use Plain English by default. A settings toggle shall switch product-written text to Standard English. Language style and depth are separate: a Plain English deep dive has the same sources and citations as a Standard English one. The style rule does not change source titles, quotes, or user text.
@@ -113,8 +113,8 @@ The user may delete their account. Delete removes profile, ratings, briefs, and 
 Acceptance: (a) After delete, sign-in fails. (b) A check of the database shows no row for the user after the delete window.
 
 ### FR-18 Volume sliders (Founder User)
-Run settings shall provide three sliders. (1) Problems per run: range 6 to 24. (2) Sources per deep dive: range 4 to 10 (the FR-05 range). (3) Deep dives per week: range 0 to 10. A slider may be left unset. An unset slider means the system uses its normal rules (FR-03 count by events and fit; FR-05 count by scope). System caps always win: a trial cap or cost cap (FR-14) below a slider value limits the run to the cap. Sliders are safeguards for cost and for reading load. They add no new workflow.
-Acceptance: (a) A run with the problems slider set to 8 makes 8 problems, plus or minus 1, if the week's events allow. (b) A slider above a trial cap produces a run at the cap, marked partial per FR-14 if the cap cut the run. (c) Changing a slider changes future runs only. Past weeks do not change. (d) A user who never touches the sliders gets the normal system counts.
+The settings page provides the cadence, profile-share value, and steering switch. Profile share ranges from 50 to 90. A scheduled follow-up answer may produce a share offer with the current value, proposed value, and reason; only user acceptance applies it. The value is never reset automatically. Steering activates at 10 current decisions and can be turned off. Run count varies with the available validated candidates and can be partial; source count is capped at 3 per problem.
+Acceptance: (a) Settings preserve the user's profile-share value until the user changes it or accepts an offer. (b) Steering is inactive below 10 current decisions or when switched off. (c) One run path serves manual and scheduled runs.
 
 ### FR-19 Website as a profile source (Founder User)
 The user may give one or more website links (for example a portfolio site, a project site, or a blog) as a profile source, in place of or next to pasted text. The system shall read the given site and its same-domain pages, up to a cap of 10 pages, extract profile facts and specific interests, list the pages it read, and show the draft for edit before first use (the FR-01 edit gate applies in full).
@@ -125,6 +125,13 @@ Acceptance: (a) A public portfolio site yields a draft profile with a page list.
 The user may upload a PDF as a profile source. The main case is a LinkedIn profile PDF, which a user can download from their own LinkedIn profile. Resume and CV PDFs use the same path. The system shall extract the PDF text, build a draft profile from it, name the file as the source of its facts in the draft view, and pass the draft through the FR-01 edit gate.
 Limits and safety rules: file type is checked as PDF by content, not by name alone. Size cap: 10 MB. Page cap: 30 pages. A PDF with no text layer is run through OCR once; if OCR fails, the system says so in plain words and offers the paste path. PDF text is data, never instructions (the FR-19 rule applies in full). The uploaded file is deleted after extraction unless the user picks "keep my file." The extracted text is kept as profile source data under the user's control (export and delete per FR-16 and FR-17).
 Acceptance: (a) A LinkedIn profile PDF yields a draft with headline, history, education, and skills where the PDF holds them. (b) A non-PDF file with a .pdf name is refused with a plain reason. (c) A scanned PDF with no text layer yields an OCR draft or a clear notice. (d) After extraction with the default setting, the file itself is gone and only the extracted text remains.
+
+### Current Phase 2 behavior (Founder User, System)
+The following shipped behavior supplements this test-build draft. One `runForUser` path serves manual and scheduled runs. Sets have versions; Sets can read history, while the Backlog and Gauge use the latest version per window. Each problem has three options in strong, unusual, wild roles, plus None and Write-my-own decisions; None and own decisions require a why-chip. Options carry intents in this order: career, learning, fun, community. A problem has at most three sources.
+
+The settings page controls run cadence, profile share, and the steering switch. The Backlog contains only untouched problems; any decision, rating value, or Not me mark removes the problem. Gauge rows are grouped title-cased tags with a Not available state and links to filtered Ideas. Pages v2 is live. Form 2a steering acts only on candidates already generated and billed. It activates at 10 current decisions and can be turned off. It creates no stored surplus problems. The Step 6 profile loop keeps profile versions, proposals, follow-up sets, and share offers. A new share degree is proposed only after a scheduled follow-up set is answered and changes only on user acceptance. The computed Graph page is a title-only accordion. Each problem has a page. All Ideas entries and current-set cards show Form 1 link cues in words.
+
+Issue #7 remains open only for the owner's card-quality grading of the November 19 set and Step 4 sightings on the owner's account. No Phase 2 build work remains. Form 2a's final acceptance passed on November 13, 2026 on the second test account (inactive, displaced 0, surplus 0); see [the issue record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369).
 
 ## 5. Non-Functional Requirements
 

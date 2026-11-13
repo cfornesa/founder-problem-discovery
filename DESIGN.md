@@ -15,7 +15,7 @@ P1. **Content is the interface.** Problems, gate lines, and sources carry the pa
 
 P2. **Calm by default.** No streaks, no badges for behaviour, no urgency badges, no red dots, no pop-ups, no autoplay, no infinite scroll. Nothing in the design asks for attention the content did not earn.
 
-P3. **One primary action per card.** Rate is the primary action. All other actions (order, "Not me," deep dive, share) are present but quiet.
+P3. **One primary action per card.** Decide is the primary action: pick one of the card's three options, choose None of these, or write your own. All other actions (rate, order, "Not me," deep dive, share) are present but quiet.
 
 P4. **Fixed card anatomy.** Every card holds the same parts in the same order (§4). A user learns the pattern once. Scanning gets faster each week.
 
@@ -42,14 +42,17 @@ P10. **Performance is design.** The main view must feel instant on a home connec
 
 1. Problem title.
 2. Problem statement (one to two sentences).
-3. Gate line (labelled "Why you").
-4. First move, with its time limit.
-5. Lead article: title, source name, date, type mark.
-6. Tags, lane mark, geography mark.
-7. Recurring mark and strength meter (only when they apply).
-8. Actions in fixed order: rate (1–5), priority controls, "Not me," deep dive, share.
+3. Direction (when present).
+4. Three project options, in role order. Each shows its role and difference label, project text, mechanism and audience tags, and a radio control when no decision is saved and the set is editable. A saved pick shows "Your pick." If no options exist, the legacy "You would make" line appears only when a deliverable value is present.
+5. Form 1 link cue (inside each option row, after its tags, when a kept link exists).
+6. Decision controls: a saved pick's Edit, Change, and reason-chip controls follow the selected option (their position varies with the selected role). With no saved decision on an editable set, "None of these" and "Write my own" appear after the option group. None opens reason chips. Write my own opens the project form with required project text, reason selector, and intent selector. A saved None or own choice shows its saved state.
+7. First move, with its time limit (when present).
+8. Gate line (labelled "Why you").
+9. Problem sources, lead first and at most three (when present; each shows title, publisher, date, and type, with paywall or trust text when supplied; otherwise the lead article is shown if it has a link).
+10. Tags, lane mark, geography mark.
+11. Current-set controls, in order: priority controls ("Move up," "Move down"), "Not me" or "Undo Not me," and rating (1–5). These controls appear on current-set cards; they are disabled on a read-only set. No deep-dive or share control is rendered on the card.
 
-The detail view adds: all sources with type and trust marks, the source-preference marks ("From your sources," blocked sources never appear), and the deep dive brief with citations when made.
+The problem page adds: set date and decision state, all sources, options and their status, tags, decision reasons, edit history, and links to related ideas and profile lines.
 
 ## 5. Layout and Type
 
