@@ -8,7 +8,7 @@ import { clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
 import { computeQueue as readQueue, computeGauge as readGauge, readStrongTags } from './learning.js';
-import { captureDecision, captureRating, captureNotMe } from './profile-loop.js';
+import { captureDecision, captureChip, captureRating, captureNotMe, decideProposal, initializeProfileHistory, offerFirstSet, evaluateFollowups, answerFollowup, updateProxyWorkingNote, determineShareOffer } from './profile-loop.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -285,6 +285,54 @@ app.get('/api/me', requireDb, requireUser, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get('/api/profile/loop', requireDb, requireUser, async (req, res, next) => {
+  try {
+    const initialized = await initializeProfileHistory(pool, req.userId);
+    if (!initialized.profile) return res.status(404).json({ error: 'Your profile was not found.' });
+    await evaluateFollowups(pool,req.userId);
+    const [version, proposals, history, followup] = await Promise.all([
+      pool.query('SELECT version FROM profile_versions WHERE user_id=$1 ORDER BY version DESC LIMIT 1',[req.userId]),
+      pool.query("SELECT id,action,profile_part,old_text,new_text,reason_text,status,created_at FROM profile_proposals WHERE user_id=$1 AND status='proposed' ORDER BY created_at,id",[req.userId]),
+      pool.query('SELECT id,version,profile_json,change_note,created_at FROM profile_versions WHERE user_id=$1 ORDER BY version DESC',[req.userId]),
+      pool.query("SELECT id,window_start,trigger_kind,questions,answers,share_offer,status FROM profile_followups WHERE user_id=$1 AND status IN ('offered','answered') ORDER BY created_at DESC LIMIT 1",[req.userId]),
+    ]);
+    const offer=followup.rows[0]?.share_offer?.status==='offered'?{id:followup.rows[0].id,...followup.rows[0].share_offer}:null;
+    res.json({ profile:initialized.profile, version:version.rows[0]?.version||1, proposals:proposals.rows, history:history.rows, followup:followup.rows[0]||null, shareOffer:offer });
+  } catch(error) { next(error); }
+});
+
+app.post('/api/profile/proposals/:id/accept', sameOrigin, requireDb, requireUser, async (req, res, next) => {
+  try { res.json(await decideProposal(pool, req.userId, req.params.id, 'accept')); }
+  catch (error) { if (error.message === 'This proposal is no longer waiting.' || error.message === 'Your profile was not found.') return res.status(404).json({ error: error.message }); next(error); }
+});
+
+app.post('/api/profile/proposals/:id/edit', sameOrigin, requireDb, requireUser, async (req, res, next) => {
+  try { res.json(await decideProposal(pool, req.userId, req.params.id, 'edit', req.body?.newText)); }
+  catch (error) { if (/proposal is no longer waiting|profile was not found|Enter the profile line/.test(error.message)) return res.status(400).json({ error: error.message }); next(error); }
+});
+
+app.post('/api/profile/proposals/:id/reject', sameOrigin, requireDb, requireUser, async (req, res, next) => {
+  try { res.json(await decideProposal(pool, req.userId, req.params.id, 'reject')); }
+  catch (error) { if (error.message === 'This proposal is no longer waiting.') return res.status(404).json({ error: error.message }); next(error); }
+});
+
+app.post('/api/profile/followups/:id/answer', sameOrigin, requireDb, requireUser, async (req,res,next)=>{
+  try{const result=await answerFollowup(pool,req.userId,req.params.id,{index:req.body?.index,answer:req.body?.answer,skip:req.body?.skip===true,note:req.body?.note});
+    if(result.becameAnswered)result.shareOffer=await determineShareOffer(pool,req.userId,req.params.id,await currentDecisionCount(pool,req.userId));
+    res.json(result);}
+  catch(error){if(/follow-up is no longer waiting|Choose a question|Choose an answer|Choose at least one answer/.test(error.message))return res.status(400).json({error:error.message});next(error);}
+});
+
+app.post('/api/profile/followups/:id/skip', sameOrigin, requireDb, requireUser, async (req,res,next)=>{
+  try{res.json(await answerFollowup(pool,req.userId,req.params.id,{skipAll:true}));}
+  catch(error){if(/follow-up is no longer waiting|already been answered/.test(error.message))return res.status(400).json({error:error.message});next(error);}
+});
+
+app.put('/api/profile/followups/:id/proxy-note', sameOrigin, requireDb, requireUser, async (req,res,next)=>{
+  try{res.json(await updateProxyWorkingNote(pool,req.userId,req.params.id,Number(req.body?.index),req.body?.note));}
+  catch(error){if(/answered set was not found|proxy answer was not found/.test(error.message))return res.status(404).json({error:error.message});next(error);}
+});
+
 app.post('/api/profile/draft', sameOrigin, requireDb, requireUser, async (req, res, next) => {
   try {
     const sourceText = String(req.body?.text || '').trim();
@@ -303,13 +351,33 @@ app.put('/api/profile', sameOrigin, requireDb, requireUser, async (req, res, nex
   try {
     const profile = normalizeProfile(req.body?.profile, String(req.body?.profile?.sourceText || ''));
     if (!profile.summary && profile.facts.length < 1 && !profile.sourceText) return res.status(400).json({ error: 'Add profile text before saving.' });
-    await pool.query(
-      `INSERT INTO profiles (user_id, profile_json, updated_at) VALUES ($1, $2::jsonb, now())
-       ON CONFLICT (user_id) DO UPDATE SET profile_json = EXCLUDED.profile_json, updated_at = now()`,
-      [req.userId, JSON.stringify(profile)],
-    );
+    const firstProfile=!(await pool.query('SELECT 1 FROM profiles WHERE user_id=$1',[req.userId])).rowCount;
+    const client=await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`INSERT INTO profiles(user_id,profile_json,updated_at) VALUES($1,$2::jsonb,now()) ON CONFLICT(user_id) DO UPDATE SET profile_json=EXCLUDED.profile_json,updated_at=now()`,[req.userId,JSON.stringify(profile)]);
+      const latest=await client.query('SELECT COALESCE(MAX(version),0)::int AS version FROM profile_versions WHERE user_id=$1',[req.userId]);
+      await client.query('INSERT INTO profile_versions(id,user_id,version,profile_json,change_note) VALUES($1,$2,$3,$4::jsonb,\'manual edit\')',[crypto.randomUUID(),req.userId,latest.rows[0].version+1,JSON.stringify(profile)]);
+      await client.query('COMMIT');
+    } catch(error) { await client.query('ROLLBACK').catch(()=>{}); throw error; }
+    finally { client.release(); }
+    if(firstProfile) await offerFirstSet(pool,req.userId);
     res.json({ profile });
   } catch (error) { next(error); }
+});
+
+app.post('/api/profile/undo', sameOrigin, requireDb, requireUser, async (req,res,next)=>{
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const versions=await client.query('SELECT version,profile_json FROM profile_versions WHERE user_id=$1 ORDER BY version DESC LIMIT 2 FOR UPDATE',[req.userId]);
+    if(versions.rowCount<2){await client.query('ROLLBACK');return res.status(409).json({error:'There is no earlier profile version to restore.'});}
+    const latest=versions.rows[0], prior=versions.rows[1];
+    await client.query('UPDATE profiles SET profile_json=$2::jsonb,updated_at=now() WHERE user_id=$1',[req.userId,JSON.stringify(prior.profile_json)]);
+    await client.query('INSERT INTO profile_versions(id,user_id,version,profile_json,change_note) VALUES($1,$2,$3,$4::jsonb,$5)',[crypto.randomUUID(),req.userId,latest.version+1,JSON.stringify(prior.profile_json),`Undo: restored version ${prior.version}`]);
+    await client.query('COMMIT');
+    res.json({profile:prior.profile_json,restoredVersion:prior.version,version:latest.version+1});
+  } catch(error){await client.query('ROLLBACK').catch(()=>{});next(error);} finally{client.release();}
 });
 
 function normalizeProfile(value, sourceText = '') {
@@ -562,6 +630,7 @@ async function runForUser(userId, trigger) {
     }
     await client.query('COMMIT');
     transactionOpen = false;
+    void evaluateFollowups(pool,userId).catch(()=>{});
     const counts = await optionCounts(userId, problems.map((problem) => problem.id));
     const report = {
       weekId: id,
@@ -818,14 +887,21 @@ async function settingsPayload(userId) {
   const monthStart = currentMonthStart();
   const usage = await pool.query('SELECT run_count FROM monthly_usage WHERE user_id = $1 AND month_start = $2', [userId, monthStart]);
   const decisionsCount = await currentDecisionCount(pool, userId);
+  const offerResult=await pool.query("SELECT id,share_offer FROM profile_followups WHERE user_id=$1 AND share_offer->>'status'='offered' ORDER BY created_at DESC LIMIT 1",[userId]);
   return { cadenceDays: setting.cadence_days, profileShare: setting.profile_share, nextRunAt: setting.next_run_at,
     graphWeightEnabled: setting.graph_weight_enabled, decisionsCount,
+    shareOffer:offerResult.rows[0]?{id:offerResult.rows[0].id,...offerResult.rows[0].share_offer}:null,
     windowStart: setting.window_start, runsUsed: usage.rows[0]?.run_count || 0, runsAllowed: 30 };
 }
 
 async function currentDecisionCount(db, userId) {
   const result = await db.query('SELECT COUNT(*)::integer AS count FROM decisions WHERE user_id = $1 AND is_current = true', [userId]);
   return result.rows[0].count;
+}
+
+async function saveProfileShare(db,userId,value) {
+  await db.query('INSERT INTO run_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING',[userId]);
+  await db.query('UPDATE run_settings SET profile_share=$2,updated_at=now() WHERE user_id=$1',[userId,value]);
 }
 
 app.get('/api/settings', requireDb, requireUser, async (req, res, next) => {
@@ -857,13 +933,38 @@ app.put('/api/settings', sameOrigin, requireDb, requireUser, async (req, res, ne
       }
     }
     if (Object.hasOwn(body, 'profileShare')) {
-      await pool.query('UPDATE run_settings SET profile_share = $2, updated_at = now() WHERE user_id = $1', [req.userId, body.profileShare]);
+      await saveProfileShare(pool,req.userId,body.profileShare);
     }
     if (Object.hasOwn(body, 'graphWeightEnabled')) {
       await pool.query('UPDATE run_settings SET graph_weight_enabled = $2, updated_at = now() WHERE user_id = $1', [req.userId, body.graphWeightEnabled]);
     }
     res.json(await settingsPayload(req.userId));
   } catch (error) { next(error); }
+});
+
+app.post('/api/profile/share-offers/:id/:action', sameOrigin, requireDb, requireUser, async (req,res,next)=>{
+  const client=await pool.connect();
+  try{
+    const action=req.params.action;
+    if(!['accept','edit','reject'].includes(action))return res.status(400).json({error:'Choose accept, edit, or reject.'});
+    await client.query('BEGIN');
+    const result=await client.query("SELECT share_offer FROM profile_followups WHERE id=$1 AND user_id=$2 AND share_offer->>'status'='offered' FOR UPDATE",[req.params.id,req.userId]);
+    if(!result.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'This share offer is no longer waiting.'});}
+    const offer=result.rows[0].share_offer;
+    if(action==='reject'){
+      const updated={...offer,status:'rejected'};
+      await client.query('UPDATE profile_followups SET share_offer=$3::jsonb WHERE id=$1 AND user_id=$2',[req.params.id,req.userId,JSON.stringify(updated)]);
+      await client.query('COMMIT');return res.json({status:'rejected',shareOffer:updated});
+    }
+    const value=action==='accept'?offer.proposed:Number(req.body?.value);
+    if(!Number.isInteger(value)||value<50||value>90){await client.query('ROLLBACK');return res.status(400).json({error:'Profile share must be a whole number from 50 to 90.'});}
+    await saveProfileShare(client,req.userId,value);
+    const updated={...offer,status:action==='edit'?'accepted_edited':'accepted',appliedValue:value};
+    await client.query('UPDATE profile_followups SET share_offer=$3::jsonb WHERE id=$1 AND user_id=$2',[req.params.id,req.userId,JSON.stringify(updated)]);
+    await client.query('COMMIT');
+    res.json({status:updated.status,appliedValue:value,shareOffer:updated,settings:await settingsPayload(req.userId)});
+  }catch(error){await client.query('ROLLBACK').catch(()=>{});next(error);}
+  finally{client.release();}
 });
 
 app.get('/api/weeks', requireDb, requireUser, async (req, res, next) => {
@@ -1136,7 +1237,7 @@ app.post('/api/decisions/:id/chips', sameOrigin, requireDb, requireUser, async (
     const saved = await pool.query(`INSERT INTO decision_chips (id, user_id, decision_id, chip_kind, chip_value, free_text) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, chip_kind, chip_value, free_text`, [crypto.randomUUID(), req.userId, req.params.id, kind, value, freeText || null]);
     const row = saved.rows[0];
     const problem = await pool.query('SELECT title FROM problems WHERE id=$1 AND user_id=$2', [decision.rows[0].problem_id, req.userId]);
-    await captureDecision(pool, req.userId, { id: req.params.id, kind: 'pick' }, [{ kind, value }], { title: problem.rows[0]?.title || 'a recent project' });
+    await captureChip(pool, req.userId, req.params.id, kind, value, problem.rows[0]?.title || 'a recent project');
     res.json({ chip: { id: row.id, kind: row.chip_kind, value: row.chip_value, freeText: row.free_text } });
   } catch (error) { next(error); }
 });

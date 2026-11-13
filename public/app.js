@@ -2,10 +2,12 @@ const $ = (selector) => document.querySelector(selector);
 const elements = {
   signIn: $('#sign-in-view'), app: $('#app-view'), profileStart: $('#profile-start'), profileEdit: $('#profile-edit'),
   week: $('#week-view'), source: $('#profile-source'), draft: $('#make-draft'), notice: $('#notice'), cards: $('#cards'),
+  profileView: $('#profile-loop-view'), profileCurrent: $('#profile-current'), profileProposals: $('#profile-proposals'), profileHistory: $('#profile-history'), profileFollowup: $('#profile-followup'), profileVersion: $('#profile-version'), profileShareOffer: $('#profile-share-offer'),
   report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), settingsView: $('#settings-view'),
   graphWeight: $('#graph-weight'), graphWeightState: $('#graph-weight-state'), cadence: $('#cadence-days'), share: $('#profile-share'),
   shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
   settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'),
+  shareOffer: $('#share-offer'), shareOfferText: $('#share-offer-text'), shareOfferValue: $('#share-offer-value'), shareOfferActions: $('#share-offer-actions'),
   ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'), ideaSearch: $('#idea-search'), ideaTagOptions: $('#idea-tag-options'), ideaTagSummary: $('#idea-tag-summary'),
   clearIdeaFilter: $('#clear-idea-filter'), ideaFilterLine: $('#idea-filter-line'), ideaFilterName: $('#idea-filter-name'),
   backlog: $('#backlog-view'), backlogList: $('#backlog-list'), gauge: $('#gauge-view'), gaugeIntents: $('#gauge-intents'), gaugeTags: $('#gauge-tags'), navigation: $('#main-navigation'),
@@ -35,7 +37,7 @@ function showNotice(message = '') {
 }
 
 function showView(name) {
-  for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView })) element.hidden = key !== name;
+  for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView, profile: elements.profileView })) element.hidden = key !== name;
 }
 
 function renderQueueNav() {
@@ -47,6 +49,135 @@ async function refreshQueue() {
   try {
     const data = await request('/api/queue'); queueItems = data.items || []; renderQueueNav(); return data;
   } catch { queueItems = null; renderQueueNav(); return null; }
+}
+
+function profileLineDiff(before = {}, after = {}) {
+  const changes=[];
+  const parts=['summary','skills','workHistory','education','traits','interests','projects','limits','facts','intents'];
+  for(const part of parts){
+    const oldLines=Array.isArray(before[part])?before[part]:(before[part]?[before[part]]:[]);
+    const newLines=Array.isArray(after[part])?after[part]:(after[part]?[after[part]]:[]);
+    if(JSON.stringify(oldLines)===JSON.stringify(newLines)) continue;
+    for(const line of oldLines) if(!newLines.includes(line)) changes.push({part,old:line,new:''});
+    for(const line of newLines) if(!oldLines.includes(line)) changes.push({part,old:'',new:line});
+  }
+  return changes;
+}
+
+function renderProfileLoop(data) {
+  elements.profileVersion.textContent=`Version ${data.version}`;
+  elements.profileCurrent.replaceChildren();
+  for(const part of ['summary','skills','workHistory','education','traits','interests','projects','limits','facts','intents']){
+    const value=data.profile?.[part]; if(!value?.length && !value) continue;
+    const section=document.createElement('section');
+    appendText(section,'h4',part==='workHistory'?'Work history':part==='intents'?'Purposes':part[0].toUpperCase()+part.slice(1));
+    for(const line of (Array.isArray(value)?value:[value])) appendText(section,'p',line);
+    elements.profileCurrent.append(section);
+  }
+  const geography=data.profile?.geography||{};
+  const place=[geography.city,geography.region,geography.country].filter(Boolean).join(', ');
+  if(place){appendText(elements.profileCurrent,'h4','Places');appendText(elements.profileCurrent,'p',place);}
+  elements.profileProposals.replaceChildren();
+  if(!data.proposals?.length) appendText(elements.profileProposals,'p','No profile changes wait for you.','quiet');
+  for(const proposal of data.proposals||[]){
+    const card=document.createElement('article'); card.className='profile-proposal';
+    appendText(card,'h4',`${proposal.action} · ${proposal.profile_part}`);
+    if(proposal.old_text) appendText(card,'p',`Old line: ${proposal.old_text}`);
+    if(proposal.new_text) appendText(card,'p',`New line: ${proposal.new_text}`);
+    appendText(card,'p',proposal.reason_text);
+    const edit=document.createElement('input'); edit.type='text'; edit.value=proposal.new_text||''; edit.setAttribute('aria-label','Edit proposed profile line');
+    const row=document.createElement('div'); row.className='button-row';
+    for(const [label,endpoint] of [['Accept','accept'],['Edit and accept','edit'],['Reject','reject']]){
+      const button=document.createElement('button'); button.type='button'; button.className='button button-quiet'; button.textContent=label;
+      button.addEventListener('click',async()=>{try{const result=await request(`/api/profile/proposals/${encodeURIComponent(proposal.id)}/${endpoint}`,{method:'POST',body:endpoint==='edit'?JSON.stringify({newText:edit.value}):'{}'});showNotice(result.message||`Proposal ${result.status.replace('_',' ')}.`);await openProfile();}catch(error){showNotice(error.message);}}); row.append(button);
+    }
+    card.append(edit,row); elements.profileProposals.append(card);
+  }
+  renderFollowup(data.followup);
+  elements.profileShareOffer.hidden=!data.shareOffer;
+  elements.profileHistory.replaceChildren();
+  const history=data.history||[];
+  for(let index=0;index<history.length;index++){
+    const item=history[index], prior=history[index+1];
+    const entry=document.createElement('article'); entry.className='profile-history-entry';
+    appendText(entry,'h4',`Version ${item.version}`);
+    appendText(entry,'p',item.change_note||'Profile saved');
+    const changes=profileLineDiff(prior?.profile_json||{},item.profile_json||{});
+    for(const change of changes){
+      if(change.old) appendText(entry,'p',`Old line: ${change.old}`);
+      if(change.new) appendText(entry,'p',`New line: ${change.new}`);
+    }
+    if(index===0&&history.length>1){const undo=document.createElement('button');undo.type='button';undo.className='button button-quiet';undo.textContent='Undo';undo.addEventListener('click',async()=>{try{await request('/api/profile/undo',{method:'POST',body:'{}'});await openProfile();showNotice('The prior profile version is restored.');}catch(error){showNotice(error.message);}});entry.append(undo);}
+    elements.profileHistory.append(entry);
+  }
+  if(!history.length) appendText(elements.profileHistory,'p','No profile history yet.','quiet');
+  const waiting=(data.proposals?.length||0)+(data.followup?.status==='offered'?1:0);
+  const nav=elements.navigation.querySelector('[data-view="profile"]'); if(nav) nav.textContent=waiting?`Profile · ${waiting}`:'Profile';
+}
+
+function renderFollowup(followup) {
+  elements.profileFollowup.replaceChildren();
+  if(!followup){appendText(elements.profileFollowup,'p','No follow-up questions wait for you.','quiet');return;}
+  const items=followup.answers?.items||[];
+  const answeredByIndex=new Map(items.filter(item=>!item.skipAll).map(item=>[item.index,item]));
+  (followup.questions||[]).forEach((question,index)=>{
+    const card=document.createElement('article');card.className='profile-proposal';appendText(card,'h4',question.text);
+    const saved=answeredByIndex.get(index);
+    if(saved?.skipped){appendText(card,'p','Skipped.','quiet');elements.profileFollowup.append(card);return;}
+    if(saved){
+      appendText(card,'p',`Your answer: ${Array.isArray(saved.answer)?saved.answer.join(', '):saved.answer}`);
+      if(question.kind==='proxy'){
+        const note=document.createElement('textarea');note.rows=2;note.value=saved.note??question.workingNotes?.[saved.answer]??'';note.setAttribute('aria-label','Working note');card.append(note);
+        const save=document.createElement('button');save.type='button';save.className='button button-quiet';save.textContent='Save working note';save.addEventListener('click',()=>saveProxyNote(followup.id,index,note.value));card.append(save);
+        const remove=document.createElement('button');remove.type='button';remove.className='button button-quiet';remove.textContent='Delete working note';remove.addEventListener('click',()=>saveProxyNote(followup.id,index,''));card.append(remove);
+      }
+      elements.profileFollowup.append(card);return;
+    }
+    if(question.type==='tags'||question.type==='multi_choice'){
+      const form=document.createElement('form');const selected=[];
+      for(const [choiceIndex,label] of (question.choices||[]).entries()){
+        const value=question.choiceValues?.[choiceIndex]||label;const wrapper=document.createElement('label');wrapper.className='tag-option';
+        const input=document.createElement('input');input.type='checkbox';input.value=value;input.addEventListener('change',()=>{if(input.checked&&!selected.includes(value))selected.push(value);else if(!input.checked)selected.splice(selected.indexOf(value),1);});
+        wrapper.append(input,document.createTextNode(label));form.append(wrapper);
+      }
+      if(question.type==='tags'){
+        const own=document.createElement('input');own.type='text';own.placeholder='Or write your own';own.setAttribute('aria-label','Your own answer');form.append(own);
+        form.addEventListener('submit',event=>{event.preventDefault();if(own.value.trim())selected.push(own.value.trim());submitFollowup(followup.id,index,selected);});
+      } else form.addEventListener('submit',event=>{event.preventDefault();submitFollowup(followup.id,index,selected);});
+      const save=document.createElement('button');save.type='submit';save.className='button';save.textContent='Save answer';form.append(save);card.append(form);
+    } else if(question.type==='choice'){
+      for(const choice of question.choices||[]){const button=document.createElement('button');button.type='button';button.className='button button-quiet';button.textContent=choice;button.addEventListener('click',()=>submitFollowup(followup.id,index,choice));card.append(button);}
+    } else {
+      const input=document.createElement(question.type==='text'?'textarea':'input');input.setAttribute('aria-label','Your answer');if(question.type==='text')input.rows=2;card.append(input);
+      const save=document.createElement('button');save.type='button';save.className='button';save.textContent='Save answer';save.addEventListener('click',()=>submitFollowup(followup.id,index,input.value));card.append(save);
+    }
+    const skip=document.createElement('button');skip.type='button';skip.className='button button-quiet';skip.textContent='Skip this question';skip.addEventListener('click',()=>submitFollowup(followup.id,index,null,true));card.append(skip);
+    elements.profileFollowup.append(card);
+  });
+  if(followup.status==='offered'){
+    const skip=document.createElement('button');skip.type='button';skip.className='button button-quiet';skip.textContent='Skip this set';skip.addEventListener('click',async()=>{try{await request(`/api/profile/followups/${encodeURIComponent(followup.id)}/skip`,{method:'POST',body:'{}'});await openProfile();}catch(error){showNotice(error.message);}});elements.profileFollowup.append(skip);
+  }
+}
+
+async function submitFollowup(id,index,answer,skip=false){
+  try{await request(`/api/profile/followups/${encodeURIComponent(id)}/answer`,{method:'POST',body:JSON.stringify({index,answer,skip})});await openProfile();showNotice(skip?'Question skipped.':'Answer saved.');}
+  catch(error){showNotice(error.message);}
+}
+
+async function saveProxyNote(id,index,note){
+  try{await request(`/api/profile/followups/${encodeURIComponent(id)}/proxy-note`,{method:'PUT',body:JSON.stringify({index,note})});await openProfile();showNotice(note?'Working note saved.':'Working note deleted.');}
+  catch(error){showNotice(error.message);}
+}
+
+async function openProfile() {
+  const data=await request('/api/profile/loop');
+  savedProfile=data.profile;
+  renderProfileLoop(data);
+  showView('profile');
+}
+
+async function refreshProfileNav() {
+  try { renderProfileLoop(await request('/api/profile/loop')); } catch { /* Keep the last known count when the profile surface is unavailable. */ }
 }
 
 async function request(path, options = {}) {
@@ -98,6 +229,7 @@ function showProfileEditor(profile, sourceText = '') {
   elements.profileStart.hidden = true;
   elements.profileEdit.hidden = false;
   elements.week.hidden = true;
+  elements.profileView.hidden = true;
 }
 
 function showSavedProfile() {
@@ -121,6 +253,8 @@ async function loadAccount() {
       await refreshQueue();
       await loadSettings();
       await loadWeekList();
+      await openProfile();
+      showView('week');
     }
   } catch (error) {
     showNotice(error.message);
@@ -156,11 +290,31 @@ function updateProfileShareLabel() {
   elements.shareLabel.textContent = `${share}% from your profile and interests · ${100 - share}% open to new areas`;
 }
 
+function renderShareOffer(offer) {
+  elements.shareOffer.hidden=!offer;
+  elements.shareOfferActions.replaceChildren();
+  if(!offer)return;
+  const reason=String(offer.reason||'').replace(/[. ]+$/,'');
+  elements.shareOfferText.textContent=`Based on your recent answers: ${reason}. Move the profile share from ${offer.current} to ${offer.proposed}?`;
+  elements.shareOfferValue.value=offer.proposed;
+  const act=async(action)=>{
+    const body=action==='edit'?{value:Number(elements.shareOfferValue.value)}:{};
+    try{const result=await request(`/api/profile/share-offers/${encodeURIComponent(offer.id)}/${action}`,{method:'POST',body:JSON.stringify(body)});
+      if(result.appliedValue!==undefined)elements.share.value=result.appliedValue;
+      await loadSettings();showNotice(action==='reject'?'Share offer rejected.':'Profile share saved.');
+    }catch(error){showNotice(error.message);}
+  };
+  for(const [label,action] of [['Accept','accept'],['Edit','edit'],['Reject','reject']]){
+    const button=document.createElement('button');button.type='button';button.className='button button-quiet';button.textContent=label;button.addEventListener('click',()=>act(action));elements.shareOfferActions.append(button);
+  }
+}
+
 async function loadSettings() {
   const settings = await request('/api/settings');
   elements.cadence.value = settings.cadenceDays;
   elements.share.value = settings.profileShare;
   elements.graphWeight.checked = settings.graphWeightEnabled;
+  renderShareOffer(settings.shareOffer);
   elements.graphWeightState.hidden = settings.decisionsCount >= 10;
   if (settings.decisionsCount < 10) elements.graphWeightState.textContent = `Not active yet — ${settings.decisionsCount} of 10 decisions recorded.`;
   updateProfileShareLabel();
@@ -434,6 +588,7 @@ async function saveDecision(problem, payload) {
       await openBacklog();
       const week = await request('/api/weeks/latest'); latestWeek = week.week; renderWeek(latestWeek);
     } else { await refreshQueue(); renderCardChoice(problem, ''); }
+    await refreshProfileNav();
     showNotice('Choice saved.');
   } catch (error) { showNotice(error.message); }
 }
@@ -444,6 +599,7 @@ async function saveChip(decisionId, kind, value, problem) {
     const chips = problem.decision.chips || [];
     if (!chips.some((chip) => chip.id === result.chip.id)) chips.push(result.chip);
     problem.decision.chips = chips; renderCardChoice(problem, '');
+    await refreshProfileNav();
   } catch (error) { showNotice(error.message); }
 }
 
@@ -498,6 +654,7 @@ async function saveNotMe(problemId, notMe, reason = null) {
     latestWeek = data.week;
     renderWeek(latestWeek);
     await refreshQueue();
+    await refreshProfileNav();
     showNotice(notMe ? 'Not me mark saved.' : 'Not me mark cleared.');
   } catch (error) { showNotice(error.message); }
 }
@@ -509,6 +666,7 @@ async function saveRating(problemId, value, buttons) {
       method: 'PUT', body: JSON.stringify({ rating: value }),
     });
     await refreshQueue();
+    await refreshProfileNav();
     buttons.querySelectorAll('button').forEach((button, index) => {
       button.disabled = false;
       button.setAttribute('aria-pressed', String(index + 1 === value));
@@ -763,6 +921,7 @@ async function onSaveProfile(event) {
     await loadSettings();
     await loadWeekList();
     await refreshQueue();
+    await refreshProfileNav();
     if (!latestWeek) $('#run-week').textContent = 'Run a new set';
     showNotice('Profile saved. You can run a new set now.');
   } catch (error) { showNotice(error.message); }
@@ -887,8 +1046,11 @@ async function setup() {
     if (view === 'ideas') openIdeas();
     else if (view === 'backlog') openBacklog();
     else if (view === 'gauge') openGauge();
+    else if (view === 'profile') openProfile().catch((error) => showNotice(error.message));
+    else if (view === 'settings') { showView(view); loadSettings().catch((error) => showNotice(error.message)); }
     else showView(view);
   }));
+  elements.profileShareOffer.querySelector('[data-open-settings]')?.addEventListener('click',(event)=>{event.preventDefault();showView('settings');loadSettings().catch((error)=>showNotice(error.message));});
   elements.ideaSearch.addEventListener('input', () => renderIdeas(ideaClusters));
   elements.clearIdeaFilter.addEventListener('click', () => { elements.ideaSearch.value = ''; ideaTags.clear(); ideaIntentFilter = ''; openIdeas(); });
 }
