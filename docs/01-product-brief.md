@@ -1,6 +1,7 @@
 # Product Brief — Founder Problem Discovery
 
 Status: Draft for decision. Date: November 9, 2026.
+Current build note (November 13, 2026): All Phase 2 builds are live. Issue #7 is open only for the owner's card-quality grading of the November 19 set and Step 4 sightings. See [the Phase 2 acceptance record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369) and [the systems overview](systems-overview.md).
 Product name: Your Kind of Change (chosen by the owner, November 10, 2026; see issue #3). Domain: yourkindofchange.com, purchased by the owner. This document still uses the working label "the Product" in body text.
 Style rule: This brief uses ASD-STE100 Simplified Technical English. Short sentences. One idea per sentence. Simple words.
 
@@ -12,7 +13,7 @@ Founders do not lack ideas. The web gives founders more ideas than they can use.
 
 The missing step is fit. A good problem for one founder is a bad problem for another founder. Background, skills, traits, and limits decide the fit. Current events decide the timing. A founder needs both in one place, each week, in plain words.
 
-A working personal version already exists. The owner built a personal dashboard on November 8–9, 2026. The dashboard makes 12 to 24 problems per week. Each problem comes from the past week's events. Each problem carries a gate line. The gate line states why the problem fits the owner's specific mix and not just any person. The owner rates each problem from 1 to 5. The owner sets priority by order. A gauge learns from ratings over weeks. The Backlog holds only problems from the latest set that the owner has not touched: no decision, rating, or Not me mark. Each waits for an in-place decision. Decided and rated problems live in All Ideas and the Interest Gauge.
+A personal dashboard prototype existed on November 8–9, 2026. Its set size is not the current rule. Current sets vary and can be partial. Each problem comes from the past week's events. Each problem carries a gate line. The gate line states why the problem fits the owner's specific mix and not just any person. The owner rates each problem from 1 to 5. The owner sets priority by order. A gauge learns from ratings over weeks. The Backlog holds only untouched problems from the latest set. Each waits for an in-place decision. Decided and rated problems live in All Ideas and the Interest Gauge.
 
 The owner's mix in the test was this. Liberal Studies degree. MS in Data Science. MS in Software Engineering in progress, AI Engineering track. Five years of enterprise data work at Chevron. System building and quantitative storytelling. A neurodivergent perspective. A creative practice in AI-assisted art.
 
@@ -53,9 +54,9 @@ The Product is a weekly web app for one founder per account.
 
 Onboarding takes about ten minutes. The founder pastes a resume, a profile text, or a short bio. Or the founder gives a website link — a portfolio, a project site, or a blog — and an agent reads the site and shows what it read. The system extracts skills, history, traits, and limits. The founder edits the result. The result is the fit profile.
 
-Each Sunday, the system makes 12 to 24 problems. The count depends on the week's events and on fit. The mix is about one third new to the founder, one third based on shown interest, and one third tied to the founder's active projects. The mix covers global, national, state, and city events. Each problem has tags, a gate line, a lead article from the past week, and a first move.
+Each run selects a variable number of problems from its candidate pool. A set can be partial; the November 13 test set has 8 problems and is labelled partial. See the current run rules in `04-srs.md` §4 and the systems overview.
 
-The founder rates interest from 1 to 5. The founder sets priority by drag order. The founder can mark "Not me" and pick a reason. The Interest Gauge learns from this and prior weeks. A problem that returns in later weeks and holds a high rating gets a clear recurring mark and a strength meter. The Backlog holds only problems from the latest set that the founder has not touched: no decision, rating, or Not me mark. The founder can decide each problem in place. Decided and rated problems live in All Ideas and the Interest Gauge.
+The founder rates interest from 1 to 5 and may mark "Not me." The Backlog uses untouched problems from the latest version. The Interest Gauge is computed from stored rows from the latest version. Any decision, rating of any value, or Not me mark removes a problem from the Backlog. A Backlog item cannot also be a Gauge item. Current choice, intent, source, steering, profile, and graph behavior is recorded in `04-srs.md` and [the systems overview](systems-overview.md).
 
 A deep dive gives 4 to 10 linked sources. Sources can be news, viral social posts, scientific papers, whitepapers, policy reports, and art publications. The brief uses in-text citations and a full source list. The founder can share or export one brief.
 
