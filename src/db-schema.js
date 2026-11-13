@@ -3,7 +3,45 @@ async function ensureSchema(pool) {
     CREATE TABLE IF NOT EXISTS profiles (
       user_id text PRIMARY KEY,
       profile_json jsonb NOT NULL,
+      projects_offer_seen boolean NOT NULL DEFAULT false,
       updated_at timestamptz NOT NULL DEFAULT now()
+    );
+    ALTER TABLE profiles ADD COLUMN IF NOT EXISTS projects_offer_seen boolean NOT NULL DEFAULT false;
+    CREATE TABLE IF NOT EXISTS projects (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      origin text NOT NULL CHECK (origin IN ('external', 'platform')),
+      option_id text,
+      problem_id text,
+      title text NOT NULL,
+      description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 1000),
+      stage text NOT NULL DEFAULT 'ideation' CHECK (stage IN ('ideation','prototype','production','paused','completed')),
+      website_url text,
+      video_url text,
+      video_kind text CHECK (video_kind IS NULL OR video_kind IN ('youtube','other')),
+      visibility text NOT NULL DEFAULT 'private' CHECK (visibility IN ('private','public')),
+      portfolio_order integer,
+      public_slug text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      CHECK ((origin='external' AND option_id IS NULL AND problem_id IS NULL) OR origin='platform')
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS projects_platform_option_uidx ON projects(option_id) WHERE origin='platform' AND option_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS projects_user_created_idx ON projects(user_id,created_at,id);
+    CREATE TABLE IF NOT EXISTS project_tools (
+      project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      tool_key text NOT NULL,
+      name text NOT NULL,
+      level text CHECK (level IS NULL OR level IN ('want_to_learn','understands','expert')),
+      position integer NOT NULL DEFAULT 1,
+      PRIMARY KEY (project_id,tool_key)
+    );
+    CREATE TABLE IF NOT EXISTS project_tags (
+      project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      tag_key text NOT NULL,
+      name text NOT NULL,
+      position integer NOT NULL DEFAULT 1,
+      PRIMARY KEY (project_id,tag_key)
     );
     CREATE TABLE IF NOT EXISTS signal_ledger (
       id text PRIMARY KEY,
@@ -185,7 +223,7 @@ async function ensureSchema(pool) {
       user_id text NOT NULL,
       name text NOT NULL,
       name_key text NOT NULL,
-      level text NOT NULL CHECK (level IN ('want_to_learn', 'understands', 'expert')),
+      level text CHECK (level IS NULL OR level IN ('want_to_learn', 'understands', 'expert')),
       source_kind text NOT NULL CHECK (source_kind IN ('profile_text', 'project')),
       source_id text,
       reason_text text NOT NULL,
@@ -193,6 +231,7 @@ async function ensureSchema(pool) {
       created_at timestamptz NOT NULL DEFAULT now(),
       decided_at timestamptz
     );
+    ALTER TABLE tool_proposals ALTER COLUMN level DROP NOT NULL;
     CREATE INDEX IF NOT EXISTS tool_proposals_user_status_idx ON tool_proposals(user_id, status, created_at);
     CREATE TABLE IF NOT EXISTS option_tools (
       id text PRIMARY KEY,

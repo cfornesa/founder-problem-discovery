@@ -11,6 +11,7 @@ import { computeQueue as readQueue, computeGauge as readGauge, readStrongTags } 
 import { readGraph, readGraphProblem, cueForOption } from './graph.js';
 import { captureDecision, captureChip, captureRating, captureNotMe, decideProposal, initializeProfileHistory, offerFirstSet, evaluateFollowups, answerFollowup, updateProxyWorkingNote, determineShareOffer } from './profile-loop.js';
 import { toolLevels, optionToolRelations, toolNameKey, validateToolFinds, proposeProfileTools, readUserTools, addManualTool, decideToolProposal } from './tools.js';
+import { listProjects, getProject, saveProject, deleteProject, optionIsKept, startProjectFromOption } from './projects.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -282,10 +283,18 @@ app.get('/api/status', (_req, res) => res.json({
 
 app.get('/api/me', requireDb, requireUser, async (req, res, next) => {
   try {
-    const result = await pool.query('SELECT profile_json FROM profiles WHERE user_id = $1', [req.userId]);
-    res.json({ profile: result.rows[0]?.profile_json || null });
+    const result = await pool.query('SELECT profile_json,projects_offer_seen FROM profiles WHERE user_id = $1', [req.userId]);
+    res.json({ profile: result.rows[0]?.profile_json || null, projectsOfferSeen: Boolean(result.rows[0]?.projects_offer_seen) });
   } catch (error) { next(error); }
 });
+
+app.get('/api/projects', requireDb, requireUser, async (req,res,next)=>{try{res.json(await listProjects(pool,req.userId));}catch(error){next(error);}});
+app.get('/api/projects/:id', requireDb, requireUser, async (req,res,next)=>{try{const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});res.json({project});}catch(error){next(error);}});
+app.post('/api/projects', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{res.status(201).json({project:await saveProject(pool,req.userId,req.body)});}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}});
+app.put('/api/projects/:id', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{const project=await saveProject(pool,req.userId,req.body,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});res.json({project});}catch(error){if(error.status)return res.status(error.status).json({error:error.message});next(error);}});
+app.delete('/api/projects/:id', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{if(!await deleteProject(pool,req.userId,req.params.id))return res.status(404).json({error:'This project was not found.'});res.json({deleted:true});}catch(error){next(error);}});
+app.post('/api/projects/offer/seen', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{await pool.query('UPDATE profiles SET projects_offer_seen=true WHERE user_id=$1',[req.userId]);res.json({projectsOfferSeen:true});}catch(error){next(error);}});
+app.post('/api/projects/from-option', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{const result=await startProjectFromOption(pool,req.userId,String(req.body?.optionId||''));if(result.notFound)return res.status(404).json({error:'That idea was not found.'});if(result.notKept)return res.status(400).json({error:'That idea is not kept.'});res.status(result.created?201:200).json(result);}catch(error){next(error);}});
 
 app.get('/api/profile/loop', requireDb, requireUser, async (req, res, next) => {
   try {
@@ -1165,6 +1174,10 @@ app.get('/api/graph/problem/:id', requireDb, requireUser, async (req, res, next)
       toolsByOption.set(tool.option_id, list);
     }
     for (const option of problem.options) option.tools = toolsByOption.get(option.id) || [];
+    const keptOptions=problem.options.filter(option=>optionIsKept(problem.decision?.kind,problem.decision?.optionId,option.id,option.origin));
+    const projectRows=keptOptions.length?await pool.query("SELECT option_id,id FROM projects WHERE user_id=$1 AND origin='platform' AND option_id=ANY($2::text[])",[req.userId,keptOptions.map(option=>option.id)]):{rows:[]};
+    const projectIds=new Map(projectRows.rows.map(row=>[row.option_id,row.id]));
+    for(const option of keptOptions)option.projectId=projectIds.get(option.id)||null;
     res.json({ problem });
   } catch (error) { next(error); }
 });
@@ -1222,7 +1235,7 @@ app.get('/api/ideas', requireDb, requireUser, async (req, res, next) => {
     }
     const result = await pool.query(`SELECT o.id, o.problem_id, o.role, o.origin, o.text, o.mechanism_tag, o.audience_tag, o.intent,
         p.tags AS problem_tags, w.week_start,
-        p.title AS problem_title, r.interest AS rank_rating, d.kind AS decision_kind, d.id AS decision_id,
+        p.title AS problem_title, r.interest AS rank_rating, d.kind AS decision_kind, d.id AS decision_id, d.option_id AS decision_option_id,
         (d.option_id = o.id AND d.kind = 'pick') AS picked,
         (d.option_id = o.id AND d.kind = 'own') AS owned,
         (e.id IS NOT NULL) AS edited, COALESCE(e.after_text, o.text) AS current_text
@@ -1233,11 +1246,15 @@ app.get('/api/ideas', requireDb, requireUser, async (req, res, next) => {
       LEFT JOIN LATERAL (SELECT oe.id, oe.after_text FROM option_edits oe WHERE oe.decision_id = d.id AND oe.option_id = o.id ORDER BY oe.created_at DESC, oe.id DESC LIMIT 1) e ON true
       WHERE o.user_id = $1 AND ($2::text IS NULL OR o.intent = $2) ORDER BY o.created_at, o.id`, [req.userId, intent ?? null]);
     const cueGraph = await readGraph(pool, req.userId, null, true);
+    const keptRows=result.rows.filter(row=>optionIsKept(row.decision_kind,row.decision_option_id,row.id,row.origin));
+    const projectRows=keptRows.length?await pool.query("SELECT option_id,id FROM projects WHERE user_id=$1 AND origin='platform' AND option_id=ANY($2::text[])",[req.userId,keptRows.map(row=>row.id)]):{rows:[]};
+    const projectIds=new Map(projectRows.rows.map(row=>[row.option_id,row.id]));
     const ideas = result.rows.map((row) => ({ id: row.id, problemId: row.problem_id, currentText: row.current_text, edited: row.edited,
       role: row.role, origin: row.origin, mechanismTag: row.mechanism_tag, audienceTag: row.audience_tag, problemTags: row.problem_tags || [], intent: row.intent, title: row.problem_title,
       rankRating: row.rank_rating == null ? null : Number(row.rank_rating),
       status: row.picked ? 'picked' : row.owned ? 'own' : 'unchosen', weekStart: row.week_start,
-      cue: cueForOption(cueGraph, row.problem_id, row.id) }));
+      cue: cueForOption(cueGraph, row.problem_id, row.id),
+      ...(optionIsKept(row.decision_kind,row.decision_option_id,row.id,row.origin)?{projectId:projectIds.get(row.id)||null}:{}) }));
     const clusters = new Map();
     for (const idea of ideas) {
       const seen = new Set();
