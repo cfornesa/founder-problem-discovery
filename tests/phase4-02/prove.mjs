@@ -93,6 +93,9 @@ const erasure = server.slice(server.indexOf("app.delete('/api/me/data'"), server
 for (const table of erasureTables) assert.match(erasure, new RegExp(`DELETE FROM ${table} WHERE user_id=\\$1`), `${table} must be erased`);
 assert.match(server, /clerkClient\.users\.deleteUser\(req\.userId\)/);
 assert.match(server, /DELETE FROM public_profiles WHERE user_id=\$1/);
+assert.match(schema, /public_profile_answers \([\s\S]*REFERENCES public_profiles\(user_id\) ON DELETE CASCADE/);
+assert.ok(server.includes("app.get(/^\\/vision"));
+assert.ok(server.includes("status(404).type('html').send(renderNotFound())"));
 assert.match(server, /Your data and sign-in were removed\./);
 assert.match(html, /backup copies held by the hosting provider are removed on its own cycle/i);
 const missingPublic = await readPublicPortfolio({ async query() { return { rowCount: 0, rows: [] }; } }, 'deleted-handle');
