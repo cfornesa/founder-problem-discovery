@@ -6,7 +6,7 @@ const elements = {
   report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), settingsView: $('#settings-view'),
   graphWeight: $('#graph-weight'), graphWeightState: $('#graph-weight-state'), cadence: $('#cadence-days'), share: $('#profile-share'),
   shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
-  settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'),
+  settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'), setActions: $('#set-actions'),
   shareOffer: $('#share-offer'), shareOfferText: $('#share-offer-text'), shareOfferValue: $('#share-offer-value'), shareOfferActions: $('#share-offer-actions'),
   ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'), ideaSearch: $('#idea-search'), ideaTagOptions: $('#idea-tag-options'), ideaTagSummary: $('#idea-tag-summary'),
   clearIdeaFilter: $('#clear-idea-filter'), ideaFilterLine: $('#idea-filter-line'), ideaFilterName: $('#idea-filter-name'),
@@ -66,7 +66,7 @@ function renderProjects(profileLines=[]){const root=elements.projects;root.repla
 function button(label,fn,cls='button'){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.addEventListener('click',fn);return b;}
 async function openProject(id){try{const {project}=await request(`/api/projects/${encodeURIComponent(id)}`);const root=elements.projects;root.replaceChildren();root.append(button('Back to My Projects',openProjects,'button button-quiet'));appendText(root,'h2',project.title);appendText(root,'p',project.origin==='external'?'Added by you':'From an idea here');appendText(root,'p',projectStageLabels[project.stage]);appendText(root,'p',project.description||'No description.');if(project.websiteUrl)appendLink(root,'Website',project.websiteUrl);if(project.videoUrl){if(project.videoKind==='youtube'){const frame=document.createElement('iframe');const u=new URL(project.videoUrl);const id=u.hostname.includes('youtu.be')?u.pathname.slice(1):u.searchParams.get('v');if(id){frame.src=`https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}`;frame.title='YouTube video';frame.allowFullscreen=true;root.append(frame);}}else appendLink(root,'Video',project.videoUrl);}appendText(root,'p',`Tools: ${project.tools.map(t=>`${t.name} (${t.level||'new'})`).join(', ')||'None'}`);appendText(root,'p',`Tags: ${project.tags.join(', ')||'None'}`);appendText(root,'p',`Visibility: ${project.visibility}`);root.append(button('Edit',()=>renderProjectForm(project),'button button-quiet'));if(['ideation','prototype'].includes(project.stage))root.append(button('Mark as developed',()=>{const select=document.createElement('select');for(const s of ['ideation','prototype','production','paused','completed']){const o=document.createElement('option');o.value=s;o.textContent=projectStageLabels[s];if(s==='production')o.selected=true;select.append(o);}root.append(select,button('Save stage',async()=>{project.stage=select.value;await request(`/api/projects/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(project)});openProject(id);}),button('Cancel',()=>openProject(id),'button button-quiet'));},'button button-quiet'));showView('projects');}catch(error){showNotice(error.message);}}
 async function startOrOpenProject(optionId,projectId){if(projectId)return openProject(projectId);try{const result=await request('/api/projects/from-option',{method:'POST',body:JSON.stringify({optionId})});await openProject(result.project.id);}catch(error){showNotice(error.message);}}
-function renderProjectForm(project={}){const root=elements.projects;root.replaceChildren();appendText(root,'h2',project.id?'Edit project':'Add a project');const form=document.createElement('form');const field=(label,name,type='text',value='')=>{const l=document.createElement('label');l.textContent=label;let i;if(type==='textarea'){i=document.createElement('textarea');i.value=value||'';}else{i=document.createElement('input');i.type=type;i.value=value||'';}i.name=name;l.append(i);form.append(l);return i;};const selectField=(label,name,values,current)=>{const l=document.createElement('label');l.textContent=label+' ';const s=document.createElement('select');s.name=name;for(const [v,t] of values){const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o);}s.value=current;l.append(s);form.append(l);return s;};const title=field('Title','title','text',project.title),desc=field('Description','description','textarea',project.description);desc.maxLength=1000;const count=appendText(form,'p',`${desc.value.length}/1000`,'quiet');desc.addEventListener('input',()=>count.textContent=`${desc.value.length}/1000`);const stage=selectField('Stage','stage',['ideation','prototype','production','paused','completed'].map(s=>[s,projectStageLabels[s]]),project.stage||'ideation');field('Website','websiteUrl','url',project.websiteUrl);field('Video (YouTube first, or any other video link)','videoUrl','url',project.videoUrl);const tags=field('Tags (comma-separated)','tags','text',(project.tags||[]).join(', '));appendText(form,'p','Up to eight tags. Empty tags are dropped and repeated tags count once.','quiet');const toolList=document.createElement('div');toolList.className='project-tool-list';form.append(toolList);let toolEntries=(project.tools||[]).map(t=>({...t}));const toolInput=field('Add a tool','toolInput');const addTool=button('Add tool',async()=>{const name=toolInput.value.trim();if(!name)return;try{const knownData=await request('/api/tools');const known=(knownData.tools||[]).find(t=>t.name.toLowerCase()===name.toLowerCase());toolEntries.push({name:known?.name||name,level:known?.level||null});toolInput.value='';drawTools(knownData.tools||[]);}catch(error){showNotice(error.message);}});addTool.addEventListener('click',()=>{});form.append(addTool);function drawTools(known=[]){toolList.replaceChildren();for(let i=0;i<toolEntries.length;i++){const t=toolEntries[i],row=document.createElement('div');row.className='button-row';appendText(row,'span',`${t.name}${t.level?` · ${t.level.replaceAll('_',' ')}`:' · pick a level'}`);if(!t.level){const sel=document.createElement('select');sel.setAttribute('aria-label',`Level for ${t.name}`);for(const [v,label] of [['','Choose a level'],['want_to_learn','Want to learn'],['understands','Understands'],['expert','Expert']]){const o=document.createElement('option');o.value=v;o.textContent=label;sel.append(o);}sel.addEventListener('change',()=>t.level=sel.value||null);row.append(sel);}row.append(button('Remove',()=>{toolEntries.splice(i,1);drawTools(known);},'button button-quiet'));toolList.append(row);}}request('/api/tools').then(d=>{const known=d.tools||[];toolEntries=toolEntries.map(t=>{const k=known.find(x=>x.name.toLowerCase()===t.name.toLowerCase());return k?{name:k.name,level:k.level}:t;});drawTools(known);}).catch(()=>drawTools());const visibility=selectField('Visibility','visibility',[['private','Private'],['public','Public']],project.visibility||'private');appendText(form,'p','Public projects show on your public page when it is on.','quiet');const save=button('Save project',()=>{});save.type='submit';form.append(save);form.addEventListener('submit',async e=>{e.preventDefault();if(!title.value.trim()){showNotice('A project needs a title.');return;}const toolRows=toolEntries;try{const payload={title:title.value,description:desc.value,stage:stage.value,websiteUrl:form.elements.websiteUrl.value,videoUrl:form.elements.videoUrl.value,tags:tags.value.split(','),tools:toolRows,visibility:visibility.value};const result=await request(project.id?`/api/projects/${encodeURIComponent(project.id)}`:'/api/projects',{method:project.id?'PUT':'POST',body:JSON.stringify(payload)});await openProjects();if(result.project)openProject(result.project.id);}catch(error){showNotice(error.message);}});if(project.id){let confirm=false;const remove=button('Remove this project',async()=>{if(!confirm){confirm=true;remove.textContent='Tap again to remove';return;}try{await request(`/api/projects/${encodeURIComponent(project.id)}`,{method:'DELETE'});openProjects();}catch(error){showNotice(error.message);}},'button button-quiet');form.append(remove);}form.append(button('Cancel',openProjects,'button button-quiet'));root.append(form);showView('projects');}
+function renderProjectForm(project={}){const root=elements.projects;root.replaceChildren();appendText(root,'h2',project.id?'Edit project':'Add a project');const form=document.createElement('form');const field=(label,name,type='text',value='')=>{const l=document.createElement('label');l.textContent=label;let i;if(type==='textarea'){i=document.createElement('textarea');i.value=value||'';}else{i=document.createElement('input');i.type=type;i.value=value||'';}i.name=name;l.append(i);form.append(l);return i;};const selectField=(label,name,values,current)=>{const l=document.createElement('label');l.textContent=label+' ';const s=document.createElement('select');s.name=name;for(const [v,t] of values){const o=document.createElement('option');o.value=v;o.textContent=t;s.append(o);}s.value=current;l.append(s);form.append(l);return s;};const title=field('Title','title','text',project.title),desc=field('Description','description','textarea',project.description);desc.maxLength=1000;const count=appendText(form,'p',`${desc.value.length}/1000`,'quiet');desc.addEventListener('input',()=>count.textContent=`${desc.value.length}/1000`);const stage=selectField('Stage','stage',['ideation','prototype','production','paused','completed'].map(s=>[s,projectStageLabels[s]]),project.stage||'ideation');field('Website','websiteUrl','url',project.websiteUrl);field('Video (YouTube first, or any other video link)','videoUrl','url',project.videoUrl);const tags=field('Tags (comma-separated)','tags','text',(project.tags||[]).join(', '));appendText(form,'p','Up to eight tags. Empty tags are dropped and repeated tags count once.','quiet');const toolList=document.createElement('div');toolList.className='project-tool-list';form.append(toolList);let toolEntries=(project.tools||[]).map(t=>({...t}));const toolInput=field('Add a tool','toolInput');const addTool=button('Add tool',async()=>{const name=toolInput.value.trim();if(!name)return;try{const knownData=await request('/api/tools');const known=(knownData.tools||[]).find(t=>t.name.toLowerCase()===name.toLowerCase());toolEntries.push({name:known?.name||name,level:known?.level||null});toolInput.value='';drawTools(knownData.tools||[]);}catch(error){showNotice(error.message);}});addTool.addEventListener('click',()=>{});form.append(addTool);function drawTools(known=[]){toolList.replaceChildren();for(let i=0;i<toolEntries.length;i++){const t=toolEntries[i],row=document.createElement('div');row.className='button-row';appendText(row,'span',`${t.name}${t.level?` · ${t.level.replaceAll('_',' ')}`:' · pick a level'}`);if(!t.level){const sel=document.createElement('select');sel.setAttribute('aria-label',`Level for ${t.name}`);for(const [v,label] of [['','Choose a level'],['want_to_learn','Want to learn'],['understands','Understands'],['expert','Expert']]){const o=document.createElement('option');o.value=v;o.textContent=label;sel.append(o);}sel.addEventListener('change',()=>t.level=sel.value||null);row.append(sel);}row.append(button('Remove',()=>{toolEntries.splice(i,1);drawTools(known);},'button button-quiet'));toolList.append(row);}}request('/api/tools').then(d=>{const known=d.tools||[];toolEntries=toolEntries.map(t=>{const k=known.find(x=>x.name.toLowerCase()===t.name.toLowerCase());return k?{name:k.name,level:k.level}:t;});drawTools(known);}).catch(()=>drawTools());const visibility=selectField('Visibility','visibility',[['private','Private'],['public','Public']],project.visibility||'private');appendText(form,'p','Public projects show on your public page when it is on.','quiet');const save=button('Save project',()=>{});save.type='submit';form.append(save);form.addEventListener('submit',async e=>{e.preventDefault();if(!title.value.trim()){showNotice('A project needs a title.');return;}const toolRows=toolEntries;try{const payload={title:title.value,description:desc.value,stage:stage.value,websiteUrl:form.elements.websiteUrl.value,videoUrl:form.elements.videoUrl.value,tags:tags.value.split(','),tools:toolRows,visibility:visibility.value};const result=await request(project.id?`/api/projects/${encodeURIComponent(project.id)}`:'/api/projects',{method:project.id?'PUT':'POST',body:JSON.stringify(payload)});await openProjects();if(result.project)openProject(result.project.id);}catch(error){showNotice(error.message);}});if(project.id){let confirm=false;const remove=button('Remove this project',async()=>{if(!confirm){confirm=true;const line=document.createElement('p');line.textContent=`Remove “${project.title}”? This cannot be undone.`;line.dataset.projectDeleteConfirm='true';form.insertBefore(line,remove);return;}try{remove.disabled=true;await request(`/api/projects/${encodeURIComponent(project.id)}`,{method:'DELETE'});await openProjects();showNotice('Project removed.');}catch(error){remove.disabled=false;showNotice(error.message);}},'button button-quiet');form.append(remove);}form.append(button('Cancel',openProjects,'button button-quiet'));root.append(form);showView('projects');}
 
 function appendLink(parent, text, href, className = '') {
   const link = document.createElement('a'); link.textContent = text; link.href = href;
@@ -176,6 +176,46 @@ function renderProblem(problem, fromOptionId) {
     else if (link.kind === 'signal') { p.textContent = `Profile line (${link.profilePart}): ${link.text} · `; appendLink(p, 'Open Profile', '#profile').addEventListener('click', (event) => { event.preventDefault(); openProfile().catch((error) => showNotice(error.message)); }); }
     else p.textContent = link.kind === 'pick' ? `Picked over ${link.count} other options.` : 'Passed over for a kept idea on this problem.'; root.append(p); }
   showView('problem');
+}
+
+async function deleteProblemFromCard(problem, card) {
+  const confirm = document.createElement('div');
+  confirm.className = 'panel';
+  appendText(confirm, 'p', `Delete “${problem.title}”? This cannot be undone. This removes its options, your rating, and your decision.`);
+  const remove = button('Delete this problem', async () => {
+    remove.disabled = true;
+    try {
+      await request(`/api/problems/${encodeURIComponent(problem.id)}`, { method: 'DELETE' });
+      const saved = await request('/api/weeks/latest');
+      latestWeek = saved.week;
+      renderWeek(latestWeek);
+      await refreshQueue();
+      if (!latestWeek) await loadWeekList();
+      showNotice('Problem deleted.');
+    } catch (error) { remove.disabled = false; showNotice(error.message); }
+  });
+  confirm.append(remove, button('Keep this problem', () => confirm.remove(), 'button button-quiet'));
+  card.append(confirm);
+}
+
+function confirmSetDelete(week, root) {
+  const confirm = document.createElement('div');
+  confirm.className = 'panel';
+  const date = String(week.week_start).slice(0, 10);
+  appendText(confirm, 'p', `Delete the set of ${date}, version ${week.version}? This cannot be undone. This removes all its problems and your actions on them. This does not restore runs.`);
+  const remove = button('Delete this set', async () => {
+    remove.disabled = true;
+    try {
+      await request(`/api/weeks/${encodeURIComponent(week.id)}`, { method: 'DELETE' });
+      await loadWeekList();
+      const latest = weekList[0];
+      if (latest) await selectSet(latest.id);
+      else { latestWeek = null; renderWeek(null); }
+      showNotice('Set deleted.');
+    } catch (error) { remove.disabled = false; showNotice(error.message); }
+  });
+  confirm.append(remove, button('Keep this set', () => confirm.remove(), 'button button-quiet'));
+  root.append(confirm);
 }
 
 async function openProblem(id, fromView, optionId = null) {
@@ -505,6 +545,7 @@ function appendText(parent, tag, text, className = '') {
 
 function renderWeek(week) {
   elements.cards.replaceChildren();
+  elements.setActions.replaceChildren();
   elements.report.hidden = true;
   currentWeekReadOnly = Boolean(week?.readOnly);
   elements.olderNotice.hidden = !currentWeekReadOnly;
@@ -515,6 +556,7 @@ function renderWeek(week) {
     return;
   }
   $('#week-state').textContent = `${week.state === 'partial' ? 'Partial set · ' : 'Set of '}${String(week.week_start).slice(0, 10)} · version ${week.version}`;
+  elements.setActions.append(button('Delete this set', () => confirmSetDelete(week, elements.setActions), 'button button-quiet'));
   for (const problem of week.problems || []) renderCard(problem);
   showReport(week);
 }
@@ -680,6 +722,7 @@ function renderCard(problem, { queue = false } = {}) {
   }
   rating.append(buttons);
   card.append(rating);
+  if (!queue && !currentWeekReadOnly) card.append(button('Delete this problem', () => deleteProblemFromCard(problem, card), 'button button-quiet'));
   if (currentWeekReadOnly) card.querySelectorAll('button, select').forEach((control) => { control.disabled = true; });
   }
   (queue ? elements.backlogList : elements.cards).append(card);
@@ -1280,6 +1323,7 @@ async function setup() {
       $('#clerk-sign-in').replaceChildren(link);
       return;
     }
+    $('#delete-done')?.remove();
     elements.signIn.hidden = true;
     elements.app.hidden = false;
     const accountChanged = clerk.user.id !== loadedUserId;
@@ -1323,6 +1367,27 @@ async function setup() {
   elements.run.addEventListener('click', onRun);
   elements.share.addEventListener('input', updateProfileShareLabel);
   elements.saveSettings.addEventListener('click', saveSettings);
+  const deleteStart = $('#start-delete-data');
+  const deleteConfirm = $('#delete-data-confirm');
+  deleteStart.addEventListener('click', () => { deleteConfirm.hidden = false; deleteStart.hidden = true; });
+  $('#cancel-delete-data').addEventListener('click', () => { deleteConfirm.hidden = true; deleteStart.hidden = false; });
+  $('#confirm-delete-data').addEventListener('click', async (event) => {
+    const confirmButton = event.currentTarget;
+    confirmButton.disabled = true;
+    try {
+      const result = await request('/api/me/data', { method: 'DELETE' });
+      const done = document.createElement('p');
+      done.id = 'delete-done';
+      done.className = 'quiet';
+      done.setAttribute('role', 'status');
+      done.textContent = result.message;
+      elements.signIn.append(done);
+      await clerk.signOut();
+    } catch (error) {
+      confirmButton.disabled = false;
+      showNotice(error.message);
+    }
+  });
   elements.setSelect.addEventListener('change', () => selectSet(elements.setSelect.value).catch((error) => showNotice(error.message)));
   elements.navigation.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
     const view = button.dataset.view;

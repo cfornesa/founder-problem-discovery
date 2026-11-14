@@ -102,6 +102,7 @@
             <button id="run-week" class="button" type="button">Run a new set</button>
           </div>
           <p id="older-set-notice" class="notice" hidden>Older set. You can view it. Actions apply to your latest set only.</p>
+          <div id="set-actions" class="button-row"></div>
           <section id="run-report" class="report panel" aria-labelledby="report-title" hidden>
             <h3 id="report-title">Run check</h3>
             <p id="report-count"></p>
@@ -184,6 +185,18 @@
             <p id="graph-weight-state" class="quiet" hidden></p>
             <button id="save-settings" class="button button-quiet" type="button">Save settings</button>
             <p id="settings-saved" class="quiet" role="status" hidden>Settings saved.</p>
+          </section>
+          <section class="panel" aria-labelledby="delete-data-title">
+            <h3 id="delete-data-title">Delete all my data</h3>
+            <p>This removes your profile and its history, your tools, all sets and problems, ratings and decisions, projects, public page, and run settings.</p>
+            <button id="start-delete-data" class="button button-quiet" type="button">Delete all my data</button>
+            <div id="delete-data-confirm" hidden>
+              <p>This cannot be undone. Backup copies held by the hosting provider are removed on its own cycle. Runs counted this month are a record that ends with your account data.</p>
+              <div class="button-row">
+                <button id="confirm-delete-data" class="button" type="button">Delete all my data</button>
+                <button id="cancel-delete-data" class="button button-quiet" type="button">Keep my data</button>
+              </div>
+            </div>
           </section>
         </section>
       </section>
