@@ -201,14 +201,18 @@ async function ensureSchema(pool) {
       id text PRIMARY KEY,
       user_id text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now(),
-      outcome_class text NOT NULL CHECK (outcome_class IN ('proposals','cap_reached','provider_error','empty_output')),
+      outcome_class text NOT NULL CHECK (outcome_class IN ('proposals','cap_reached','provider_error','empty_output','invalid_files')),
       calls_used integer NOT NULL,
       call_cap integer NOT NULL,
       facts_proposed integer NOT NULL DEFAULT 0,
       tools_proposed integer NOT NULL DEFAULT 0,
-      free_first_call boolean NOT NULL DEFAULT false
+      free_first_call boolean NOT NULL DEFAULT false,
+      source_kind text NOT NULL DEFAULT 'paste' CHECK (source_kind IN ('paste','upload'))
     );
     ALTER TABLE profile_draft_log ADD COLUMN IF NOT EXISTS free_first_call boolean NOT NULL DEFAULT false;
+    ALTER TABLE profile_draft_log ADD COLUMN IF NOT EXISTS source_kind text NOT NULL DEFAULT 'paste' CHECK (source_kind IN ('paste','upload'));
+    ALTER TABLE profile_draft_log DROP CONSTRAINT IF EXISTS profile_draft_log_outcome_class_check;
+    ALTER TABLE profile_draft_log ADD CONSTRAINT profile_draft_log_outcome_class_check CHECK (outcome_class IN ('proposals','cap_reached','provider_error','empty_output','invalid_files'));
     CREATE INDEX IF NOT EXISTS profile_draft_log_user_created_idx ON profile_draft_log(user_id, created_at, id);
     CREATE UNIQUE INDEX IF NOT EXISTS profile_draft_log_one_free_call_idx ON profile_draft_log(user_id) WHERE free_first_call=true;
     CREATE TABLE IF NOT EXISTS run_diagnostics (
