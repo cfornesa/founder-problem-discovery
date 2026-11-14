@@ -1,0 +1,88 @@
+{
+  "userId": "fixture-owner",
+  "runExecutionId": "fixture-execution",
+  "trigger": "manual",
+  "failedAttempts": [
+    {
+      "attempt": 1,
+      "articles": 80,
+      "candidates": 16,
+      "valid": 4,
+      "dropCounts": {
+        "bad_or_missing_article": 0,
+        "stale_article": 0,
+        "bad_lane": 0,
+        "bad_geography": 2,
+        "bad_fact_references": 0,
+        "missing_title_or_statement": 0,
+        "bad_problem_shape": 3,
+        "bad_first_move": 4,
+        "bad_direction": 0,
+        "bad_options": 0,
+        "bad_option_shape": 0,
+        "bad_option_tags": 0,
+        "bad_option_intent": 0,
+        "bad_option_tools": 0,
+        "bad_adjacent": 0,
+        "bad_option_tool_access": 0,
+        "not_me_repeat": 0,
+        "g1": 3,
+        "g2": 1,
+        "g3": 2,
+        "g4": 4,
+        "shape": 2
+      },
+      "outcome": "valid_problem_floor"
+    },
+    {
+      "attempt": 2,
+      "articles": 80,
+      "candidates": 16,
+      "valid": 5,
+      "dropCounts": {
+        "bad_or_missing_article": 0,
+        "stale_article": 0,
+        "bad_lane": 0,
+        "bad_geography": 1,
+        "bad_fact_references": 0,
+        "missing_title_or_statement": 0,
+        "bad_problem_shape": 2,
+        "bad_first_move": 3,
+        "bad_direction": 0,
+        "bad_options": 0,
+        "bad_option_shape": 0,
+        "bad_option_tags": 0,
+        "bad_option_intent": 0,
+        "bad_option_tools": 0,
+        "bad_adjacent": 0,
+        "bad_option_tool_access": 0,
+        "not_me_repeat": 0,
+        "g1": 2,
+        "g2": 1,
+        "g3": 2,
+        "g4": 3,
+        "shape": 1
+      },
+      "outcome": "valid_problem_floor"
+    }
+  ],
+  "successfulAttempt": {
+    "attempt": 1,
+    "articles": 80,
+    "candidates": 16,
+    "valid": 9,
+    "dropCounts": {
+      "bad_geography": 2,
+      "bad_problem_shape": 1,
+      "bad_first_move": 1,
+      "bad_fact_references": 0,
+      "bad_option_tool_access": 0,
+      "g1": 1,
+      "g2": 0,
+      "g3": 0,
+      "g4": 1,
+      "shape": 0
+    },
+    "outcome": "floor_passed"
+  }
+}

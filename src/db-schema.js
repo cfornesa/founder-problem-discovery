@@ -197,6 +197,20 @@ async function ensureSchema(pool) {
       actual_usd numeric(12,6) NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, month_start)
     );
+    CREATE TABLE IF NOT EXISTS run_diagnostics (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      run_execution_id text NOT NULL,
+      trigger_kind text NOT NULL CHECK (trigger_kind IN ('manual', 'scheduled')),
+      attempt integer NOT NULL CHECK (attempt BETWEEN 1 AND 2),
+      articles integer NOT NULL,
+      candidates integer NOT NULL,
+      valid integer NOT NULL,
+      drop_counts jsonb NOT NULL,
+      outcome text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS run_diagnostics_user_created_idx ON run_diagnostics(user_id, created_at, id);
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS direction text;

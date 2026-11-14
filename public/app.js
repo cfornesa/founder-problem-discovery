@@ -47,6 +47,12 @@ function showNotice(message = '') {
   elements.notice.hidden = !message;
 }
 
+function showLastAttemptNotice(notice, lastAttempt) {
+  if (!lastAttempt) return;
+  const drops = Object.entries(lastAttempt.dropCounts || {}).filter(([, count]) => count > 0).map(([reason, count]) => `${reason} ${count}`);
+  notice.append(document.createElement('br'), document.createTextNode(`Last attempt: ${lastAttempt.candidates} candidates, ${lastAttempt.valid} valid.${drops.length ? ` ${drops.join(', ')}` : ''}`));
+}
+
 function showView(name) {
   for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, graph: elements.graph, problem: elements.problemPage, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView, profile: elements.profileView, projects: elements.projects })) element.hidden = key !== name;
 }
@@ -459,7 +465,9 @@ async function request(path, options = {}) {
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     const poolFacts = result.pool ? ` Pool: ${result.pool.articles} articles across ${result.pool.geographies} places; ${result.pool.failedQueries} of 12 searches failed.` : '';
-    throw new Error((result.error || 'The request did not finish. Try again.') + poolFacts);
+    const error = new Error((result.error || 'The request did not finish. Try again.') + poolFacts);
+    error.lastAttempt = result.lastAttempt || null;
+    throw error;
   }
   return result;
 }
@@ -1297,6 +1305,7 @@ async function onRun() {
     showNotice('Your new set is ready. Ratings save when you choose them.');
   } catch (error) {
     showNotice(error.message);
+    showLastAttemptNotice(elements.notice, error.lastAttempt);
     elements.run.disabled = false;
     elements.run.textContent = 'Run a new set';
   }

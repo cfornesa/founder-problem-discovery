@@ -392,6 +392,7 @@ app.delete('/api/me/data', sameOrigin, requireDb, requireUser, async (req,res,ne
     await client.query('DELETE FROM ai_usage WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM run_settings WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM monthly_usage WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM run_diagnostics WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM profiles WHERE user_id=$1', [req.userId]);
     await client.query('COMMIT');
   } catch(error) {
@@ -596,7 +597,21 @@ function hasNoProfileText(queries, profile) {
   return !queries.some((query) => fields.some((field) => query.toLowerCase().includes(field)));
 }
 
+async function writeRunDiagnostic(db, record) {
+  try {
+    await db.query(
+      `INSERT INTO run_diagnostics (id, user_id, run_execution_id, trigger_kind, attempt, articles, candidates, valid, drop_counts, outcome)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)`,
+      [record.id, record.userId, record.runExecutionId, record.trigger, record.attempt, record.articles,
+        record.candidates, record.valid, JSON.stringify(record.dropCounts), record.outcome],
+    );
+  } catch {
+    console.warn('Run diagnostic write failed.');
+  }
+}
+
 async function runForUser(userId, trigger) {
+  const runExecutionId = crypto.randomUUID();
   const client = await pool.connect();
   let transactionOpen = false;
   try {
@@ -759,6 +774,13 @@ async function runForUser(userId, trigger) {
       const validLanes = Object.fromEntries(laneNames.map((lane) => [lane, validated.problems.filter((item) => item.lane === lane).length]));
       const log = { attempt, articles: articles.length, candidates: candidates.length, valid: validated.problems.length, dropped: candidates.length - validated.problems.length, drops: validated.drops, qualityDrops: validated.qualityDrops, checkCalls: validated.checkCalls, badRefs: validated.badRefs.slice(0, 5), merged: merged.size, lanes: validLanes, lanePass: withinTargetMix(validLanes, validated.problems.length, settings.profile_share), geographyCount: new Set(validated.problems.map((item) => item.geography)).size };
       attemptReports.push(log);
+      const floorPassed = selected.length >= 8 && geosNow.size >= 3;
+      const outcome = floorPassed ? 'floor_passed' : selected.length < 8 && geosNow.size < 3 ? 'problem_and_place_floor' : selected.length < 8 ? 'valid_problem_floor' : 'three_place_floor';
+      await writeRunDiagnostic(pool, {
+        id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt, articles: log.articles,
+        candidates: log.candidates, valid: log.valid,
+        dropCounts: { ...log.drops, ...log.qualityDrops }, outcome,
+      });
       const dropText = Object.entries(log.drops).map(([reason, count]) => `${reason}:${count}`).join(',');
       console.info(`Run attempt ${attempt}: articles=${log.articles} candidates=${log.candidates} valid=${log.valid} drops=${dropText} g1=${log.qualityDrops.g1} g2=${log.qualityDrops.g2} g3=${log.qualityDrops.g3} g4=${log.qualityDrops.g4} shape=${log.qualityDrops.shape} badRefs=${log.badRefs.length ? log.badRefs.join(',') : 'none'}`);
       if (selected.length >= 8 && geosNow.size >= 3 && withinTargetMix(counts, selected.length, settings.profile_share)) break;
@@ -766,7 +788,9 @@ async function runForUser(userId, trigger) {
     const selection = selectWeekWithSteering([...merged.values()], settings.profile_share, steeringActive, strongTags);
     const problems = selection.problems;
     if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < 3) {
-      return { status: 502, body: { error: 'The source set did not make eight valid problems across three places.', attempts: attemptReports } };
+      const lastAttempt = attemptReports.at(-1);
+      return { status: 502, body: { error: 'The source set did not make eight valid problems across three places.', attempts: attemptReports,
+        lastAttempt: lastAttempt ? { candidates: lastAttempt.candidates, valid: lastAttempt.valid, dropCounts: { ...lastAttempt.drops, ...lastAttempt.qualityDrops } } : null } };
     }
     const lanes = Object.fromEntries(laneNames.map((lane) => [lane, problems.filter((item) => item.lane === lane).length]));
     const geos = new Set(problems.map((problem) => problem.geography));
