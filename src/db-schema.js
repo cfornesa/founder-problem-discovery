@@ -205,9 +205,12 @@ async function ensureSchema(pool) {
       calls_used integer NOT NULL,
       call_cap integer NOT NULL,
       facts_proposed integer NOT NULL DEFAULT 0,
-      tools_proposed integer NOT NULL DEFAULT 0
+      tools_proposed integer NOT NULL DEFAULT 0,
+      free_first_call boolean NOT NULL DEFAULT false
     );
+    ALTER TABLE profile_draft_log ADD COLUMN IF NOT EXISTS free_first_call boolean NOT NULL DEFAULT false;
     CREATE INDEX IF NOT EXISTS profile_draft_log_user_created_idx ON profile_draft_log(user_id, created_at, id);
+    CREATE UNIQUE INDEX IF NOT EXISTS profile_draft_log_one_free_call_idx ON profile_draft_log(user_id) WHERE free_first_call=true;
     CREATE TABLE IF NOT EXISTS run_diagnostics (
       id text PRIMARY KEY,
       user_id text NOT NULL,

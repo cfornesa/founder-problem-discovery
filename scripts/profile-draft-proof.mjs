@@ -6,19 +6,20 @@ import pg from 'pg';
 const base = process.env.PROFILE_DRAFT_TEST_URL || 'http://127.0.0.1:3177';
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const userId = `profile-proof-${Date.now()}`;
+const freeUserId = `profile-free-proof-${Date.now()}`;
 const url = new URL('/api/profile/draft', base);
 const origin = `${url.protocol}//${url.host}`;
-async function request(path, method = 'GET', body) {
+async function request(path, method = 'GET', body, asUser = userId) {
   const target = new URL(path, base);
   const response = await fetch(target, { method, headers: {
-    origin: `${target.protocol}//${target.host}`, host: target.host, 'x-local-test-user': userId,
+    origin: `${target.protocol}//${target.host}`, host: target.host, 'x-local-test-user': asUser,
     ...(body ? { 'content-type': 'application/json' } : {}),
   }, body: body ? JSON.stringify(body) : undefined });
   const value = await response.json();
   assert.equal(response.status, 200, `${method} ${path}: ${JSON.stringify(value)}`);
   return value;
 }
-async function draft(text) { return request('/api/profile/draft', 'POST', { text }); }
+async function draft(text, asUser = userId) { return request('/api/profile/draft', 'POST', { text }, asUser); }
 
 try {
   const templatePaste = `Short summary:\nI am an artist and teacher.\nSkills:\nIllustration\nWork history:\nI teach art\nEducation:\nFine arts degree\nTraits:\nCurious\nInterests:\nPublic art\nProjects:\nCommunity mural\nLimits:\nPart-time hours\nPlaces:\nAustin\nTools:\nProcreate — understands\nPurposes:\nCommunity\nF1_SECRET_MARKER`;
@@ -27,8 +28,8 @@ try {
   assert.ok(f1.draft.skills.includes('Illustration'));
   assert.ok(f1.draft.projects.includes('Community mural'));
   assert.ok(f1.draft.tools.some((tool) => tool.name === 'Procreate' && tool.level === 'understands'));
-  let row = await pool.query("SELECT outcome_class,facts_proposed,tools_proposed FROM profile_draft_log WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1", [userId]);
-  assert.deepEqual(row.rows[0], { outcome_class: 'proposals', facts_proposed: 11, tools_proposed: 1 });
+  let row = await pool.query("SELECT outcome_class,facts_proposed,tools_proposed,free_first_call FROM profile_draft_log WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1", [userId]);
+  assert.deepEqual(row.rows[0], { outcome_class: 'proposals', facts_proposed: 11, tools_proposed: 1, free_first_call: true });
 
   const f2 = await draft('F2_SECRET_MARKER I am a local artist. I teach art and want to make public murals with my community.');
   assert.equal(f2.outcome, 'proposals');
@@ -56,7 +57,7 @@ try {
   row = await pool.query('SELECT * FROM profile_draft_log WHERE user_id=$1', [userId]);
   const fullLog = await pool.query('SELECT * FROM profile_draft_log');
   const logContents = JSON.stringify(fullLog.rows);
-  for (const marker of ['F1_SECRET_MARKER','F2_SECRET_MARKER','F3_SECRET_MARKER','F4_EMPTY_OUTPUT_MARKER','F5_PROVIDER_ERROR_MARKER','F6_SECRET_MARKER']) assert.ok(!logContents.includes(marker));
+  for (const marker of ['F1_SECRET_MARKER','F2_SECRET_MARKER','F3_SECRET_MARKER','F4_EMPTY_OUTPUT_MARKER','F5_PROVIDER_ERROR_MARKER','F6_SECRET_MARKER','A2_FREE_FIRST_MARKER','A3_SECOND_PASTE_MARKER','A4_NINTH_COUNTED_MARKER']) assert.ok(!logContents.includes(marker));
 
   const initial = { summary: 'Fixture founder', sourceText: 'fixture source', facts: ['Baseline fact'], skills: ['Drawing'], workHistory: [], education: [], traits: [], interests: [], projects: [], limits: [], intents: [], geography: { country: '', region: '', city: '' } };
   await request('/api/profile', 'PUT', { profile: initial });
@@ -88,6 +89,29 @@ try {
   assert.match(ui, /if \(result\.outcome === 'empty_output'\)[\s\S]*?return;[\s\S]*?showProfileEditor/);
   const page = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   for (const words of ['Fill in the form', 'Write or paste an overview', 'never contacts your AI tool']) assert.ok(page.includes(words), `Missing profile surface text: ${words}`);
+  for (const words of ['This path uses AI to sort your text into the profile fields.', 'You can use it 8 times a month.', 'Your first use while you create your profile does not count toward 8.', 'Filling in these fields uses no AI.']) assert.ok(page.includes(words), `Missing label fact: ${words}`);
+
+  const firstFree = await draft('A2_FREE_FIRST_MARKER I am a local artist.', freeUserId);
+  assert.equal(firstFree.outcome, 'proposals');
+  row = await pool.query("SELECT profile_calls FROM monthly_usage WHERE user_id=$1 AND month_start=$2", [freeUserId, monthStart]);
+  assert.equal(row.rows[0].profile_calls, 0);
+  row = await pool.query("SELECT free_first_call,outcome_class FROM profile_draft_log WHERE user_id=$1", [freeUserId]);
+  assert.deepEqual(row.rows[0], { free_first_call: true, outcome_class: 'proposals' });
+
+  const secondPaste = await draft('A3_SECOND_PASTE_MARKER I teach art.', freeUserId);
+  assert.equal(secondPaste.outcome, 'proposals');
+  row = await pool.query("SELECT profile_calls FROM monthly_usage WHERE user_id=$1 AND month_start=$2", [freeUserId, monthStart]);
+  assert.equal(row.rows[0].profile_calls, 1);
+  row = await pool.query("SELECT calls_used,free_first_call FROM profile_draft_log WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1", [freeUserId]);
+  assert.deepEqual(row.rows[0], { calls_used: 0, free_first_call: false });
+
+  for (let call = 2; call <= 8; call++) assert.equal((await draft(`A4_COUNTED_PASTE_${call}_MARKER I teach art.`, freeUserId)).outcome, 'proposals');
+  row = await pool.query("SELECT profile_calls FROM monthly_usage WHERE user_id=$1 AND month_start=$2", [freeUserId, monthStart]);
+  assert.equal(row.rows[0].profile_calls, 8);
+  const ninthCounted = await draft('A4_NINTH_COUNTED_MARKER I teach art.', freeUserId);
+  assert.deepEqual(ninthCounted, { outcome: 'cap_reached', callsUsed: 8, cap: 8, limitType: 'profile_reads' });
+  row = await pool.query("SELECT outcome_class,calls_used,call_cap,free_first_call FROM profile_draft_log WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1", [freeUserId]);
+  assert.deepEqual(row.rows[0], { outcome_class: 'cap_reached', calls_used: 8, call_cap: 8, free_first_call: false });
 
   const serverText = await fs.readFile(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(serverText, /DELETE FROM profile_draft_log WHERE user_id=\$1/);
@@ -95,12 +119,14 @@ try {
   await pool.query('DELETE FROM profile_draft_log WHERE user_id=$1', [userId]);
   row = await pool.query('SELECT id FROM profile_draft_log WHERE user_id=$1', [userId]);
   assert.equal(row.rowCount, 0);
-  console.log('F1–F7, API-level F8/F9, and client copy fixture proofs passed.');
+  console.log('F1–F7, API-level F8/F9, client copy, A1–A5 fixture proofs passed.');
 } finally {
   await pool.query('DELETE FROM profile_draft_log WHERE user_id=$1', [userId]).catch(() => {});
   await pool.query('DELETE FROM monthly_usage WHERE user_id=$1', [userId]).catch(() => {});
   await pool.query('DELETE FROM profile_proposals WHERE user_id=$1', [userId]).catch(() => {});
   await pool.query('DELETE FROM profile_versions WHERE user_id=$1', [userId]).catch(() => {});
   await pool.query('DELETE FROM profiles WHERE user_id=$1', [userId]).catch(() => {});
+  await pool.query('DELETE FROM profile_draft_log WHERE user_id=$1', [freeUserId]).catch(() => {});
+  await pool.query('DELETE FROM monthly_usage WHERE user_id=$1', [freeUserId]).catch(() => {});
   await pool.end();
 }
