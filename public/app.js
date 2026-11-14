@@ -462,7 +462,7 @@ async function request(path, options = {}) {
   const token = await clerk.session?.getToken();
   const headers = { ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (options.body) headers['Content-Type'] = 'application/json';
+  if (options.body && !(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   const response = await fetch(path, { ...options, headers, credentials: 'same-origin' });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -1258,6 +1258,55 @@ async function onDraft() {
   finally { elements.draft.disabled = false; elements.draft.textContent = 'Read my overview'; }
 }
 
+const stagedProfileFiles = [];
+function renderStagedProfileFiles() {
+  const list = $('#profile-file-list'); list.replaceChildren();
+  stagedProfileFiles.forEach((file, index) => {
+    const row = document.createElement('li');
+    const extension = file.name.toLowerCase().split('.').pop();
+    const type = file.type || ({ txt: 'text/plain', md: 'text/markdown', pdf: 'application/pdf' })[extension] || 'Unknown type';
+    appendText(row, 'span', `${file.name} · ${type}`);
+    const remove = button('Remove', () => { stagedProfileFiles.splice(index, 1); renderStagedProfileFiles(); }, 'button button-quiet');
+    remove.setAttribute('aria-label', `Remove ${file.name}`); row.append(remove); list.append(row);
+  });
+}
+
+async function onHarvestProfileFiles() {
+  if (!stagedProfileFiles.length) return showNotice('Add at least one file first.');
+  const form = new FormData(); form.append('mode', $('#profile-harvest-mode').value);
+  for (const file of stagedProfileFiles) form.append('files', file, file.name);
+  const submit = $('#harvest-profile-files'), line = $('#profile-file-result');
+  submit.disabled = true; line.hidden = true; submit.textContent = 'Reading your files…';
+  try {
+    const result = await request('/api/profile/harvest', { method: 'POST', body: form });
+    if (result.outcome === 'cap_reached') {
+      line.textContent = result.limitType === 'monthly_ai_usage'
+        ? `You have reached this month's AI use limit. You used ${result.callsUsed} of ${result.cap} profile reads. Try again next month.`
+        : `You have reached the monthly profile limit. ${result.callsUsed} of ${result.cap} reads have been used. Try again next month.`;
+      line.hidden = false; return;
+    }
+    if (result.outcome === 'provider_error') { line.textContent = 'There was a reading error. Your files are still here. Please try again.'; line.hidden = false; return; }
+    if (result.outcome === 'empty_output') { line.textContent = 'We could not find profile context in these files.'; line.hidden = false; return; }
+    if (result.mode === 'enhance') { stagedProfileFiles.splice(0); renderStagedProfileFiles(); showNotice('Suggested additions are ready for you to review on your Profile page.'); await refreshProfileNav(); return; }
+    const diff = $('#profile-replace-diff'); diff.replaceChildren(); diff.hidden = false;
+    appendText(diff, 'h3', 'Old profile and new draft');
+    const old = result.previous || {};
+    for (const [label, profile] of [['Old profile', old], ['New draft', result.draft]]) {
+      const section = document.createElement('section'); appendText(section, 'h4', label);
+      for (const part of ['summary','skills','workHistory','education','traits','interests','projects','limits','facts','intents']) {
+        const value = profile?.[part]; if (!value?.length && !value) continue;
+        appendText(section, 'p', `${part}: ${Array.isArray(value) ? value.join('; ') : value}`);
+      }
+      diff.append(section);
+    }
+    showProfileEditor(result.draft); showNotice('Check and edit the draft. It is not saved yet.');
+  } catch (error) {
+    const errors = error.outcome?.errors;
+    if (Array.isArray(errors)) { line.replaceChildren(); for (const item of errors) appendText(line, 'p', `${item.name}: ${item.reason}`); line.hidden = false; }
+    else showNotice(error.message);
+  } finally { submit.disabled = false; submit.textContent = 'Read this file set'; }
+}
+
 async function onSaveProfile(event) {
   event.preventDefault();
   const button = event.submitter;
@@ -1457,6 +1506,12 @@ async function setup() {
     catch { showNotice('Copy is not available here. Select and copy the template text.'); }
   });
   elements.draft.addEventListener('click', onDraft);
+  $('#add-profile-file').addEventListener('click', () => $('#profile-file-input').click());
+  $('#profile-file-input').addEventListener('change', (event) => { const file = event.target.files?.[0]; if (file) stagedProfileFiles.push(file); event.target.value = ''; renderStagedProfileFiles(); });
+  $('#add-profile-text').addEventListener('click', () => { $('#profile-text-value').value = ''; $('#profile-text-editor').hidden = false; $('#profile-text-value').focus(); });
+  $('#cancel-profile-text').addEventListener('click', () => { $('#profile-text-editor').hidden = true; });
+  $('#save-profile-text').addEventListener('click', () => { const text = $('#profile-text-value').value.trim(); if (!text) return showNotice('Add text before you save it.'); stagedProfileFiles.push(new File([text], 'Pasted text.txt', { type: 'text/plain' })); $('#profile-text-editor').hidden = true; renderStagedProfileFiles(); });
+  $('#harvest-profile-files').addEventListener('click', onHarvestProfileFiles);
   $('#profile-form').addEventListener('submit', onSaveProfile);
   $('#edit-source').addEventListener('click', () => {
     elements.profileEdit.hidden = true;

@@ -54,6 +54,18 @@
             <textarea id="profile-source" rows="8" maxlength="30000" placeholder="Write or paste your overview here."></textarea>
             <p id="profile-draft-result" class="quiet" role="status" aria-live="polite" hidden></p>
             <button id="make-draft" class="button" type="button">Read my overview</button>
+            <section class="panel" aria-labelledby="profile-files-title">
+              <h3 id="profile-files-title">Add files for one profile read</h3>
+              <p>AI reads these files to suggest profile context. The files and their text are not stored. This set uses one of your 8 monthly reads. If any file is invalid, none are read.</p>
+              <div class="button-row"><button id="add-profile-file" class="button button-quiet" type="button">Add a file</button><button id="add-profile-text" class="button button-quiet" type="button">＋ Add pasted text</button></div>
+              <input id="profile-file-input" type="file" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" hidden>
+              <div id="profile-text-editor" hidden><label for="profile-text-value">Pasted text</label><textarea id="profile-text-value" rows="6"></textarea><div class="button-row"><button id="save-profile-text" class="button button-quiet" type="button">Save</button><button id="cancel-profile-text" class="button button-quiet" type="button">Cancel</button></div></div>
+              <ul id="profile-file-list" aria-label="Files in this set"></ul>
+              <label for="profile-harvest-mode">How should AI use these files?</label>
+              <select id="profile-harvest-mode"><option value="replace">Replace my profile with a draft</option><option value="enhance">Suggest additions to my profile</option></select>
+              <button id="harvest-profile-files" class="button" type="button">Read this file set</button>
+              <p id="profile-file-result" role="status" aria-live="polite" hidden></p>
+            </section>
           </div>
         </section>
         <section id="profile-loop-view" hidden aria-labelledby="profile-loop-title">
@@ -69,6 +81,7 @@
         </section>
         <section id="profile-edit" class="panel" aria-labelledby="edit-title" hidden>
           <h2 id="edit-title">Edit your profile</h2>
+          <div id="profile-replace-diff" hidden></div>
           <p>Filling in these fields uses no AI.</p>
           <p>Check each part. You can leave any part empty. Nothing runs until you save.</p>
           <form id="profile-form">
