@@ -1,0 +1,10 @@
+{
+  "latest": { "id": "latest", "version": 2, "readOnly": false },
+  "older": { "id": "older", "version": 1, "readOnly": true },
+  "problems": [
+    { "id": "p1", "title": "First problem", "statement": "Whole first problem statement.", "first_move": "First move: test with founders — target: three founders — 30 minutes.", "gate_facts": ["founder research"], "rating": null, "not_me": false, "decision": null },
+    { "id": "p2", "title": "Second problem", "statement": "Whole second problem statement.", "first_move": "First move: ask a founder — target: one founder — 20 minutes.", "gate_facts": ["founder research"], "rating": null, "not_me": false, "decision": null },
+    { "id": "p3", "title": "Third problem", "statement": "Whole third problem statement.", "first_move": "First move: test a form — target: one form — 15 minutes.", "gate_facts": ["founder research"], "rating": null, "not_me": false, "decision": null },
+    { "id": "p4", "title": "Fourth problem", "statement": "Whole fourth problem statement.", "first_move": "First move: count replies — target: three replies — 10 minutes.", "gate_facts": ["founder research"], "rating": null, "not_me": false, "decision": null }
+  ]
+}

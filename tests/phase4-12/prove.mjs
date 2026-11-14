@@ -42,7 +42,11 @@ const renderCardEnd = app.indexOf('\n}\n', renderCardStart) + 2;
 const oldApp = execFileSync('git', ['show', '54f0b44dc0207c8715049bdb9655d319b8bafe33:public/app.js'], { encoding: 'utf8' });
 const oldRenderStart = oldApp.indexOf('function renderCard(problem');
 const oldRenderEnd = oldApp.indexOf('\n}\n', oldRenderStart) + 2;
-const newLegacyRender = app.slice(renderCardStart, renderCardEnd).replace("  if (problem.reach) appendText(card, 'p', `Reach: ${problem.reach}`, 'reach-line');\n", '');
+const newLegacyRender = app.slice(renderCardStart, renderCardEnd)
+  .replace('function renderCard(problem, { queue = false, triage = false } = {})', 'function renderCard(problem, { queue = false } = {})')
+  .replace('  if (!queue && !triage) {', '  if (!queue) {')
+  .replace("if (!queue && !triage && !currentWeekReadOnly) card.append(button('Delete this problem'", "if (!queue && !currentWeekReadOnly) card.append(button('Delete this problem'")
+  .replace("  if (problem.reach) appendText(card, 'p', `Reach: ${problem.reach}`, 'reach-line');\n", '');
 assert.equal(newLegacyRender, oldApp.slice(oldRenderStart, oldRenderEnd), 'old card rendering code is byte-identical when the reach branch is absent');
 const detailStart = app.indexOf('function renderProblem(problem, fromOptionId)');
 const detailEnd = app.indexOf('\n}\n', detailStart) + 2;

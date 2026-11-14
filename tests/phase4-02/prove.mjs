@@ -105,7 +105,7 @@ console.log('P7 PASS: erasure covers every user-keyed store, removes the public 
 
 const before = JSON.stringify(fixture.oldSet);
 assert.equal(fixture.oldSet.problems[0].title, 'Old stored problem');
-assert.match(app, /for \(const problem of week\.problems \|\| \[\]\) renderCard\(problem\)/);
+assert.match(app, /for \(const problem of problems\) renderCard\(problem\)/);
 assert.equal(JSON.stringify(fixture.oldSet), before);
 console.log('P8 PASS: the old fixture has no deletion fields; standard rendering reads it without a new-field dependency.');
 
