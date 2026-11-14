@@ -56,8 +56,12 @@ function showLastAttemptNotice(notice, lastAttempt) {
   notice.append(document.createElement('br'), document.createTextNode(`Last attempt: ${lastAttempt.candidates} candidates, ${lastAttempt.valid} valid.${drops.length ? ` ${drops.join(', ')}` : ''}`));
 }
 
+function setPageHeading(text) { document.querySelector('.page-header h1').textContent = text; }
+
 function showView(name) {
   for (const [key, element] of Object.entries({ week: elements.week, ideas: elements.ideas, graph: elements.graph, problem: elements.problemPage, backlog: elements.backlog, gauge: elements.gauge, settings: elements.settingsView, profile: elements.profileView, projects: elements.projects })) element.hidden = key !== name;
+  const headings = { week: 'Your problem sets', ideas: 'All Ideas', graph: 'Graph', problem: 'Problem details', backlog: 'Backlog', gauge: 'Interest Gauge', settings: 'Run settings', profile: 'Profile', projects: 'My Projects' };
+  setPageHeading(headings[name] || headings.week);
 }
 
 let projectsCache=[];
@@ -269,7 +273,9 @@ function renderProfileLoop(data) {
     const value=data.profile?.[part]; if(!value?.length && !value) continue;
     const section=document.createElement('section');
     appendText(section,'h4',part==='workHistory'?'Work history':part==='intents'?'Purposes':part[0].toUpperCase()+part.slice(1));
-    for(const line of (Array.isArray(value)?value:[value])) appendText(section,'p',line);
+    const lines=Array.isArray(value)?value:[value];
+    if(part==='interests') { const list=document.createElement('ul'); for(const line of lines) appendText(list,'li',line); section.append(list); }
+    else for(const line of lines) appendText(section,'p',line);
     elements.profileCurrent.append(section);
   }
   const geography=data.profile?.geography||{};
@@ -516,12 +522,14 @@ function showProfileEditor(profile, sourceText = '') {
   elements.profileEdit.hidden = false;
   elements.week.hidden = true;
   elements.profileView.hidden = true;
+  setPageHeading('Edit your profile');
 }
 
 function showSavedProfile() {
   elements.profileStart.hidden = true;
   elements.profileEdit.hidden = true;
   elements.week.hidden = false;
+  setPageHeading('Your problem sets');
 }
 
 async function loadAccount() {
@@ -533,6 +541,7 @@ async function loadAccount() {
     elements.profileStart.hidden = Boolean(savedProfile);
     elements.profileEdit.hidden = true;
     elements.week.hidden = !savedProfile;
+    if (!savedProfile) setPageHeading('Start with your profile');
     if (savedProfile) {
       const week = await request('/api/weeks/latest');
       latestWeek = week.week;
@@ -1539,6 +1548,7 @@ async function setup() {
           elements.profileEdit.hidden = true;
           elements.profileView.hidden = true;
           elements.week.hidden = true;
+          setPageHeading('Start with your profile');
         } catch (error) { showNotice(error.message); }
       });
       $('.account-row').prepend(edit);
@@ -1547,8 +1557,6 @@ async function setup() {
     if (!status.database) showNotice('The database is not set up yet.');
     else if (!status.generation) showNotice('The AI provider is not set up yet.');
   };
-  await refresh();
-  clerk.addListener(() => refresh());
   $('#sign-out').addEventListener('click', () => clerk.signOut());
   $('#profile-template').value = profileTemplate;
   $('#profile-path-form').addEventListener('click', () => {
@@ -1576,6 +1584,7 @@ async function setup() {
     elements.profileEdit.hidden = true;
     elements.profileStart.hidden = false;
     elements.source.value = '';
+    setPageHeading('Start with your profile');
   });
   elements.run.addEventListener('click', onRun);
   elements.share.addEventListener('input', updateProfileShareLabel);
@@ -1621,6 +1630,8 @@ async function setup() {
   elements.graphTags.addEventListener('change', renderGraph);
   elements.graphStatus.addEventListener('change', renderGraph);
   elements.clearIdeaFilter.addEventListener('click', () => { elements.ideaSearch.value = ''; ideaTags.clear(); ideaIntentFilter = ''; openIdeas(); });
+  clerk.addListener(() => refresh());
+  await refresh();
 }
 
 setup().catch((error) => {

@@ -11,7 +11,8 @@
     <script src="/app.js?v=vision-20261113" defer></script>
   </head>
   <body>
-    <main class="page">
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <main class="page" id="main-content">
       <header class="page-header">
         <p class="eyebrow">Founder Problem Discovery</p>
         <h1>Your problem sets</h1>
@@ -21,12 +22,12 @@
         <p>Use your email to open your private workspace.</p>
         <div id="clerk-sign-in"></div>
       </section>
+      <p id="notice" class="notice" role="status" aria-live="polite"></p>
       <section id="app-view" hidden>
         <div class="account-row">
           <p id="account-label" class="quiet"></p>
           <button id="sign-out" class="button button-quiet" type="button">Sign out</button>
         </div>
-        <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
         <nav id="main-navigation" class="main-navigation" aria-label="Main navigation" hidden>
           <button type="button" data-view="week">Sets</button>
           <button type="button" data-view="ideas">All Ideas</button>
