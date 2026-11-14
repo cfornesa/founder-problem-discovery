@@ -206,11 +206,15 @@ async function ensureSchema(pool) {
       call_cap integer NOT NULL,
       facts_proposed integer NOT NULL DEFAULT 0,
       tools_proposed integer NOT NULL DEFAULT 0,
+      reply_keys text[] NOT NULL DEFAULT '{}',
+      reply_chars integer NOT NULL DEFAULT 0,
       free_first_call boolean NOT NULL DEFAULT false,
       source_kind text NOT NULL DEFAULT 'paste' CHECK (source_kind IN ('paste','upload'))
     );
     ALTER TABLE profile_draft_log ADD COLUMN IF NOT EXISTS free_first_call boolean NOT NULL DEFAULT false;
     ALTER TABLE profile_draft_log ADD COLUMN IF NOT EXISTS source_kind text NOT NULL DEFAULT 'paste' CHECK (source_kind IN ('paste','upload'));
+    ALTER TABLE profile_draft_log ADD COLUMN IF NOT EXISTS reply_keys text[] NOT NULL DEFAULT '{}';
+    ALTER TABLE profile_draft_log ADD COLUMN IF NOT EXISTS reply_chars integer NOT NULL DEFAULT 0;
     ALTER TABLE profile_draft_log DROP CONSTRAINT IF EXISTS profile_draft_log_outcome_class_check;
     ALTER TABLE profile_draft_log ADD CONSTRAINT profile_draft_log_outcome_class_check CHECK (outcome_class IN ('proposals','cap_reached','provider_error','empty_output','invalid_files'));
     CREATE INDEX IF NOT EXISTS profile_draft_log_user_created_idx ON profile_draft_log(user_id, created_at, id);
