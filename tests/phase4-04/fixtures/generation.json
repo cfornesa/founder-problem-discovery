@@ -1,0 +1,13 @@
+{
+  "storedTools": [
+    { "name": "Interviewing", "level": "expert" },
+    { "name": "Spreadsheets", "level": "understands" },
+    { "name": "Data analysis", "level": "want_to_learn" }
+  ],
+  "ruleFollowingOptions": [
+    { "role": "strong", "tools": [{ "name": "Interviewing", "relation": "yours_expert" }] },
+    { "role": "unusual", "tools": [{ "name": "Data analysis", "relation": "yours_to_learn" }] },
+    { "role": "wild", "tools": [{ "name": "New survey platform", "relation": "new" }] }
+  ],
+  "inventedToolOption": { "role": "strong", "tools": [{ "name": "Made-up AI", "relation": "yours_expert" }] }
+}
