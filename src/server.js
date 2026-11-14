@@ -696,7 +696,7 @@ async function runForUser(userId, trigger) {
       const error = coveredGeos.length < 3
         ? `We found sources in ${coveredGeos.length} of the 3 places a set needs.`
         : 'There were not enough recent articles for a set.';
-      return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length } } };
+      return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: 0, valid: 0, dropCounts: {} } } };
     }
     if (!hasNoProfileText(searchQueries, profile)) return await failureResult(500, 'The search check did not pass. No search was sent. Try again later.');
 
@@ -811,13 +811,18 @@ async function runForUser(userId, trigger) {
     const problems = selection.problems;
     if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < 3) {
       const lastAttempt = attemptReports.at(-1);
-      return { status: 502, body: { outcome: 'floor_failure', executionId: runExecutionId, error: 'The run did not reach 8 valid problems across 3 places. Try again later.', counts: { searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: lastAttempt?.candidates || 0, valid: lastAttempt?.valid || 0, dropCounts: { ...(lastAttempt?.drops || {}), ...(lastAttempt?.qualityDrops || {}) } }, attempts: attemptReports,
+      return { status: 502, body: { outcome: 'floor_failure', executionId: runExecutionId, error: 'The run did not reach 8 valid problems across 3 places. Try again later.', counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: lastAttempt?.candidates || 0, valid: lastAttempt?.valid || 0, dropCounts: { ...(lastAttempt?.drops || {}), ...(lastAttempt?.qualityDrops || {}) } }, attempts: attemptReports,
         lastAttempt: lastAttempt ? { candidates: lastAttempt.candidates, valid: lastAttempt.valid, dropCounts: { ...lastAttempt.drops, ...lastAttempt.qualityDrops } } : null } };
     }
     const lanes = Object.fromEntries(laneNames.map((lane) => [lane, problems.filter((item) => item.lane === lane).length]));
     const geos = new Set(problems.map((problem) => problem.geography));
     const qualityDrops = attemptReports.reduce((sum, item) => { for (const key of Object.keys(sum)) sum[key] += item.qualityDrops?.[key] || 0; return sum; }, emptyQualityDrops());
     const diagnostics = JSON.stringify({ attempts: attemptReports.map((item) => ({ attempt: item.attempt, candidates: item.candidates, valid: item.valid, dropped: item.dropped, rules: item.drops })), qualityDrops });
+    const runDropCounts = attemptReports.reduce((sum, item) => {
+      for (const [key, count] of Object.entries(item.drops)) sum[key] = (sum[key] || 0) + count;
+      for (const [key, count] of Object.entries(item.qualityDrops)) sum[key] = (sum[key] || 0) + count;
+      return sum;
+    }, {});
 
     const id = crypto.randomUUID();
     await client.query('BEGIN');
@@ -879,7 +884,7 @@ async function runForUser(userId, trigger) {
       attempts: attemptReports,
       dropCounts: qualityDrops,
     };
-    return { status: 201, body: { outcome: 'set_saved', executionId: runExecutionId, counts: { searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: attemptReports.reduce((sum, item) => sum + item.candidates, 0), valid: problems.length, dropCounts: qualityDrops }, report } };
+    return { status: 201, body: { outcome: 'set_saved', executionId: runExecutionId, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: attemptReports.reduce((sum, item) => sum + item.candidates, 0), valid: problems.length, dropCounts: runDropCounts }, report } };
   } catch (error) {
     if (transactionOpen) await client.query('ROLLBACK').catch(() => {});
     const status = error.code === '23505' ? 409 : (error.status || 500);
