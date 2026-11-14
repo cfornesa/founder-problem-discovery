@@ -243,6 +243,8 @@ async function ensureSchema(pool) {
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS direction text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS deliverable text;
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS reach text;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS partner_note text;
     ALTER TABLE ratings ALTER COLUMN interest DROP NOT NULL;
     ALTER TABLE ratings ADD COLUMN IF NOT EXISTS priority integer;
     ALTER TABLE ratings ADD COLUMN IF NOT EXISTS not_me boolean NOT NULL DEFAULT false;

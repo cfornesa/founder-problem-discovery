@@ -1,0 +1,13 @@
+{
+  "source": { "title": "Café Makers meet at River Hall", "publisher": "Local News", "query": "makers", "link": "https://fixture.invalid/a" },
+  "profile": {
+    "summary": "I build tools for neighborhood arts groups.",
+    "skills": ["Workshop design"], "workHistory": [], "education": [], "traits": [],
+    "interests": ["Community art"], "projects": [], "limits": [], "facts": [],
+    "geography": { "country": "United States", "region": "Illinois", "city": "Chicago" }
+  },
+  "groundedSourcePhrase": "café makers",
+  "groundedProfilePhrase": "Chicago",
+  "ungroundedPhrase": "Remote founder forum",
+  "partnerNote": "Mina helps with the first workshop."
+}
