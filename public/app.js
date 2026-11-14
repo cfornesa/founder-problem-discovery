@@ -25,6 +25,8 @@ let savedPublicProfile = null;
 let portfolioOrderMode = false;
 let portfolioDraftIds = [];
 let currentWeekReadOnly = false;
+let triageActive = false;
+let triageDeferredIds = new Set();
 let weekList = [];
 let ideasData = [];
 let ideaClusters = [];
@@ -562,14 +564,52 @@ function renderWeek(week) {
   elements.olderNotice.hidden = !currentWeekReadOnly;
   elements.run.disabled = currentWeekReadOnly;
   elements.run.textContent = 'Run a new set';
+  triageActive = Boolean(triageActive && week && !currentWeekReadOnly);
   if (!week) {
     $('#week-state').textContent = 'No set yet. Run a new set when you are ready.';
     return;
   }
   $('#week-state').textContent = `${week.state === 'partial' ? 'Partial set · ' : 'Set of '}${String(week.week_start).slice(0, 10)} · version ${week.version}`;
+  const problems = week.problems || [];
   elements.setActions.append(button('Delete this set', () => confirmSetDelete(week, elements.setActions), 'button button-quiet'));
-  for (const problem of week.problems || []) renderCard(problem);
-  showReport(week);
+  const latest = !currentWeekReadOnly;
+  if (latest && !triageActive) elements.setActions.append(button('Start triage', () => {
+    triageActive = true;
+    triageDeferredIds = new Set();
+    renderWeek(week);
+  }, 'button button-quiet'));
+  if (triageActive) {
+    const decided = problems.filter(problemHasAct).length;
+    appendText(elements.setActions, 'p', `${decided} decided · ${problems.length - decided} to go.`, 'triage-progress');
+    elements.setActions.append(button('Return to full set', () => {
+      triageActive = false;
+      triageDeferredIds = new Set();
+      renderWeek(week);
+    }, 'button button-quiet'));
+    const next = problems.find((problem) => !problemHasAct(problem) && !triageDeferredIds.has(problem.id));
+    if (next) {
+      renderCard(next, { triage: true });
+      const triageCard = elements.cards.lastChild;
+      triageCard.append(button('Decide later', () => {
+        triageDeferredIds.add(next.id);
+        renderWeek(week);
+      }, 'button button-quiet'));
+    } else {
+      appendText(elements.cards, 'p', 'You have deferred every untouched card in this sitting.', 'quiet');
+      elements.cards.append(button('Return to full set', () => {
+        triageActive = false;
+        triageDeferredIds = new Set();
+        renderWeek(week);
+      }, 'button button-quiet'));
+    }
+  } else {
+    for (const problem of problems) renderCard(problem);
+  }
+  if (!triageActive) showReport(week);
+}
+
+function problemHasAct(problem) {
+  return problem.rating != null || Boolean(problem.not_me) || Boolean(problem.decision);
 }
 
 function updateProfileShareLabel() {
@@ -643,7 +683,7 @@ async function saveSettings() {
   finally { elements.saveSettings.disabled = false; }
 }
 
-function renderCard(problem, { queue = false } = {}) {
+function renderCard(problem, { queue = false, triage = false } = {}) {
   const card = document.createElement('article');
   card.className = 'problem-card';
   card.dataset.problemId = problem.id;
@@ -675,7 +715,7 @@ function renderCard(problem, { queue = false } = {}) {
   appendText(marks, 'span', problem.lane);
   appendText(marks, 'span', problem.geography);
   card.append(marks);
-  if (!queue) {
+  if (!queue && !triage) {
   const index = (latestWeek?.problems || []).findIndex((item) => item.id === problem.id);
   const orderControls = document.createElement('div');
   orderControls.className = 'priority-controls';
@@ -734,7 +774,7 @@ function renderCard(problem, { queue = false } = {}) {
   }
   rating.append(buttons);
   card.append(rating);
-  if (!queue && !currentWeekReadOnly) card.append(button('Delete this problem', () => deleteProblemFromCard(problem, card), 'button button-quiet'));
+  if (!queue && !triage && !currentWeekReadOnly) card.append(button('Delete this problem', () => deleteProblemFromCard(problem, card), 'button button-quiet'));
   if (currentWeekReadOnly) card.querySelectorAll('button, select').forEach((control) => { control.disabled = true; });
   }
   (queue ? elements.backlogList : elements.cards).append(card);
@@ -891,6 +931,14 @@ async function saveDecision(problem, payload) {
     if (problem.queueCard) {
       await openBacklog();
       const week = await request('/api/weeks/latest'); latestWeek = week.week; renderWeek(latestWeek);
+    } else if (triageActive) {
+      await refreshQueue();
+      await refreshProfileNav();
+      const week = await request('/api/weeks/latest');
+      latestWeek = week.week;
+      renderWeek(latestWeek);
+      showNotice('Choice saved.');
+      return;
     } else { await refreshQueue(); await refreshCurrentSetCues(); renderCardChoice(problem, ''); }
     await refreshProfileNav();
     showNotice('Choice saved.');
@@ -986,6 +1034,15 @@ async function saveRating(problemId, value, buttons) {
     await request(`/api/problems/${encodeURIComponent(problemId)}/rating`, {
       method: 'PUT', body: JSON.stringify({ rating: value }),
     });
+    if (triageActive) {
+      await refreshQueue();
+      await refreshProfileNav();
+      const week = await request('/api/weeks/latest');
+      latestWeek = week.week;
+      renderWeek(latestWeek);
+      showNotice('Rating saved. You can change it at any time.');
+      return;
+    }
     await refreshCurrentSetCues();
     await refreshQueue();
     await refreshProfileNav();
