@@ -1,0 +1,16 @@
+{
+  "userId": "fixture-founder",
+  "runExecutionId": "fixture-run-pool-death",
+  "trigger": "manual",
+  "searchesAttempted": 12,
+  "allFailed": {
+    "searchesFailed": 12,
+    "articles": 0,
+    "places": 0
+  },
+  "twoPlaces": {
+    "searchesFailed": 0,
+    "articles": 80,
+    "places": 2
+  }
+}

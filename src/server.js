@@ -600,10 +600,11 @@ function hasNoProfileText(queries, profile) {
 async function writeRunDiagnostic(db, record) {
   try {
     await db.query(
-      `INSERT INTO run_diagnostics (id, user_id, run_execution_id, trigger_kind, attempt, articles, candidates, valid, drop_counts, outcome)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)`,
+      `INSERT INTO run_diagnostics (id, user_id, run_execution_id, trigger_kind, attempt, articles, candidates, valid, drop_counts, outcome, searches_attempted, searches_failed, places_found)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)`,
       [record.id, record.userId, record.runExecutionId, record.trigger, record.attempt, record.articles,
-        record.candidates, record.valid, JSON.stringify(record.dropCounts), record.outcome],
+        record.candidates, record.valid, JSON.stringify(record.dropCounts), record.outcome,
+        record.searchesAttempted || 0, record.searchesFailed || 0, record.placesFound || 0],
     );
   } catch {
     console.warn('Run diagnostic write failed.');
@@ -612,17 +613,29 @@ async function writeRunDiagnostic(db, record) {
 
 async function runForUser(userId, trigger) {
   const runExecutionId = crypto.randomUUID();
-  const client = await pool.connect();
+  let client;
   let transactionOpen = false;
+  const progress = { searchesAttempted: 0, searchesFailed: 0, articles: 0, places: 0, candidates: 0, valid: 0, dropCounts: {} };
+  const failureResult = async (status, error, options = {}) => {
+    const outcome = options.outcome || 'request_failure';
+    await writeRunDiagnostic(pool, {
+      id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
+      articles: progress.articles, candidates: progress.candidates, valid: progress.valid,
+      dropCounts: progress.dropCounts, outcome,
+      searchesAttempted: progress.searchesAttempted, searchesFailed: progress.searchesFailed, placesFound: progress.places,
+    });
+    return { status, body: { outcome, executionId: runExecutionId, error, counts: { ...progress } }, ...(options.skippedAtLimit ? { skippedAtLimit: true } : {}) };
+  };
   try {
+    client = await pool.connect();
     const profileResult = await client.query('SELECT profile_json FROM profiles WHERE user_id = $1', [userId]);
     const profile = profileResult.rows[0]?.profile_json;
-    if (!profile) return { status: 409, body: { error: 'Save your profile before you run your week.' } };
-    if (!profile.facts || profile.facts.filter(Boolean).length < 2) return { status: 409, body: { error: 'Add at least two profile facts, then save your profile.' } };
+    if (!profile) return await failureResult(409, 'Save your profile before you run your week.');
+    if (!profile.facts || profile.facts.filter(Boolean).length < 2) return await failureResult(409, 'Add at least two profile facts, then save your profile.');
     if (!profile.geography?.country || !profile.geography?.region || !profile.geography?.city) {
-      return { status: 409, body: { error: 'Add your country, region, and city to your profile before the run.' } };
+      return await failureResult(409, 'Add your country, region, and city to your profile before the run.');
     }
-    if (!configReady()) return { status: 503, body: { error: 'The AI provider is not set up yet.' } };
+    if (!configReady()) return await failureResult(503, 'The run cannot start because its AI service is not set up. Ask an administrator to check the setup.');
 
     const userToolsResult = await client.query(`SELECT name,level FROM user_tools WHERE user_id=$1
       ORDER BY CASE level WHEN 'expert' THEN 1 WHEN 'understands' THEN 2 ELSE 3 END,name_key LIMIT 12`, [userId]);
@@ -653,6 +666,7 @@ async function runForUser(userId, trigger) {
     for (let index = 0; index < topicSeeds.length; index += 1) {
       searchTasks.push({ topic: topicSeeds[index], geography: geo[index % geo.length] });
     }
+    progress.searchesAttempted = searchTasks.length;
     const searchQueries = searchTasks.map(({ topic, geography }) => `${topic} ${geography.query} when:7d`);
     let failedQueries = 0;
     const articleLists = await Promise.all(searchTasks.map(async ({ topic, geography }) => {
@@ -671,11 +685,20 @@ async function runForUser(userId, trigger) {
     const articles = [...new Map(articleLists.flat().map((item) => [item.link, item])).values()]
       .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 80);
     const coveredGeos = [...new Set(articles.map((article) => geo.find((entry) => entry.query === article.geography)?.label).filter(Boolean))];
+    Object.assign(progress, { searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length });
     if (articles.length < 8 || coveredGeos.length < 3) {
       console.log(`Run pool short: articles=${articles.length} geographies=${coveredGeos.length} failedQueries=${failedQueries}`);
-      return { status: 503, body: { error: 'There are not enough recent articles across three places this week. Try again later.', pool: { articles: articles.length, geographies: coveredGeos.length, failedQueries } } };
+      await writeRunDiagnostic(pool, {
+        id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
+        articles: articles.length, candidates: 0, valid: 0, dropCounts: {}, outcome: 'pool_failure',
+        searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
+      });
+      const error = coveredGeos.length < 3
+        ? `We found sources in ${coveredGeos.length} of the 3 places a set needs.`
+        : 'There were not enough recent articles for a set.';
+      return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length } } };
     }
-    if (!hasNoProfileText(searchQueries, profile)) return { status: 500, body: { error: 'The search privacy check did not pass. No search was sent.' } };
+    if (!hasNoProfileText(searchQueries, profile)) return await failureResult(500, 'The search check did not pass. No search was sent. Try again later.');
 
     const activation = await client.query('SELECT graph_weight_enabled FROM run_settings WHERE user_id = $1', [userId]);
     const decisionCount = await currentDecisionCount(client, userId);
@@ -694,9 +717,7 @@ async function runForUser(userId, trigger) {
     } catch (error) { await allowance.query('ROLLBACK').catch(() => {}); throw error; }
     finally { allowance.release(); }
     if (allowanceReached) {
-      const body = { error: 'You have used all 30 runs for this month.' };
-      if (trigger === 'scheduled') return { status: 429, body, skippedAtLimit: true };
-      return { status: 429, body };
+      return await failureResult(429, 'You have used all 30 runs for this month. Wait until next month to run again.', { skippedAtLimit: trigger === 'scheduled' });
     }
     if (opensWindow) {
       await pool.query(`UPDATE run_settings SET window_start = $2, next_run_at = $3, updated_at = now() WHERE user_id = $1`, [userId, weekStart, nextRunAt]);
@@ -719,7 +740,7 @@ async function runForUser(userId, trigger) {
       articles: articles.map((article, index) => ({ index, title: article.title, publisher: article.publisher, date: article.date, geography: article.geography })),
     };
     if (Buffer.byteLength(JSON.stringify(userPayload), 'utf8') > maxRunInputChars) {
-      return { status: 413, body: { error: 'The saved profile and source list are too large for one weekly run.' } };
+      return await failureResult(413, 'The saved profile and source list are too large for one weekly run. Ask an administrator to review the run size.');
     }
     const merged = new Map();
     const attemptReports = [];
@@ -774,6 +795,7 @@ async function runForUser(userId, trigger) {
       const validLanes = Object.fromEntries(laneNames.map((lane) => [lane, validated.problems.filter((item) => item.lane === lane).length]));
       const log = { attempt, articles: articles.length, candidates: candidates.length, valid: validated.problems.length, dropped: candidates.length - validated.problems.length, drops: validated.drops, qualityDrops: validated.qualityDrops, checkCalls: validated.checkCalls, badRefs: validated.badRefs.slice(0, 5), merged: merged.size, lanes: validLanes, lanePass: withinTargetMix(validLanes, validated.problems.length, settings.profile_share), geographyCount: new Set(validated.problems.map((item) => item.geography)).size };
       attemptReports.push(log);
+      Object.assign(progress, { candidates: log.candidates, valid: log.valid, dropCounts: { ...log.drops, ...log.qualityDrops } });
       const floorPassed = selected.length >= 8 && geosNow.size >= 3;
       const outcome = floorPassed ? 'floor_passed' : selected.length < 8 && geosNow.size < 3 ? 'problem_and_place_floor' : selected.length < 8 ? 'valid_problem_floor' : 'three_place_floor';
       await writeRunDiagnostic(pool, {
@@ -789,7 +811,7 @@ async function runForUser(userId, trigger) {
     const problems = selection.problems;
     if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < 3) {
       const lastAttempt = attemptReports.at(-1);
-      return { status: 502, body: { error: 'The source set did not make eight valid problems across three places.', attempts: attemptReports,
+      return { status: 502, body: { outcome: 'floor_failure', executionId: runExecutionId, error: 'The run did not reach 8 valid problems across 3 places. Try again later.', counts: { searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: lastAttempt?.candidates || 0, valid: lastAttempt?.valid || 0, dropCounts: { ...(lastAttempt?.drops || {}), ...(lastAttempt?.qualityDrops || {}) } }, attempts: attemptReports,
         lastAttempt: lastAttempt ? { candidates: lastAttempt.candidates, valid: lastAttempt.valid, dropCounts: { ...lastAttempt.drops, ...lastAttempt.qualityDrops } } : null } };
     }
     const lanes = Object.fromEntries(laneNames.map((lane) => [lane, problems.filter((item) => item.lane === lane).length]));
@@ -857,14 +879,14 @@ async function runForUser(userId, trigger) {
       attempts: attemptReports,
       dropCounts: qualityDrops,
     };
-    return { status: 201, body: { report } };
+    return { status: 201, body: { outcome: 'set_saved', executionId: runExecutionId, counts: { searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: attemptReports.reduce((sum, item) => sum + item.candidates, 0), valid: problems.length, dropCounts: qualityDrops }, report } };
   } catch (error) {
     if (transactionOpen) await client.query('ROLLBACK').catch(() => {});
-    if (error.code === '23505') return { status: 409, body: { error: 'The set could not be saved.' } };
-    if (error.status) return { status: error.status, body: { error: error.message } };
-    throw error;
+    const status = error.code === '23505' ? 409 : (error.status || 500);
+    const message = error.code === '23505' ? 'The set could not be saved. Try the run again later.' : 'The run could not finish. Try again later.';
+    return await failureResult(status, message);
   } finally {
-    client.release();
+    client?.release();
   }
 }
 
