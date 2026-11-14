@@ -94,6 +94,8 @@ console.log('P4 PASS: non-stored tool mislabeled as yours_expert still drops wit
 assert.match(server, /g1=\$\{log\.qualityDrops\.g1\} g2=\$\{log\.qualityDrops\.g2\} g3=\$\{log\.qualityDrops\.g3\} g4=\$\{log\.qualityDrops\.g4\} shape=\$\{log\.qualityDrops\.shape\}/);
 assert.match(server, /JSON\.stringify\(\{ attempts: attemptReports[\s\S]*qualityDrops \}\)/);
 assert.deepEqual(JSON.parse(JSON.stringify(context.quality.readQualityDropCounts('{"attempts":[]}'))), {});
+const storedQualityReason = JSON.stringify({ qualityDrops: { g1: 1, g2: 2, g3: 3, g4: 4, shape: 5 } });
+assert.deepEqual(JSON.parse(JSON.stringify(context.quality.readQualityDropCounts(storedQualityReason))), { g1: 1, g2: 2, g3: 3, g4: 4, shape: 5 });
 assert.match(app, /dropLine\.hidden = !Object\.keys\(dropCounts\)\.length/);
 console.log('P5 PASS: attempt and stored reason carry separate quality fields; old reason hides the report line without error.');
 
