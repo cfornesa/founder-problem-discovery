@@ -1275,6 +1275,8 @@ async function onRun() {
       new Promise((_, reject) => { runTimer = setTimeout(() => reject(new DOMException('Run timed out.', 'TimeoutError')), 180000); }),
     ]);
     savedSetReceived = true;
+    elements.run.textContent = 'Run a new set';
+    showNotice('Your new set is ready. Ratings save when you choose them.');
     const report = result.report;
     $('#week-state').textContent = `Set of ${report.weekStart} · version ${report.version}`;
     latestWeek = {

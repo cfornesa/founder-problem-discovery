@@ -135,11 +135,28 @@ assert.match(app, /showNotice\('Your new set is ready\. Ratings save when you ch
 const renderStart = app.indexOf('function renderWeek(');
 const renderEnd = app.indexOf('\nfunction ', renderStart + 12);
 assert.doesNotMatch(app.slice(renderStart, renderEnd), /outcome|failure surface/);
+const saveStart = server.indexOf("await client.query('COMMIT');", server.indexOf('const id = crypto.randomUUID();'));
+const successReturn = server.indexOf("outcome: 'set_saved'", saveStart);
+assert.ok(saveStart > 0 && successReturn > saveStart, 'success response follows the existing transactional save');
+context.elements.cards = { replaceChildren() {} };
+context.showReport = () => {};
+context.loadWeekList = async () => {};
+context.loadSettings = async () => {};
+context.renderWeek = () => {};
+context.refreshQueue = async () => {};
+const savedReport = { weekId: 'fixture-week', weekStart: '2026-11-14', version: 1, count: 8, problems: [], lanes: { Novel: 3, Interest: 3, Project: 2 }, geographies: ['Chicago', 'Osaka', 'Lima'], profileTextInSearchQueries: false, attempts: [], dropCounts: {} };
+let successRequest = 0;
+context.request = async () => successRequest++ === 0
+  ? { outcome: 'set_saved', executionId: 'fixture-success', counts: { candidates: 8, valid: 8 }, report: savedReport }
+  : { week: { week_start: '2026-11-14', version: 1, state: 'partial' } };
+await context.onRun();
+assert.match(notice.textContent, /Your new set is ready/);
+assert.equal(runButton.textContent, 'Run a new set');
 const eraseStart = server.indexOf("app.delete('/api/me/data'");
 const eraseEnd = server.indexOf("app.post('/api/profile/loop'", eraseStart);
 assert.match(server.slice(eraseStart, eraseEnd), /DELETE FROM run_diagnostics WHERE user_id=\$1/);
 assert.match(app, /outcome\.outcome === 'pool_failure'/);
 assert.match(app, /outcome\.outcome === 'floor_failure'/);
 assert.doesNotMatch(app, /The request did not finish\. Try again later\./);
-console.log('R7 PASS: saved-set response path and prior-set render path remain in place; old sets receive no run notice code.');
+console.log('R7 PASS: mocked saved-set response reaches the existing success surface after the server save transaction; old sets receive no run notice code.');
 console.log('R9 PASS: proof source covers the named server, schema, and client paths; run npm check separately.');
