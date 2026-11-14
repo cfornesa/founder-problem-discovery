@@ -1,4 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
+const profileTemplate = `Short summary:\n[Write a few lines]\n\nSkills:\n[One fact per line]\n\nWork history:\n[One role or fact per line]\n\nEducation:\n[One fact per line]\n\nTraits:\n[One trait per line]\n\nInterests:\n[One interest per line]\n\nProjects:\n[One project per line]\n\nLimits:\n[One limit per line]\n\nPlaces:\n[Country, region, or city]\n\nTools:\n[One tool per line, with level: want to learn, understands, or expert]\n\nPurposes:\n[Career or income, learning or study, fun, and/or community]\n\nLeave out passwords and private facts about other people.`;
 const elements = {
   signIn: $('#sign-in-view'), app: $('#app-view'), profileStart: $('#profile-start'), profileEdit: $('#profile-edit'),
   week: $('#week-view'), source: $('#profile-source'), draft: $('#make-draft'), notice: $('#notice'), cards: $('#cards'),
@@ -59,6 +60,7 @@ function showView(name) {
 
 let projectsCache=[];
 const projectFilters={tag:'',stage:'',tool:''};
+let profileForEdit = null;
 const projectStageLabels={ideation:'Ideation',prototype:'Prototype',production:'Production',paused:'Paused',completed:'Completed'};
 function filterProjects(items,filters){return items.filter(x=>(!filters.tag||x.tags.includes(filters.tag))&&(!filters.stage||x.stage===filters.stage)&&(!filters.tool||x.tools.some(t=>t.name===filters.tool)));}
 function shouldShowProjectsOffer(savedThisSession,seen){return Boolean(savedThisSession&&!seen);}
@@ -1224,14 +1226,36 @@ function showReport(week) {
 async function onDraft() {
   const text = elements.source.value.trim();
   if (!text) return showNotice('Paste your profile text first.');
+  const resultLine = $('#profile-draft-result');
+  resultLine.hidden = true;
   elements.draft.disabled = true;
-  elements.draft.textContent = 'Making your draft…';
+  elements.draft.textContent = 'Reading your overview…';
   try {
     const result = await request('/api/profile/draft', { method: 'POST', body: JSON.stringify({ text }) });
+    if (result.outcome === 'cap_reached') {
+      resultLine.textContent = result.limitType === 'monthly_ai_usage'
+        ? `You have reached this month's AI use limit. You used ${result.callsUsed} of ${result.cap} profile reads. Try again next month.`
+        : `You have reached the monthly profile limit. ${result.callsUsed} of ${result.cap} reads have been used. Try again next month.`;
+      resultLine.hidden = false;
+      showNotice(resultLine.textContent);
+      return;
+    }
+    if (result.outcome === 'provider_error') {
+      resultLine.textContent = 'There was a reading error. Your overview is still here. Please try again.';
+      resultLine.hidden = false;
+      showNotice(resultLine.textContent);
+      return;
+    }
+    if (result.outcome === 'empty_output') {
+      resultLine.textContent = 'We could not read that overview. Your text is still here. Try again, or use the template above to organize it.';
+      resultLine.hidden = false;
+      showNotice(resultLine.textContent);
+      return;
+    }
     showProfileEditor(result.draft, text);
     showNotice('Check and edit the draft. It is not saved yet.');
   } catch (error) { showNotice(error.message); }
-  finally { elements.draft.disabled = false; elements.draft.textContent = 'Make my draft'; }
+  finally { elements.draft.disabled = false; elements.draft.textContent = 'Read my overview'; }
 }
 
 async function onSaveProfile(event) {
@@ -1402,7 +1426,11 @@ async function setup() {
       edit.addEventListener('click', async () => {
         try {
           const data = await request('/api/me');
-          showProfileEditor(data.profile || {});
+          profileForEdit = data.profile || {};
+          elements.profileStart.hidden = false;
+          elements.profileEdit.hidden = true;
+          elements.profileView.hidden = true;
+          elements.week.hidden = true;
         } catch (error) { showNotice(error.message); }
       });
       $('.account-row').prepend(edit);
@@ -1414,6 +1442,20 @@ async function setup() {
   await refresh();
   clerk.addListener(() => refresh());
   $('#sign-out').addEventListener('click', () => clerk.signOut());
+  $('#profile-template').value = profileTemplate;
+  $('#profile-path-form').addEventListener('click', () => {
+    showProfileEditor(profileForEdit || {});
+    showNotice('Fill in the fields, then save your profile.');
+  });
+  $('#profile-path-overview').addEventListener('click', () => {
+    $('#profile-source').value = '';
+    $('#profile-overview-path').hidden = false;
+    $('#profile-source').focus();
+  });
+  $('#copy-profile-template').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(profileTemplate); showNotice('Template copied.'); }
+    catch { showNotice('Copy is not available here. Select and copy the template text.'); }
+  });
   elements.draft.addEventListener('click', onDraft);
   $('#profile-form').addEventListener('submit', onSaveProfile);
   $('#edit-source').addEventListener('click', () => {
