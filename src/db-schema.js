@@ -197,6 +197,17 @@ async function ensureSchema(pool) {
       actual_usd numeric(12,6) NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, month_start)
     );
+    CREATE TABLE IF NOT EXISTS profile_draft_log (
+      id text PRIMARY KEY,
+      user_id text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      outcome_class text NOT NULL CHECK (outcome_class IN ('proposals','cap_reached','provider_error','empty_output')),
+      calls_used integer NOT NULL,
+      call_cap integer NOT NULL,
+      facts_proposed integer NOT NULL DEFAULT 0,
+      tools_proposed integer NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS profile_draft_log_user_created_idx ON profile_draft_log(user_id, created_at, id);
     CREATE TABLE IF NOT EXISTS run_diagnostics (
       id text PRIMARY KEY,
       user_id text NOT NULL,
