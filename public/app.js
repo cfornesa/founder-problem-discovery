@@ -464,9 +464,9 @@ async function request(path, options = {}) {
   const response = await fetch(path, { ...options, headers, credentials: 'same-origin' });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const poolFacts = result.pool ? ` Pool: ${result.pool.articles} articles across ${result.pool.geographies} places; ${result.pool.failedQueries} of 12 searches failed.` : '';
-    const error = new Error((result.error || 'The request did not finish. Try again.') + poolFacts);
+    const error = new Error(result.error || 'The run could not finish. Try again later.');
     error.lastAttempt = result.lastAttempt || null;
+    error.outcome = result;
     throw error;
   }
   return result;
@@ -1265,9 +1265,18 @@ async function onRun() {
   if (!savedProfile) return showNotice('Save your profile before you run a new set.');
   elements.run.disabled = true;
   elements.run.textContent = 'Finding problems for your new set…';
-  showNotice('This can take a few minutes. Keep this page open.');
+  showNotice('Your run is starting. This may take up to 3 minutes.');
+  const clientTimeout = AbortSignal.timeout(180000);
+  let runTimer;
+  let savedSetReceived = false;
   try {
-    const result = await request('/api/run', { method: 'POST', body: '{}' });
+    const result = await Promise.race([
+      request('/api/run', { method: 'POST', body: '{}', signal: clientTimeout }),
+      new Promise((_, reject) => { runTimer = setTimeout(() => reject(new DOMException('Run timed out.', 'TimeoutError')), 180000); }),
+    ]);
+    savedSetReceived = true;
+    elements.run.textContent = 'Run a new set';
+    showNotice('Your new set is ready. Ratings save when you choose them.');
     const report = result.report;
     $('#week-state').textContent = `Set of ${report.weekStart} · version ${report.version}`;
     latestWeek = {
@@ -1304,10 +1313,49 @@ async function onRun() {
     await refreshQueue();
     showNotice('Your new set is ready. Ratings save when you choose them.');
   } catch (error) {
-    showNotice(error.message);
-    showLastAttemptNotice(elements.notice, error.lastAttempt);
+    if (savedSetReceived) {
+      showNotice('Your new set is ready. Ratings save when you choose them.');
+      elements.run.disabled = false;
+      elements.run.textContent = 'Run a new set';
+      return;
+    }
+    const outcome = error.outcome || {};
+    let reason = outcome.error;
+    if (error.name === 'TimeoutError' || error.name === 'AbortError' || !outcome.outcome) {
+      reason = 'The server did not give an answer. Check your connection, then try the run again.';
+    }
+    if (outcome.outcome === 'pool_failure') {
+      const counts = outcome.counts || {};
+      const searchReason = counts.searchesFailed > 0
+        ? `${counts.searchesFailed} of ${counts.searchesAttempted} searches failed. The run needs recent sources.`
+        : '';
+      const placeReason = counts.places < 3
+        ? `We found sources in ${counts.places} of the 3 places a set needs.`
+        : '';
+      reason = [placeReason, searchReason].filter(Boolean).join(' ')
+        || 'There were not enough recent articles for a set. Try again later.';
+      if (!/try again|wait|ask an administrator/i.test(reason)) reason += ' Try again later.';
+    }
+    if (outcome.outcome === 'floor_failure') {
+      const counts = outcome.counts || {};
+      const problemReason = counts.valid < 8
+        ? `The run found ${counts.valid || 0} valid problems. A set needs 8.`
+        : '';
+      const placeReason = counts.places < 3
+        ? `The run found sources in ${counts.places || 0} of the 3 places a set needs.`
+        : '';
+      reason = [problemReason, placeReason, 'Try again later.'].filter(Boolean).join(' ');
+    }
+    showNotice(reason || 'The server did not give an answer. Check your connection, then try the run again.');
+    if (outcome.outcome === 'pool_failure' && outcome.counts) {
+      const counts = outcome.counts;
+      elements.notice.append(document.createElement('br'), document.createTextNode(`Last attempt: ${counts.searchesFailed} of ${counts.searchesAttempted} searches failed, ${counts.articles} articles, ${counts.places} places.`));
+    }
+    showLastAttemptNotice(elements.notice, outcome.lastAttempt || error.lastAttempt);
     elements.run.disabled = false;
     elements.run.textContent = 'Run a new set';
+  } finally {
+    clearTimeout(runTimer);
   }
 }
 

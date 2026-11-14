@@ -208,8 +208,14 @@ async function ensureSchema(pool) {
       valid integer NOT NULL,
       drop_counts jsonb NOT NULL,
       outcome text NOT NULL,
+      searches_attempted integer NOT NULL DEFAULT 0,
+      searches_failed integer NOT NULL DEFAULT 0,
+      places_found integer NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS searches_attempted integer NOT NULL DEFAULT 0;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS searches_failed integer NOT NULL DEFAULT 0;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS places_found integer NOT NULL DEFAULT 0;
     CREATE INDEX IF NOT EXISTS run_diagnostics_user_created_idx ON run_diagnostics(user_id, created_at, id);
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
