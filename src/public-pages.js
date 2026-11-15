@@ -22,15 +22,23 @@ export async function readPublicPortfolio(db, handle) {
     db.query('SELECT question_code,answer_text,position FROM public_profile_answers WHERE user_id=$1 ORDER BY position', [row.user_id]),
     db.query("SELECT id,title,description,stage,website_url,video_url,video_kind,public_slug,portfolio_order,created_at FROM projects WHERE user_id=$1 AND visibility='public' ORDER BY portfolio_order ASC NULLS LAST,created_at ASC", [row.user_id]),
   ]);
+  const [profileLinks, profilePhoto] = await Promise.all([
+    db.query("SELECT label,url FROM owner_links WHERE user_id=$1 AND owner_kind='profile' AND owner_id=$1 ORDER BY position", [row.user_id]),
+    db.query("SELECT alt_text FROM owner_photos WHERE user_id=$1 AND owner_kind='profile' AND owner_id=$1", [row.user_id]),
+  ]);
   const items = [];
   for (const project of projects.rows) {
     const [tags, tools] = await Promise.all([
       db.query('SELECT name FROM project_tags WHERE project_id=$1 ORDER BY position', [project.id]),
       db.query('SELECT pt.name,ut.level FROM project_tools pt LEFT JOIN user_tools ut ON ut.user_id=$1 AND ut.name_key=pt.tool_key WHERE pt.project_id=$2 ORDER BY pt.position', [row.user_id, project.id]),
     ]);
-    items.push({ ...project, tags: tags.rows.map(x => x.name), tools: tools.rows });
+    const [links, photo] = await Promise.all([
+      db.query("SELECT label,url FROM owner_links WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2 ORDER BY position", [row.user_id,project.id]),
+      db.query("SELECT alt_text FROM owner_photos WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2", [row.user_id,project.id]),
+    ]);
+    items.push({ ...project, tags: tags.rows.map(x => x.name), tools: tools.rows, links: links.rows, photo: photo.rows[0] || null });
   }
-  return { ...row, answers: answers.rows, projects: items };
+  return { ...row, answers: answers.rows, projects: items, links: profileLinks.rows, photo: profilePhoto.rows[0] || null };
 }
 
 export async function readPublicProject(db, handle, slug) {
@@ -61,7 +69,9 @@ function projectMarkup(project, handle, full = false) {
   const description = full || project.description ? `<p>${esc(project.description)}</p>` : '';
   const website = href(project.website_url); const tags = project.tags.map(tag => `<a class="tag" href="?tag=${encodeURIComponent(tag)}">${esc(tag)}</a>`).join(' ');
   const tools = project.tools.map(tool => `${esc(tool.name)}${tool.level ? ` (${esc(levelWords[tool.level] || tool.level)})` : ''}`).join(', ');
-  return `<article>${title}<p>${esc(stageWords[project.stage] || project.stage)}</p>${description}${tools ? `<p>Tools: ${tools}</p>` : ''}${tags ? `<p>Tags: ${tags}</p>` : ''}${website ? `<p><a rel="nofollow noopener" href="${esc(website)}">Website</a></p>` : ''}${videoMarkup(project)}</article>`;
+  const extraLinks = (project.links || []).map(item => { const url=href(item.url); return url ? `<a rel="nofollow noopener" href="${esc(url)}">${esc(item.label)}</a>` : ''; }).join(' ');
+  const photo = project.photo ? `<img src="/media/project/${encodeURIComponent(project.id)}" alt="${esc(project.photo.alt_text)}" style="max-width:100%;height:auto">` : '';
+  return `<article>${title}${photo}<p>${esc(stageWords[project.stage] || project.stage)}</p>${description}${tools ? `<p>Tools: ${tools}</p>` : ''}${tags ? `<p>Tags: ${tags}</p>` : ''}${website ? `<p><a rel="nofollow noopener" href="${esc(website)}">Website</a></p>` : ''}${extraLinks ? `<p>${extraLinks}</p>` : ''}${videoMarkup(project)}</article>`;
 }
 function page(profile, title, content) {
   const name = profile.display_name || profile.handle;
@@ -71,7 +81,9 @@ function page(profile, title, content) {
 export function renderNotFound() { return notFound; }
 export function renderPortfolio(profile, tag = '') {
   const name = profile.display_name || profile.handle; let projects = profile.projects;
-  const content = [`<header><h1>${esc(name)}</h1>${profile.short_bio ? `<p>${esc(profile.short_bio)}</p>` : ''}${href(profile.website_url) ? `<p><a href="${esc(href(profile.website_url))}">Website</a></p>` : ''}${profile.long_bio ? `<p>${esc(profile.long_bio)}</p>` : ''}</header>`];
+  const profileLinks = (profile.links || []).map(item => {const url=href(item.url);return url?`<a rel="nofollow noopener" href="${esc(url)}">${esc(item.label)}</a>`:''}).join(' ');
+  const profilePhoto = profile.photo ? `<img src="/media/profile/${encodeURIComponent(profile.user_id)}" alt="${esc(profile.photo.alt_text)}" style="max-width:100%;height:auto">` : '';
+  const content = [`<header><h1>${esc(name)}</h1>${profilePhoto}${profile.short_bio ? `<p>${esc(profile.short_bio)}</p>` : ''}${href(profile.website_url) ? `<p><a href="${esc(href(profile.website_url))}">Website</a></p>` : ''}${profileLinks ? `<p>${profileLinks}</p>` : ''}${profile.long_bio ? `<p>${esc(profile.long_bio)}</p>` : ''}</header>`];
   const answers = profile.answers.filter(a => a.answer_text.trim() && questionBank[a.question_code]);
   if (answers.length) content.push(`<section><h2>A little more</h2>${answers.map(a => `<p><strong>${esc(questionBank[a.question_code])}</strong><br>${esc(a.answer_text)}</p>`).join('')}</section>`);
   if (tag) { projects = projects.filter(p => p.tags.includes(tag)); content.push(`<p>Showing projects tagged “${esc(tag)}”. <a href="/vision/@${encodeURIComponent(profile.handle)}">Clear filter</a></p>`); }

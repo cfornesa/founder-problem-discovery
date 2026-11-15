@@ -14,6 +14,7 @@ import { toolLevels, optionToolRelations, toolNameKey, validateToolFinds, propos
 import { listProjects, getProject, saveProject, deleteProject, optionIsKept, startProjectFromOption } from './projects.js';
 import { readPublicPortfolio, readPublicProject, renderPortfolio, renderPublicProject, renderNotFound } from './public-pages.js';
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
+import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -290,7 +291,7 @@ if (!(process.env.NODE_ENV !== 'production' && process.env.ALLOW_LOCAL_TEST_USER
   app.use(clerkMiddleware());
 }
 app.use(setSecurityHeaders);
-app.use(express.json({ limit: '256kb' }));
+app.use(express.json({ limit: '8mb' }));
 
 app.get('/config.js', (_req, res) => {
   const config = {
@@ -329,6 +330,7 @@ function publicProfileShape(row, answers=[]) { return {handle:row?.handle??null,
 app.get('/api/public-profile', requireDb, requireUser, async(req,res,next)=>{try{const [p,a]=await Promise.all([pool.query('SELECT handle,display_name,short_bio,long_bio,website_url,is_public FROM public_profiles WHERE user_id=$1',[req.userId]),pool.query('SELECT question_code,answer_text,position FROM public_profile_answers WHERE user_id=$1 ORDER BY position',[req.userId])]);res.json(publicProfileShape(p.rows[0],a.rows));}catch(error){next(error);}});
 app.put('/api/public-profile', sameOrigin, requireDb, requireUser, async(req,res,next)=>{
   const body=req.body||{};const shortBio=String(body.shortBio??'');const longBio=String(body.longBio??'');const website=String(body.websiteUrl??'').trim();
+  const extraLinks=await pool.query("SELECT count(*)::int AS count FROM owner_links WHERE user_id=$1 AND owner_kind='profile' AND owner_id=$1",[req.userId]);if(Number(extraLinks.rows[0]?.count||0)+(website?1:0)>5)return res.status(400).json({error:'A profile can have at most five links, including its main website.'});
   if(shortBio.length>160)return res.status(400).json({error:'A short bio can hold at most 160 characters.'});if(longBio.length>1000)return res.status(400).json({error:'A long bio can hold at most 1000 characters.'});
   if(website){try{const u=new URL(website);if(!['http:','https:'].includes(u.protocol))throw 0;}catch{return res.status(400).json({error:'That website is not a link.'});}}
   let handle=String(body.handle??'').trim().toLowerCase()||null;if(handle&&!/^[\p{L}\p{N}][\p{L}\p{N}_-]{2,29}$/u.test(handle))return res.status(400).json({error:'That handle cannot be used. Use 3 to 30 letters, numbers, underscores, or hyphens, and start with a letter or a number.'});if(handle&&reservedHandles.has(handle))return res.status(400).json({error:'That word is reserved for the site.'});
@@ -345,6 +347,37 @@ app.put('/api/projects/:id', sameOrigin, requireDb, requireUser, async (req,res,
 app.delete('/api/projects/:id', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{if(!await deleteProject(pool,req.userId,req.params.id))return res.status(404).json({error:'This project was not found.'});res.json({deleted:true});}catch(error){next(error);}});
 app.post('/api/projects/offer/seen', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{await pool.query('UPDATE profiles SET projects_offer_seen=true WHERE user_id=$1',[req.userId]);res.json({projectsOfferSeen:true});}catch(error){next(error);}});
 app.post('/api/projects/from-option', sameOrigin, requireDb, requireUser, async (req,res,next)=>{try{const result=await startProjectFromOption(pool,req.userId,String(req.body?.optionId||''));if(result.notFound)return res.status(404).json({error:'That idea was not found.'});if(result.notKept)return res.status(400).json({error:'That idea is not kept.'});res.status(result.created?201:200).json(result);}catch(error){next(error);}});
+
+app.get('/api/owner-links/:kind/:id', requireDb, requireUser, async(req,res,next)=>{try{
+  const {kind}=req.params;const id=kind==='profile'&&req.params.id==='me'?req.userId:req.params.id;if(!['profile','project'].includes(kind))return res.status(400).json({error:'Choose a profile or project.'});
+  if(kind==='profile'&&id!==req.userId)return res.status(404).json({error:'This page was not found.'});
+  let legacyCount=0;
+  if(kind==='profile'){const p=await pool.query('SELECT website_url FROM public_profiles WHERE user_id=$1',[id]);legacyCount= p.rows[0]?.website_url?1:0;}
+  if(kind==='project'){const owned=await pool.query('SELECT website_url,video_url FROM projects WHERE id=$1 AND user_id=$2',[id,req.userId]);if(!owned.rowCount)return res.status(404).json({error:'This project was not found.'});legacyCount=[owned.rows[0].website_url,owned.rows[0].video_url].filter(Boolean).length;}
+  res.json({links:await listOwnerLinks(pool,req.userId,kind,id),legacyCount});
+}catch(e){next(e);}});
+app.post('/api/owner-links/:kind/:id',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{
+  const {kind}=req.params;const id=kind==='profile'&&req.params.id==='me'?req.userId:req.params.id;if(!['profile','project'].includes(kind))return res.status(400).json({error:'Choose a profile or project.'});let legacy=0;
+  if(kind==='profile'){if(id!==req.userId)return res.status(404).json({error:'This page was not found.'});const p=await pool.query('SELECT website_url FROM public_profiles WHERE user_id=$1',[req.userId]);legacy=p.rows[0]?.website_url?1:0;}
+  else{const p=await pool.query('SELECT website_url,video_url FROM projects WHERE id=$1 AND user_id=$2',[id,req.userId]);if(!p.rowCount)return res.status(404).json({error:'This project was not found.'});legacy=[p.rows[0].website_url,p.rows[0].video_url].filter(Boolean).length;}
+  res.status(201).json({link:await saveLink(pool,req.userId,kind,id,req.body,legacy)});
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
+app.delete('/api/owner-links/:linkId',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const d=await pool.query('DELETE FROM owner_links WHERE id=$1 AND user_id=$2 RETURNING id',[req.params.linkId,req.userId]);if(!d.rowCount)return res.status(404).json({error:'This link was not found.'});res.json({deleted:true});}catch(e){next(e);}});
+app.post('/api/owner-photos/:kind/:id',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{
+  const {kind}=req.params;const id=kind==='profile'&&req.params.id==='me'?req.userId:req.params.id;if(!['profile','project'].includes(kind))return res.status(400).json({error:'Choose a profile or project.'});
+  if(kind==='profile'&&id!==req.userId)return res.status(404).json({error:'This page was not found.'});if(kind==='project'){const q=await pool.query('SELECT 1 FROM projects WHERE id=$1 AND user_id=$2',[id,req.userId]);if(!q.rowCount)return res.status(404).json({error:'This project was not found.'});}
+  await savePhoto(pool,req.userId,kind,id,req.body);res.json({saved:true});
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
+app.delete('/api/owner-photos/:kind/:id',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const {kind}=req.params;const id=kind==='profile'&&req.params.id==='me'?req.userId:req.params.id;res.json({deleted:await removePhoto(pool,req.userId,kind,id)});}catch(e){next(e);}});
+app.get('/api/owner-photos/:kind/:id',requireDb,requireUser,async(req,res,next)=>{try{const {kind}=req.params;const id=kind==='profile'&&req.params.id==='me'?req.userId:req.params.id;const q=await pool.query('SELECT alt_text FROM owner_photos WHERE owner_kind=$1 AND owner_id=$2 AND user_id=$3',[kind,id,req.userId]);res.json({photo:q.rows[0]||null});}catch(e){next(e);}});
+app.get('/media/:kind/:id',requireDb,async(req,res,next)=>{try{
+  const {kind}=req.params;const auth=getAuth(req);const id=kind==='profile'&&req.params.id==='me'?auth.userId:req.params.id;if(!['profile','project'].includes(kind))return res.sendStatus(404);
+  const row=await readPhoto(pool,kind,id);if(!row)return res.sendStatus(404);let profilePublic=false,projectPublic=false;
+  if(kind==='profile'){const pub=await pool.query('SELECT is_public FROM public_profiles WHERE user_id=$1',[row.user_id]);profilePublic=Boolean(pub.rows[0]?.is_public);}
+  else{const pub=await pool.query(`SELECT p.visibility,pp.is_public FROM projects p LEFT JOIN public_profiles pp ON pp.user_id=p.user_id WHERE p.id=$1 AND p.user_id=$2`,[id,row.user_id]);projectPublic=pub.rows[0]?.visibility==='public';profilePublic=pub.rows[0]?.is_public===true;}
+  if(!canReadPhoto({ownerId:row.user_id,viewerId:auth.userId,kind,profilePublic,projectPublic}))return res.sendStatus(404);
+  res.setHeader('Content-Type',row.mime_type);res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.send(row.bytes);
+}catch(e){next(e);}});
 
 async function deleteProblemRows(client, userId, problemIds) {
   if (!problemIds.length) return;
@@ -414,6 +447,7 @@ app.delete('/api/me/data', sameOrigin, requireDb, requireUser, async (req,res,ne
     await client.query('DELETE FROM problems WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM weeks WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM projects WHERE user_id=$1', [req.userId]);
+    await deleteUserAssets(client, req.userId);
     await client.query('DELETE FROM tool_proposals WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM user_tools WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM profile_followups WHERE user_id=$1', [req.userId]);
@@ -1950,7 +1984,7 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
   } catch (error) { next(error); }
 });
 
-app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
+app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
 app.use('/api', (_req, res) => res.status(404).json({ error: 'That action is not available.' }));
 app.use(express.static(path.join(root, 'public'), { index: 'index.html', maxAge: 0 }));
 

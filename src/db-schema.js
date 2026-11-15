@@ -40,6 +40,19 @@ async function ensureSchema(pool) {
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now()
     );
+    CREATE TABLE IF NOT EXISTS owner_links (
+      id text PRIMARY KEY, user_id text NOT NULL, owner_kind text NOT NULL CHECK (owner_kind IN ('profile','project')),
+      owner_id text NOT NULL, label text NOT NULL CHECK (char_length(label) BETWEEN 1 AND 30),
+      url text NOT NULL, position integer NOT NULL CHECK (position BETWEEN 1 AND 5),
+      UNIQUE(owner_kind,owner_id,position)
+    );
+    CREATE INDEX IF NOT EXISTS owner_links_user_idx ON owner_links(user_id,owner_kind,owner_id);
+    CREATE TABLE IF NOT EXISTS owner_photos (
+      id text PRIMARY KEY, user_id text NOT NULL, owner_kind text NOT NULL CHECK (owner_kind IN ('profile','project')),
+      owner_id text NOT NULL, mime_type text NOT NULL CHECK (mime_type IN ('image/jpeg','image/png','image/webp')),
+      bytes bytea NOT NULL CHECK (octet_length(bytes) <= 5242880), alt_text text NOT NULL CHECK (char_length(alt_text) BETWEEN 1 AND 500),
+      UNIQUE(owner_kind,owner_id)
+    );
     CREATE TABLE IF NOT EXISTS public_profile_answers (
       id text PRIMARY KEY,
       user_id text NOT NULL REFERENCES public_profiles(user_id) ON DELETE CASCADE,
