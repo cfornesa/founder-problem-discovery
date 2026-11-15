@@ -113,7 +113,8 @@ function requestPinned(url, address) {
   const client = url.protocol === 'https:' ? https : http;
   return new Promise((resolve,reject)=>{
     const hostname=url.hostname.replace(/^\[|\]$/g,'');
-    const request=client.request({protocol:url.protocol,hostname,servername:url.protocol==='https:'?hostname:undefined,port:url.port||undefined,path:`${url.pathname}${url.search}`,method:'GET',headers:{accept:'text/html',host:url.host},lookup:(_host,_options,callback)=>callback(null,address,net.isIP(address)),...(url.protocol==='https:'?{rejectUnauthorized:true,checkServerIdentity:(name,cert)=>tls.checkServerIdentity(hostname,cert)}:{})},response=>{
+    const family=net.isIP(address);
+    const request=client.request({protocol:url.protocol,hostname,servername:url.protocol==='https:'?hostname:undefined,port:url.port||undefined,path:`${url.pathname}${url.search}`,method:'GET',headers:{accept:'text/html',host:url.host},lookup:(_host,options,callback)=>options?.all?callback(null,[{address,family}]):callback(null,address,family),...(url.protocol==='https:'?{rejectUnauthorized:true,checkServerIdentity:(name,cert)=>tls.checkServerIdentity(hostname,cert)}:{})},response=>{
       const chunks=[];response.on('data',chunk=>chunks.push(chunk));response.on('error',reject);response.on('end',()=>{
         const headers=new Headers();for(const [key,value] of Object.entries(response.headers))if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(', '):String(value));
         const body=Buffer.concat(chunks).toString('utf8');resolve({status:response.statusCode||0,ok:(response.statusCode||0)>=200&&(response.statusCode||0)<300,headers,text:async()=>body});
