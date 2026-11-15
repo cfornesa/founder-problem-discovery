@@ -53,3 +53,13 @@ export async function saveInsights(db,userId,projectId,insights,counts) {
     await client.query('COMMIT'); return {ids,counts};
   } catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;} finally{client.release();}
 }
+
+export async function listProjectInsights(db,userId,projectId) {
+  const q=await db.query("SELECT id,kind,text,citations,proposed_change,state,created_at FROM project_insights WHERE project_id=$1 AND user_id=$2 AND state<>'rejected' ORDER BY created_at,id",[projectId,userId]);
+  return q.rows.map(x=>({...x,proposedChange:x.proposed_change}));
+}
+
+export async function rejectProjectInsight(db,userId,projectId,insightId) {
+  const q=await db.query("DELETE FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='proposed' RETURNING id",[insightId,projectId,userId]);
+  return Boolean(q.rowCount);
+}
