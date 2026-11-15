@@ -273,6 +273,13 @@ async function ensureSchema(pool) {
     );
     ALTER TABLE review_acts ADD COLUMN IF NOT EXISTS result jsonb NOT NULL DEFAULT '{}'::jsonb;
     CREATE INDEX IF NOT EXISTS review_acts_user_month_idx ON review_acts(user_id,created_at);
+    CREATE TABLE IF NOT EXISTS website_reviews (
+      id text PRIMARY KEY, user_id text NOT NULL, project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      read_date date NOT NULL, pages jsonb NOT NULL, outcome text NOT NULL,
+      findings jsonb NOT NULL DEFAULT '[]'::jsonb, dismissed boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS website_reviews_user_project_idx ON website_reviews(user_id,project_id,created_at);
     ALTER TABLE ratings ALTER COLUMN interest DROP NOT NULL;
     ALTER TABLE ratings ADD COLUMN IF NOT EXISTS priority integer;
     ALTER TABLE ratings ADD COLUMN IF NOT EXISTS not_me boolean NOT NULL DEFAULT false;

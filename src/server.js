@@ -13,6 +13,7 @@ import { captureDecision, captureChip, captureRating, captureNotMe, decidePropos
 import { toolLevels, optionToolRelations, toolNameKey, validateToolFinds, proposeProfileTools, readUserTools, addManualTool, decideToolProposal } from './tools.js';
 import { listProjects, getProject, saveProject, deleteProject, optionIsKept, startProjectFromOption } from './projects.js';
 import { MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt, assembleProjectInput, normalizeInsights, saveInsights, reserveReviewAct, listProjectInsights, rejectProjectInsight } from './project-improvement.js';
+import { WEBSITE_REVIEW_PAGE_LIMIT, performWebsiteReview, listWebsiteReviews } from './website-review.js';
 import { readPublicPortfolio, readPublicProject, renderPortfolio, renderPublicProject, renderNotFound } from './public-pages.js';
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
 import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
@@ -350,6 +351,16 @@ app.post('/api/projects/:id/insights/:insightId/decision',sameOrigin,requireDb,r
   if(change)await pool.query("UPDATE project_insights SET state='adopted',text=$2,decided_at=now() WHERE id=$1 AND user_id=$3",[insight.id,edited,req.userId]);res.json({accepted:true});
 }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
 app.delete('/api/projects/:id/insights/:insightId',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const q=await pool.query("DELETE FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='adopted' RETURNING id",[req.params.insightId,req.params.id,req.userId]);if(!q.rowCount)return res.status(404).json({error:'This note was not found.'});res.json({deleted:true});}catch(e){next(e);}});
+app.get('/api/projects/:id/website-reviews',requireDb,requireUser,async(req,res,next)=>{try{if(!await getProject(pool,req.userId,req.params.id))return res.status(404).json({error:'This project was not found.'});res.json({reviews:await listWebsiteReviews(pool,req.userId,req.params.id)});}catch(e){next(e);}});
+app.post('/api/projects/:id/website-review',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{
+  const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});
+  if(!project.websiteUrl)return res.status(400).json({error:'Add a website address before you review this site.'});
+  const readDate=new Date().toISOString().slice(0,10);
+  const review=await performWebsiteReview({db:pool,userId:req.userId,projectId:project.id,websiteUrl:project.websiteUrl,project:await assembleProjectInput(pool,req.userId,project),readDate,readOptions:{maxPages:WEBSITE_REVIEW_PAGE_LIMIT},callModel:(system,user,maxTokens,options)=>callForUser(req.userId,'run',system,user,maxTokens,options),reserveAct:()=>reserveReviewAct(pool,req.userId,'website-review',project.id)});
+  const used=await pool.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId]);
+  res.json({...review,used:Number(used.rows[0]?.used||0),limit:MONTHLY_REVIEW_ACT_CAP});
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
+app.delete('/api/projects/:id/website-reviews/:reviewId',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const q=await pool.query('UPDATE website_reviews SET dismissed=true WHERE id=$1 AND project_id=$2 AND user_id=$3 AND dismissed=false RETURNING id',[req.params.reviewId,req.params.id,req.userId]);if(!q.rowCount)return res.status(404).json({error:'This review was not found.'});res.json({dismissed:true});}catch(e){next(e);}});
 app.get('/api/projects/:id', requireDb, requireUser, async (req,res,next)=>{try{const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});res.json({project});}catch(error){next(error);}});
 const publicQuestions = new Set(['free_month','master_tool','proud_hidden','teach_hour','child_build','favourite_wrong','learning_now','good_day']);
 const reservedHandles = new Set('vision api settings projects admin administrator signup signin login logout register profile me ideas backlog gauge graph sets week weeks help support about terms privacy new edit delete remove public private user users account accounts explore search home index static assets app www mail blog team official staff founder yourkindofchange ykc null undefined true false system root'.split(' '));
