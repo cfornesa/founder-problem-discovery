@@ -1,4 +1,4 @@
-# CLAUDE.md — Founder Problem Discovery
+# CLAUDE.md — Your Kind of Change
 
 **Read `AGENTS.md` first. It is the single source of truth for this project.** Claude Code reads AGENTS.md natively, so this file adds only Claude-specific notes. It does not restate AGENTS.md rules. If anything here appears to conflict with AGENTS.md, AGENTS.md wins and the conflict is reported to the owner.
 

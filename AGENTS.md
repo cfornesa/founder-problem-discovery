@@ -1,4 +1,4 @@
-# AGENTS.md — Founder Problem Discovery
+# AGENTS.md — Your Kind of Change
 
 This file is the single source of truth for how any AI agent works on this project. It applies to Claude Code, Codex, Gemini, Mistral-based agents, OpenCode Go, and any other model or agent tool, current or future. Tool-specific files (CLAUDE.md and similar) are thin pointers to this file. They must never weaken, restate differently, or override this file. If a tool-specific instruction conflicts with this file, this file wins and the conflict is reported to the owner.
 

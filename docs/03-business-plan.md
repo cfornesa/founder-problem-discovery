@@ -1,10 +1,10 @@
-# Business Plan — Founder Problem Discovery
+# Business Plan — Your Kind of Change
 
 Status: Draft for the test phase. Date: November 9, 2026.
-Current build note (November 13, 2026): All Phase 2 builds are live. No Phase 2 build work remains. Issue #7 is open only for the owner's card-quality grading of the November 19 set and Step 4 sightings. Form 2a acceptance passed on the second test account; see [the acceptance record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369). Payments and public claims remain behind the launch gate in §10.
+Current build note (November 15, 2026): Phase 3 and Phase 4 builds are live. No build work remains in either phase. The plan shape in §5 was ruled on November 13, 2026 (decision D7). Payments and public claims remain behind the launch gate in §10.
 Style rule: ASD-STE100 Simplified Technical English.
 Parent documents: `01-product-brief.md` (why), `02-product-shortlist.md` (what first).
-Note on numbers: Prices and cases in this plan are test proposals. They are not rulings. Each number states its basis so the owner can change it in one place.
+Note on numbers: Prices and cases in this plan are test proposals, except the plan shape ruled in §5 (decision D7, November 13, 2026). Each number states its basis so the owner can change it in one place.
 
 ## 1. The Offer
 
@@ -50,6 +50,8 @@ Trial: Week one free. The Product's key pays the AI cost. Hard caps apply: one w
 Paid: Flat monthly fee. Test price range: $12 to $20 per month. Basis: low cost rivals sit near $10 to $19 per month; the Product must stay far below IdeaBrowser's yearly price point. The user pays their own AI cost after trial through BYOK. The Product's fee covers hosting, scheduling, data, and support.
 
 Annual option: Test later, after two paid months of retention data. Do not launch with an annual plan.
+
+Ruling (owner, November 13, 2026 — decision D7): Free is the full product. Free caps: 30 runs per month, and 100 reviews per month. Project improvement acts and website reviews share the one review pool. Pro is $15 per month. Pro caps: 100 runs per month and 500 reviews per month, with priority support and early access. Testers who convert keep $12 per month for year one. A user with their own key (BYOK) holds the Pro caps. Plans differ only where real cost differs. Design caps do not move with price. An Organisations plan is deferred until a named written request arrives. An annual price of $150 may be added after the launch gate passes. Billing stays monthly only through the gate. Billing integration was out of Phase 4 scope.
 
 Refusal risk: Some founders will refuse BYOK. The fallback test is a higher fee with platform-paid use and strict caps. Run that test only if talks show refusal is the main block.
 

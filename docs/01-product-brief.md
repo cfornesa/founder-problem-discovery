@@ -1,7 +1,7 @@
-# Product Brief — Founder Problem Discovery
+# Product Brief — Your Kind of Change
 
 Status: Draft for decision. Date: November 9, 2026.
-Current build note (November 13, 2026): All Phase 2 builds are live. Issue #7 is open only for the owner's card-quality grading of the November 19 set and Step 4 sightings. See [the Phase 2 acceptance record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369) and [the systems overview](systems-overview.md).
+Current build note (November 15, 2026): Phase 3 and Phase 4 builds are live. The app shell carries the product name, and a Day / Night / System appearance choice is live (issue #61). The open items are acceptance records, not build work. Issue #7 waits on the owner's grading. Issues #31 and #34 wait on one successful gated generation. That same sighting carries the tools-lines check for issue #27 and the first positive reach sighting. Issue #32 waits on its second-half sightings on a throwaway account. Issue #37's closing condition is met and waits on sign-off. See [the systems overview](systems-overview.md).
 Product name: Your Kind of Change (chosen by the owner, November 10, 2026; see issue #3). Domain: yourkindofchange.com, purchased by the owner. This document still uses the working label "the Product" in body text.
 Style rule: This brief uses ASD-STE100 Simplified Technical English. Short sentences. One idea per sentence. Simple words.
 
@@ -80,7 +80,7 @@ Success test, per tester: profile done in one sitting; at least half of week one
 
 Kill test: after four weekly cycles, if no tester returns in week two and no tester does a first move, stop the product test. Keep the personal dashboard. Record the result and the reason.
 
-Open decision: the product name. No name is ruled in this brief.
+Product name: ruled. The name is Your Kind of Change (owner, November 10, 2026; issue #3). The app shell has carried the name since November 15, 2026 (issue #61).
 
 ## 7. Founder Fit
 

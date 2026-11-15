@@ -1,4 +1,4 @@
-# DESIGN.md — Founder Problem Discovery
+# DESIGN.md — Your Kind of Change
 
 Purpose: This file is the design constitution for the Product. It exists so that results stay readable, the design never blocks the user, and the product helps exploration instead of funnelling it. Every agent and every model that touches interface or content follows this file. Build behaviour is in `docs/04-srs.md`; agent conduct is in `AGENTS.md`.
 Style rule for this file: Plain English (ASD-STE100) as the norm. Technical terms are defined where they first appear.

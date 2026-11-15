@@ -1,126 +1,107 @@
-# Business Plan — Founder Problem Discovery
+# Product Brief — Your Kind of Change
 
-Status: Draft for the test phase. Date: November 9, 2026.
-Current build note (November 13, 2026): All Phase 2 builds are live. No Phase 2 build work remains. Issue #7 tracks only the owner's card-quality grading of the November 19 set and Step 4 sightings. See [the Form 2a acceptance record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369).
-Style rule: ASD-STE100 Simplified Technical English.
-Parent documents: `01-product-brief.md` (why), `02-product-shortlist.md` (what first).
-Note on numbers: Prices and cases in this plan are test proposals. They are not rulings. Each number states its basis so the owner can change it in one place.
+Status: Draft for decision. Date: November 9, 2026.
+Current build note (November 15, 2026): Phase 3 and Phase 4 builds are live. The app shell carries the product name, and a Day / Night / System appearance choice is live (issue #61). The open items are acceptance records, not build work. Issue #7 waits on the owner's grading. Issues #31 and #34 wait on one successful gated generation. That same sighting carries the tools-lines check for issue #27 and the first positive reach sighting. Issue #32 waits on its second-half sightings on a throwaway account. Issue #37's closing condition is met and waits on sign-off. See [the systems overview](systems-overview.md).
+Product name: Your Kind of Change (chosen by the owner, November 10, 2026; see issue #3). Domain: yourkindofchange.com, purchased by the owner. This document still uses the working label "the Product" in body text.
+Style rule: This brief uses ASD-STE100 Simplified Technical English. Short sentences. One idea per sentence. Simple words.
 
-## 1. The Offer
+Related documents: `02-product-shortlist.md` decides what comes first. `03-business-plan.md` decides if the Product can pay for itself. `04-srs.md` specifies what a builder must build. `../AGENTS.md` governs how any agent works on the project. `../CLAUDE.md` is a thin pointer to it for Claude Code. `../DESIGN.md` is the design constitution: readable results, non-obstructive design, and exploration. One fact lives in one document only.
 
-The Product gives one founder a weekly set of problems that fit that founder's specific mix. Each problem comes from the past week's real events. Each problem has a gate line, a lead article, a set of typed sources, and a first move that takes under two hours.
+## 1. Context
 
-Claim in one line: Problems that need your specific mix, from this week's real events, with a first move.
+Founders do not lack ideas. The web gives founders more ideas than they can use. Most idea tools list trends. Some tools list complaints from social sites. A trend is not a problem. A complaint is not a fit.
 
-## 2. Customer Segments, in Rank Order
+The missing step is fit. A good problem for one founder is a bad problem for another founder. Background, skills, traits, and limits decide the fit. Current events decide the timing. A founder needs both in one place, each week, in plain words.
 
-Segment 1: Solo founders and indie hackers with skills but no chosen problem. Pain: idea lists feel generic. They need fit and timing, not more ideas.
+A personal dashboard prototype existed on November 8–9, 2026. Its set size is not the current rule. Current sets vary and can be partial. Each problem comes from the past week's events. Each problem carries a gate line. The gate line states why the problem fits the owner's specific mix and not just any person. The owner rates each problem from 1 to 5. The owner sets priority by order. A gauge learns from ratings over weeks. The Backlog holds only untouched problems from the latest set. Each waits for an in-place decision. Decided and rated problems live in All Ideas and the Interest Gauge.
 
-Segment 2: Creator founders and artist founders. Pain: trend tools speak only in SaaS terms. This Product also covers art, education, nonprofit, and policy problems.
+The owner's mix in the test was this. Liberal Studies degree. MS in Data Science. MS in Software Engineering in progress, AI Engineering track. Five years of enterprise data work at Chevron. System building and quantitative storytelling. A neurodivergent perspective. A creative practice in AI-assisted art.
 
-Segment 3: Career switchers with deep work history. Pain: their best asset is a rare mix of past roles. The gate line turns that mix into a search rule.
+The test worked in one session. The owner saw product fit for other founders at once. This brief tests that claim on paper before any build.
 
-Segment 4 (later): Small venture studios and accelerators. They need problem sets for many founders. This segment raises support load. It comes last, if at all.
+The market is not empty. IdeaBrowser sells a large curated idea database. Inuvi makes ideas from a founder profile with a fit score. It is early. IdeaToLaunch surfaces trending problems from social sources. Exploding Topics shows trends only. The category exists. The exact mix in this brief does not.
 
-## 3. Market
+## 2. Questions
 
-The direct market is founders who pay for idea and trend tools today. Proof of spend exists. IdeaBrowser sells a Pro plan at $1,499 per year (price checked October 2026; recheck before any public claim). Low cost rivals sell from about $10 to $60 per report or month. A free tier of trend tools also exists.
+Q1. Will a founder who is not the owner feel the same fit in week one?
+Q2. Which part carries the value: the gate line, the weekly timing, the learning gauge, or the first move?
+Q3. Will founders return in week two without a push?
+Q4. Will founders pay a flat fee if they pay their own AI cost?
+Q5. Can the weekly run keep quality high when the founder's field is not the owner's field?
+Q6. Which source types does each founder segment trust most?
+Q7. Does Plain English mode raise use for tired or overloaded founders?
+Q8. What is the lowest weekly time cost for the owner that keeps quality safe?
 
-The gap is not "no tools." The gap is fit over time. Rival tools give the same list to all users, or a one-time list from a profile. This Product gives a weekly list that learns from ratings and keeps a Backlog of untouched problems from the latest set version (no current decision, rating of any value, or Not me mark), each decidable in place. Decided and rated problems live in All Ideas and the Interest Gauge. That learning loop is the market claim to test.
+## 3. Recommendations
 
-Market size is not estimated in this draft. A size claim needs a source and a method. The test phase is small by design, so a size claim would not change the next step.
+R1. Test the Product as a service for a small founder group before a public build. Use the existing personal dashboard as the model. Run the pipeline by hand for each tester.
 
-## 4. Competitors
+R2. Sell the gate, not the list. The claim is: problems that need your specific mix, from this week's real events, with a first move you can do in under two hours.
 
-| Rival | Does well | Misses |
-|---|---|---|
-| IdeaBrowser | Large curated idea database. Strong brand and content reach. Deep reports. | Same core list for all users. High price ($1,499 per year, checked October 2026). Focus is startup ideas, not problems in art, policy, or nonprofit fields. |
-| Inuvi | Starts from a founder profile. Gives a fit score and fit reasons. Closest match to this Product. | Early stage (Product Hunt, June 2026). One-time generation is its core. No weekly learning loop is shown. |
-| IdeaToLaunch | Finds trending problems from Reddit, X, and other social sources. Adds validation steps. | Source base is social complaints. No founder gate from education, work history, and traits. |
-| Exploding Topics | Strong trend data. Good timing signals. | Shows trends, not problems. A trend is attention, not a paid problem. No founder fit. |
-| BigIdeasDB | Large complaint database with severity scores. | Complaint first, founder second. No weekly current events cycle tied to news, policy, and research sources. |
-| General chatbots (ChatGPT, Claude, others) | Free form idea chat at no extra cost. | No memory of ratings over weeks. No source discipline. No backlog. No scheduled cycle. The user must drive each session by hand. |
+R3. Keep scope inside the shortlist cap. The shortlist holds at most ten active items. A new item must push an old item out.
 
-Position against the set: gated by founder fit; sourced from this week's events across news, social, research, policy, and art sources; plain English by default; a first move on each problem; a gauge that learns.
+R4. Use the hybrid key model. Week one runs on the Product's key with hard caps. After the trial, the user adds their own key (BYOK). The user picks where the key lives. The trade is shown in plain words at the key step.
 
-## 5. Price Model (Test Proposal)
+R5. Host the Product on Replit. Host the marketing page on Hostinger. Use ChatGPT Sites only for a fast demo or waitlist page. Reasons and limits live in the shortlist and the SRS.
 
-Trial: Week one free. The Product's key pays the AI cost. Hard caps apply: one weekly cycle, a set number of deep dives, a set cost cap per user. Cap values are set in the SRS.
+R6. Make Plain English the default text mode. Give a toggle to Standard English. Keep depth as a separate control. Plain text can still be deep.
 
-Paid: Flat monthly fee. Test price range: $12 to $20 per month. Basis: low cost rivals sit near $10 to $19 per month; the Product must stay far below IdeaBrowser's yearly price point. The user pays their own AI cost after trial through BYOK. The Product's fee covers hosting, scheduling, data, and support.
+R7. Give source preferences with guardrails. Users can set source types and preferred domains. Preferred sources have a cap per problem. Each problem keeps at least one strong source outside the user's list.
 
-Annual option: Test later, after two paid months of retention data. Do not launch with an annual plan.
+## 4. Proposed Build
 
-Refusal risk: Some founders will refuse BYOK. The fallback test is a higher fee with platform-paid use and strict caps. Run that test only if talks show refusal is the main block.
+The Product is a weekly web app for one founder per account.
 
-## 6. Channels, Low Load Only
+Onboarding takes about ten minutes. The founder pastes a resume, a profile text, or a short bio. Or the founder gives a website link — a portfolio, a project site, or a blog — and an agent reads the site and shows what it read. The system extracts skills, history, traits, and limits. The founder edits the result. The result is the fit profile.
 
-Channel 1: The owner's own weekly use. Real screenshots and real problems, with the owner's consent per post. Each post needs the owner's preview approval. No daily posting plan.
+Each run selects a variable number of problems from its candidate pool. A set can be partial; the November 13 test set has 8 problems and is labelled partial. See the current run rules in `04-srs.md` §4 and the systems overview.
 
-Channel 2: Shared briefs. Each shared brief carries the Product name and a link back. Sharing is done by users, not by the owner.
+The founder rates interest from 1 to 5 and may mark "Not me." The Backlog uses untouched problems from the latest version. The Interest Gauge is computed from stored rows from the latest version. Any decision, rating of any value, or Not me mark removes a problem from the Backlog. A Backlog item cannot also be a Gauge item. Current choice, intent, source, steering, profile, and graph behavior is recorded in `04-srs.md` and [the systems overview](systems-overview.md).
 
-Channel 3: A waitlist page on Hostinger. One static page. One form. No blog plan.
+A deep dive gives 4 to 10 linked sources. Sources can be news, viral social posts, scientific papers, whitepapers, policy reports, and art publications. The brief uses in-text citations and a full source list. The founder can share or export one brief.
 
-Channel 4: Founder talks. Three to five talks in the test phase. Talks fit the owner's strength: one-to-one, with an artifact in hand.
+The full requirement set lives in `04-srs.md`. This brief does not repeat it.
 
-Not used in the test phase: paid ads, a launch event, a content calendar, community building.
+Not built: no community, no founder matching, no market size scores, no MVP builder, no fundraising tools.
 
-## 7. Costs
+## 5. Alignment with Vision and Business Context
 
-Fixed costs:
-- Replit Core: $20 per month (about $18 on annual billing; prices checked from Replit sources, October–November 2026; recheck at build time). Note: the owner has used a prepaid Replit Core plan for other work (prepaid through nearly the end of 2026, per an October 16, 2026 record; exact renewal date not verified). If the same account can host the test build, the added fixed cost in that window may be $0.
-- Domain and email: already owned through the Hostinger account. No new cost in the test phase.
-- Hostinger Cloud Startup: already paid. Renewal is about $26 to $28 per month at the end of term. It is a shared cost across the owner's sites, not a cost of this Product alone.
+Vision fit: The Product turns the owner's own method into a tool. The method is system first. Set the profile. Set the gates. Let the system do the weekly work inside the gates. Review the output in small parts. Keep control with the user.
 
-Variable costs:
-- Replit Autoscale: about $1 to $2 base per month plus small usage fees (post August 2026 prices: $0.60 per million compute units, $0.40 per million requests).
-- Replit Scheduled job: about $2 base per month plus compute while the weekly run lasts.
-- Database: Postgres storage is low cost ($0.35 per GB per month). Database compute is $0.16 per active hour. Design rule: the database must sleep between runs. A database kept awake all month is the main cost trap.
-- Trial AI cost: the Product pays only for trial users, inside hard caps. After trial, BYOK moves AI cost to the user.
-- Search and source access: free tiers first. A paid source is added only if a test shows a clear quality gain.
+Value fit: The Product follows the owner's standing values. User data stays the user's data. Keys stay under user control. Work exports in a clean form. The tool does not lock the founder in.
 
-Owner time cost (the real budget): Test phase cap of 3 to 5 hours per week. That cap is a plan rule, not a hope. Work that breaks the cap moves to the parked list or ends the test.
+Business fit: The Product is a second, lighter lane next to AugmentrART. It must not copy the AugmentrART load. The test phase has a time box and a kill test (see §6). The business case, prices as test proposals, costs, and risks live in `03-business-plan.md`.
 
-## 8. Revenue Cases (Illustrative)
+Career fit: The Product is proof of founder-market fit work. It uses the owner's data, AI, and product skills in one small system. It also serves the owner's active goal: a right-fit role or a startup path.
 
-Basis: $15 per month test price (midpoint of the test range). AI cost after trial sits with the user. Fixed cash cost is about $25 per month at small scale, plus capped trial cost.
+## 6. Success Test and Kill Test
 
-- Small case: 10 paid users. Revenue $150 per month. Covers cash costs. Does not pay for owner time. Value is learning.
-- Base case: 50 paid users. Revenue $750 per month. Covers cash costs with room. Still a side income, not a salary.
-- Strong case: 200 paid users. Revenue $3,000 per month. Near a part-time income level. Support load is the risk at this size, not hosting cost.
+Success test, per tester: profile done in one sitting; at least half of week one problems rated; at least one first move done; return in week two with no more than one reminder.
 
-These cases use round numbers on purpose. They test if the model can work at small scale. They are not forecasts.
+Kill test: after four weekly cycles, if no tester returns in week two and no tester does a first move, stop the product test. Keep the personal dashboard. Record the result and the reason.
 
-Break-even on cash costs alone is about 2 paid users at $15. The true gate is owner time, not cash. If support and quality work pass 5 hours per week at 50 users, the model fails its own rule and must change (higher price, fewer users, or more automation inside the gates).
+Product name: ruled. The name is Your Kind of Change (owner, November 10, 2026; issue #3). The app shell has carried the name since November 15, 2026 (issue #61).
 
-## 9. Risks
+## 7. Founder Fit
 
-Risk 1: Source access changes. Precedent: GummySearch closed on November 30, 2025 because Reddit API rules blocked its model. Guard: use many source types. Keep user source data exportable. Do not build the Product on one platform's data.
+This section passes the Product through its own gate test. The question: does this endeavour need the owner's specific mix, in the way the dashboard needs a user's specific mix?
 
-Risk 2: AI cost rises or a provider changes terms. Guard: BYOK with an OpenAI compatible endpoint. Users can switch providers. The Product does not depend on one model.
+The idea is not unique. Profile-based idea tools exist. The technology is not unique. A funded team can clone each feature in weeks. Taste is not a legal moat, and this brief does not claim one.
 
-Risk 3: Quality drops outside the owner's fields. Guard: the gate line must cite profile facts. A problem with a weak gate does not ship. Tester ratings per field show where quality holds.
+The framing is the owner's. Each rival framed the problem in a different way: a database, trending complaints, trends, or one-time profile matching. The owner framed it as a gate. A problem earns its place only if it needs the founder's amalgamation. That framing came from the owner's history: a startup that tried to fit him into a box, roles judged by mandate and not by title, and a year in which a wrong fit had a real cost.
 
-Risk 4: Retention fails. Idea tools are known for one-time use. Guard: the weekly cycle, the gauge, and the backlog give a reason to return. The kill test in the brief measures this risk in four weeks.
+Each design rule maps to a profile fact. The system shape (gates, cycles, review in small parts) is the owner's system-building method. The learning gauge is the owner's data science. The wide scope (art, policy, education, nonprofit) is a Liberal Studies breadth plus a creative practice. The source trust rules and the audit rule are enterprise data discipline. Plain English by default is the owner's cognitive access stance. BYOK and export are the owner's sovereignty stance from AugmentrART. The build method — agents working inside owner-set gates — is the owner's implementation skill.
 
-Risk 5: The Product copies the AugmentrART load. Guard: the time cap in §7, the shortlist cap of ten active items, and the not-built list in the brief.
+Claim rule for all public text: claim the combination and the method. Never claim "only the owner could build this." The honest claim is this: a profile like the owner's was likely to frame the problem this way, choose these rules, and know from the inside why each rule matters.
 
-Risk 6: Legal and trust. User profiles hold personal work history. Keys are secrets. Guard: rules in the SRS (encryption, no logging, export, delete, one Forget click). No health or payment card data is stored by the Product. Payments, if added, go through a third-party processor only.
+Risk: founder fit can overfit. The first design serves founders who think like the owner — reflective, system minded, overloaded by generic advice. Testers decide if that group is large enough. That is validation-loop work in the business plan.
 
-## 10. Build, Validation, and Launch
+## 8. Safeguards as Refinements (Owner Additions, November 9, 2026)
 
-The build loop uses one-week iterations under the MVP epic (issue #7). Each iteration ends with a deployment and a check of its acceptance lines.
+The owner added two safeguards after the first draft. Both are refinements of surfaces that already exist. Neither is a new feature. The Product should prefer refinement over new features as a standing rule.
 
-The validation loop runs in parallel with the build, on the live MVP. It includes three to five founder talks (issue #6) and four weekly cycles with the test group. Track whether at least three testers agree to a four week test and complete a profile. If fewer than three do, keep the personal dashboard and stop. Use the success test in the brief (profile done, half of week one rated, one first move done, week two return) as a validation measure. The brief's kill test is the failure signal for the four-cycle review; if it is met, the owner decides whether to stop or change.
+Safeguard 1 — Optional specific interests section. The profile gains one optional section. The user lists specific interests in their own words: topics, fields, places, or hobbies. The section may stay empty. An empty section is a valid state and never blocks a run. The gate still uses the whole profile. Specific interests feed the Interest lane and the Interest Gauge with a clear, user-stated signal.
 
-The launch gate is the rule in the business plan §10: at least three testers pay for month one. Offer the flat fee to testers after their use of the MVP. If fewer than three pay, record the reason in their own words and decide whether to change the price model or stop. The public version follows the SRS after this launch gate.
+Safeguard 2 — Volume sliders. Run settings gain sliders for how much a run may make: problems per run, sources per deep dive, and deep dives per week. A slider is a cost safeguard and a load safeguard at the same time. A lower setting costs less money and asks less reading from the user. System caps always win over slider settings (a trial cap beats a high slider). When a slider is unset, the system uses its normal rules from §4. Exact bounds and acceptance checks live in the SRS (FR-18).
 
-## 11. Founder Fit
-
-The Product fits the owner's mandate test. The work is outcome-defined: a weekly set, inside clear gates, with the owner as reviewer. It does not need live selling, daily posting, or a public performance schedule. Talks are one-to-one and artifact-led.
-
-Load budget: 3 to 5 hours per week in the test phase. One sitting per week for review. Manual tester work happens in that sitting only.
-
-Refinement principle (owner, November 9, 2026): prefer refinement over new features. A safeguard that tunes an existing surface — an optional interests section, volume sliders, a website as a profile source — is not feature bloat. It protects the load budget in this section. New workflows still face the shortlist cap.
-
-If the Product passes the launch gate, the owner decides at that time how it sits next to AugmentrART and the job search. This plan does not make that decision.
+Safeguard 3 — LinkedIn by PDF, not by scrape. A LinkedIn page sits behind a login wall, so the website path (FR-19) cannot read it. The user can download a PDF of their own LinkedIn profile and upload that PDF instead. No scraping. No login. The user hands over their own data, which fits the sovereignty stance in §5. Resume and CV PDFs use the same path. The file is deleted after extraction unless the user picks to keep it. Exact rules live in the SRS (FR-20).
