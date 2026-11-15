@@ -15,6 +15,7 @@ async function ensureSchema(pool) {
       problem_id text,
       title text NOT NULL,
       description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 1000),
+      context text NOT NULL DEFAULT '' CHECK (char_length(context) <= 5000),
       stage text NOT NULL DEFAULT 'ideation' CHECK (stage IN ('ideation','prototype','production','paused','completed')),
       website_url text,
       video_url text,
@@ -258,6 +259,20 @@ async function ensureSchema(pool) {
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS deliverable text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS reach text;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS partner_note text;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS context text NOT NULL DEFAULT '' CHECK (char_length(context) <= 5000);
+    CREATE TABLE IF NOT EXISTS project_insights (
+      id text PRIMARY KEY, user_id text NOT NULL, project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      kind text NOT NULL CHECK (kind IN ('gap','conflict','next-step','give-back')), text text NOT NULL,
+      citations jsonb NOT NULL, proposed_change jsonb, state text NOT NULL CHECK (state IN ('proposed','adopted','rejected')),
+      created_at timestamptz NOT NULL DEFAULT now(), decided_at timestamptz
+    );
+    CREATE INDEX IF NOT EXISTS project_insights_user_project_idx ON project_insights(user_id,project_id,created_at);
+    CREATE TABLE IF NOT EXISTS review_acts (
+      id text PRIMARY KEY, user_id text NOT NULL, kind text NOT NULL, project_id text NOT NULL, result jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    ALTER TABLE review_acts ADD COLUMN IF NOT EXISTS result jsonb NOT NULL DEFAULT '{}'::jsonb;
+    CREATE INDEX IF NOT EXISTS review_acts_user_month_idx ON review_acts(user_id,created_at);
     ALTER TABLE ratings ALTER COLUMN interest DROP NOT NULL;
     ALTER TABLE ratings ADD COLUMN IF NOT EXISTS priority integer;
     ALTER TABLE ratings ADD COLUMN IF NOT EXISTS not_me boolean NOT NULL DEFAULT false;

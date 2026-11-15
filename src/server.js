@@ -12,6 +12,7 @@ import { readGraph, readGraphProblem, cueForOption } from './graph.js';
 import { captureDecision, captureChip, captureRating, captureNotMe, decideProposal, initializeProfileHistory, offerFirstSet, evaluateFollowups, answerFollowup, updateProxyWorkingNote, determineShareOffer } from './profile-loop.js';
 import { toolLevels, optionToolRelations, toolNameKey, validateToolFinds, proposeProfileTools, readUserTools, addManualTool, decideToolProposal } from './tools.js';
 import { listProjects, getProject, saveProject, deleteProject, optionIsKept, startProjectFromOption } from './projects.js';
+import { MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt, assembleProjectInput, normalizeInsights, saveInsights } from './project-improvement.js';
 import { readPublicPortfolio, readPublicProject, renderPortfolio, renderPublicProject, renderNotFound } from './public-pages.js';
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
 import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
@@ -153,7 +154,8 @@ function currentMonthStart(date = new Date()) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0, 10);
 }
 
-async function callForUser(userId, purpose, system, user, maxTokens, { countRunCall = true, countProfileCall = true } = {}) {
+async function callForUser(userId, purpose, system, user, maxTokens, { countRunCall = true, countProfileCall = true, onCall = null } = {}) {
+  if (!configReady()) throw Object.assign(new Error('The AI provider is not set up yet.'), { status: 503 });
   const monthStart = currentMonthStart();
   const reservation = estimateUsd(system, user, maxTokens);
   const client = await pool.connect();
@@ -219,7 +221,16 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
   } else if (purpose === 'profile') {
     try { response = await askModel(system, user, { maxTokens }); }
     catch (error) { error.callsUsedAtStart = callsUsedAtStart; throw error; }
-  } else response = await askModel(system, user, { maxTokens });
+  } else {
+    if (onCall) {
+      try { await onCall(); }
+      catch (error) {
+        await pool.query('UPDATE monthly_usage SET reserved_usd=GREATEST(0,reserved_usd-$3::numeric) WHERE user_id=$1 AND month_start=$2', [userId,monthStart,reservation]);
+        throw error;
+      }
+    }
+    response = await askModel(system, user, { maxTokens });
+  }
   const cost = actualUsd(response.usage);
   if (cost !== null) {
     await pool.query(
@@ -323,6 +334,24 @@ app.get('/api/me', requireDb, requireUser, async (req, res, next) => {
 
 app.get('/api/projects', requireDb, requireUser, async (req,res,next)=>{try{res.json(await listProjects(pool,req.userId));}catch(error){next(error);}});
 app.put('/api/projects/order', sameOrigin, requireDb, requireUser, async (req,res,next)=>{const ids=req.body?.ids;if(!Array.isArray(ids))return res.status(400).json({error:'That order does not match your public projects.'});const client=await pool.connect();try{await client.query('BEGIN');const rows=await client.query("SELECT id FROM projects WHERE user_id=$1 AND visibility='public' ORDER BY id FOR UPDATE",[req.userId]);const expected=rows.rows.map(x=>x.id);if(ids.length!==expected.length||new Set(ids).size!==ids.length||ids.some(id=>!expected.includes(id))){await client.query('ROLLBACK');return res.status(400).json({error:'That order does not match your public projects.'});}for(let i=0;i<ids.length;i++)await client.query('UPDATE projects SET portfolio_order=$3 WHERE id=$1 AND user_id=$2',[ids[i],req.userId,i+1]);await client.query('COMMIT');res.json({saved:true});}catch(error){await client.query('ROLLBACK').catch(()=>{});next(error);}finally{client.release();}});
+app.get('/api/projects/:id/insights', requireDb, requireUser, async(req,res,next)=>{try{const q=await pool.query("SELECT id,kind,text,citations,proposed_change,state,created_at FROM project_insights WHERE project_id=$1 AND user_id=$2 ORDER BY created_at,id",[req.params.id,req.userId]);const acts=await pool.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId]);res.json({insights:q.rows.map(x=>({...x,proposedChange:x.proposed_change})),used:Number(acts.rows[0]?.used||0),limit:MONTHLY_REVIEW_ACT_CAP});}catch(e){next(e);}});
+app.post('/api/projects/:id/improve', sameOrigin, requireDb, requireUser, async(req,res,next)=>{try{
+  const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});
+  const input=await assembleProjectInput(pool,req.userId,project);const serialized=JSON.stringify(input);
+  let actId=null;const result=await callForUser(req.userId,'run',improvementSystemPrompt,serialized,1800,{countRunCall:false,countProfileCall:false,onCall:async()=>{
+    const c=await pool.connect();try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.userId]);const count=await c.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId]);if(Number(count.rows[0].used)>=MONTHLY_REVIEW_ACT_CAP){await c.query('ROLLBACK');throw Object.assign(new Error(`You used ${MONTHLY_REVIEW_ACT_CAP} of ${MONTHLY_REVIEW_ACT_CAP} reviews this month. Try again next month.`),{status:429});}actId=crypto.randomUUID();await c.query("INSERT INTO review_acts(id,user_id,kind,project_id) VALUES($1,$2,'project-improvement',$3)",[actId,req.userId,project.id]);await c.query('COMMIT');}catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}
+  }});
+  const normalized=normalizeInsights(result.value,input);await saveInsights(pool,req.userId,project.id,normalized.insights,normalized.counts);await pool.query('UPDATE review_acts SET result=$2::jsonb WHERE id=$1 AND user_id=$3',[actId,JSON.stringify(normalized.counts),req.userId]);const used=await pool.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId]);res.json({insights:normalized.insights,counts:normalized.counts,used:Number(used.rows[0]?.used||0),limit:MONTHLY_REVIEW_ACT_CAP,message:normalized.insights.length?'Review ready.': 'Not enough stated yet.'});
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
+app.post('/api/projects/:id/insights/:insightId/decision',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{
+  const decision=String(req.body?.decision||'');if(!['accept','reject'].includes(decision))return res.status(400).json({error:'Choose accept or reject.'});const row=await pool.query("SELECT * FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='proposed'",[req.params.insightId,req.params.id,req.userId]);if(!row.rowCount)return res.status(404).json({error:'This insight was not found.'});
+  if(decision==='reject'){await pool.query("UPDATE project_insights SET state='rejected',decided_at=now() WHERE id=$1 AND user_id=$2",[row.rows[0].id,req.userId]);return res.json({rejected:true});}
+  const insight=row.rows[0], change=insight.proposed_change;const edited=String(req.body?.text??insight.text).slice(0,1000);
+  if(change){const project=await getProject(pool,req.userId,req.params.id);const value=req.body?.value??change.value;const payload={...project,[change.field]:value};await saveProject(pool,req.userId,payload,project.id);}
+  else await pool.query("UPDATE project_insights SET state='adopted',text=$2,decided_at=now() WHERE id=$1 AND user_id=$3",[insight.id,edited,req.userId]);
+  if(change)await pool.query("UPDATE project_insights SET state='adopted',text=$2,decided_at=now() WHERE id=$1 AND user_id=$3",[insight.id,edited,req.userId]);res.json({accepted:true});
+}catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
+app.delete('/api/projects/:id/insights/:insightId',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const q=await pool.query("DELETE FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='adopted' RETURNING id",[req.params.insightId,req.params.id,req.userId]);if(!q.rowCount)return res.status(404).json({error:'This note was not found.'});res.json({deleted:true});}catch(e){next(e);}});
 app.get('/api/projects/:id', requireDb, requireUser, async (req,res,next)=>{try{const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});res.json({project});}catch(error){next(error);}});
 const publicQuestions = new Set(['free_month','master_tool','proud_hidden','teach_hour','child_build','favourite_wrong','learning_now','good_day']);
 const reservedHandles = new Set('vision api settings projects admin administrator signup signin login logout register profile me ideas backlog gauge graph sets week weeks help support about terms privacy new edit delete remove public private user users account accounts explore search home index static assets app www mail blog team official staff founder yourkindofchange ykc null undefined true false system root'.split(' '));
@@ -447,6 +476,8 @@ app.delete('/api/me/data', sameOrigin, requireDb, requireUser, async (req,res,ne
     await client.query('DELETE FROM problems WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM weeks WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM projects WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM project_insights WHERE user_id=$1', [req.userId]);
+    await client.query('DELETE FROM review_acts WHERE user_id=$1', [req.userId]);
     await deleteUserAssets(client, req.userId);
     await client.query('DELETE FROM tool_proposals WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM user_tools WHERE user_id=$1', [req.userId]);
