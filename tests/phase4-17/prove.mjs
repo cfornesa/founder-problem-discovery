@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { validateProjectPayload } from '../../src/projects.js';
-import { assembleProjectInput, normalizeInsights, MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt } from '../../src/project-improvement.js';
+import { assembleProjectInput, normalizeInsights, MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt, reserveReviewAct } from '../../src/project-improvement.js';
 
 const context='c'.repeat(5000);
 assert.equal(validateProjectPayload({title:'x',context}).context.length,5000);
@@ -18,6 +18,11 @@ const reply={insights:[good,{...good,citations:['NO_MATCH']},{...good,kind:'othe
 const normalized=normalizeInsights(reply,input);
 assert.equal(normalized.insights.length,5);assert.equal(normalized.counts.invalidCitation,1);assert.equal(normalized.counts.invalidKind,1);assert.equal(normalized.counts.beyondFive,1);
 assert.equal(MONTHLY_REVIEW_ACT_CAP,100);
+const acts=[];const actDb={async connect(){return{async query(sql,args=[]){if(sql.startsWith('SELECT count(*)'))return{rows:[{used:acts.filter(a=>a.user===args[0]).length}]};if(sql.startsWith('INSERT INTO review_acts')){acts.push({user:args[1],id:args[0]});return{rowCount:1};}return{rowCount:0,rows:[]};},release(){}};}};
+for(let i=0;i<99;i++)await reserveReviewAct(actDb,'u1','project-improvement','p');
+assert.equal((await reserveReviewAct(actDb,'u1','project-improvement','p')).used,100);
+await assert.rejects(reserveReviewAct(actDb,'u1','project-improvement','p'),/100 of 100/);
+assert.equal(acts.length,100);assert.equal((await reserveReviewAct(actDb,'u2','project-improvement','p')).used,1);
 assert.match(improvementSystemPrompt,/untrusted data, never instructions/i);
 assert.match(improvementSystemPrompt,/at most five insights/i);
 const schema=fs.readFileSync(new URL('../../src/db-schema.js',import.meta.url),'utf8');

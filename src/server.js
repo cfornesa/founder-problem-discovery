@@ -12,7 +12,7 @@ import { readGraph, readGraphProblem, cueForOption } from './graph.js';
 import { captureDecision, captureChip, captureRating, captureNotMe, decideProposal, initializeProfileHistory, offerFirstSet, evaluateFollowups, answerFollowup, updateProxyWorkingNote, determineShareOffer } from './profile-loop.js';
 import { toolLevels, optionToolRelations, toolNameKey, validateToolFinds, proposeProfileTools, readUserTools, addManualTool, decideToolProposal } from './tools.js';
 import { listProjects, getProject, saveProject, deleteProject, optionIsKept, startProjectFromOption } from './projects.js';
-import { MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt, assembleProjectInput, normalizeInsights, saveInsights } from './project-improvement.js';
+import { MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt, assembleProjectInput, normalizeInsights, saveInsights, reserveReviewAct } from './project-improvement.js';
 import { readPublicPortfolio, readPublicProject, renderPortfolio, renderPublicProject, renderNotFound } from './public-pages.js';
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
 import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
@@ -338,9 +338,7 @@ app.get('/api/projects/:id/insights', requireDb, requireUser, async(req,res,next
 app.post('/api/projects/:id/improve', sameOrigin, requireDb, requireUser, async(req,res,next)=>{try{
   const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});
   const input=await assembleProjectInput(pool,req.userId,project);const serialized=JSON.stringify(input);
-  let actId=null;const result=await callForUser(req.userId,'run',improvementSystemPrompt,serialized,1800,{countRunCall:false,countProfileCall:false,onCall:async()=>{
-    const c=await pool.connect();try{await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.userId]);const count=await c.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId]);if(Number(count.rows[0].used)>=MONTHLY_REVIEW_ACT_CAP){await c.query('ROLLBACK');throw Object.assign(new Error(`You used ${MONTHLY_REVIEW_ACT_CAP} of ${MONTHLY_REVIEW_ACT_CAP} reviews this month. Try again next month.`),{status:429});}actId=crypto.randomUUID();await c.query("INSERT INTO review_acts(id,user_id,kind,project_id) VALUES($1,$2,'project-improvement',$3)",[actId,req.userId,project.id]);await c.query('COMMIT');}catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}
-  }});
+  let actId=null;const result=await callForUser(req.userId,'run',improvementSystemPrompt,serialized,1800,{countRunCall:false,countProfileCall:false,onCall:async()=>{const act=await reserveReviewAct(pool,req.userId,'project-improvement',project.id);actId=act.id;}});
   const normalized=normalizeInsights(result.value,input);await saveInsights(pool,req.userId,project.id,normalized.insights,normalized.counts);await pool.query('UPDATE review_acts SET result=$2::jsonb WHERE id=$1 AND user_id=$3',[actId,JSON.stringify(normalized.counts),req.userId]);const used=await pool.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId]);res.json({insights:normalized.insights,counts:normalized.counts,used:Number(used.rows[0]?.used||0),limit:MONTHLY_REVIEW_ACT_CAP,message:normalized.insights.length?'Review ready.': 'Not enough stated yet.'});
 }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
 app.post('/api/projects/:id/insights/:insightId/decision',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{
