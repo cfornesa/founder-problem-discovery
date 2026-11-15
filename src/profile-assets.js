@@ -56,6 +56,7 @@ export async function removePhoto(db, userId, kind, ownerId) {
 export async function saveLink(db, userId, kind, ownerId, input, legacyCount = 0) {
   const { label, url } = validateLink(input);
   const rows = await db.query('SELECT position FROM owner_links WHERE user_id=$1 AND owner_kind=$2 AND owner_id=$3 ORDER BY position', [userId,kind,ownerId]);
+  if (legacyCount + rows.rowCount >= 5) throw Object.assign(new Error('This owner already has five links.'), { status: 400 });
   const used = new Set(rows.rows.map(row => Number(row.position)));
   let position = 1; while (position <= legacyCount || used.has(position)) position += 1;
   if (position > 5) throw Object.assign(new Error('This owner already has five links.'), { status: 400 });
