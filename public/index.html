@@ -3,18 +3,19 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="light">
-    <title>Founder Problem Discovery</title>
-    <link rel="stylesheet" href="/styles.css?v=vision-20261113">
+    <meta name="color-scheme" content="light dark">
+    <title>Your Kind of Change</title>
+    <script>try{const p=localStorage.getItem('ykc-appearance')||'system';const dark=p==='night'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'night':'day';}catch{document.documentElement.dataset.theme='day';}</script>
+    <link rel="stylesheet" href="/styles.css?v=appearance-20261115">
     <script src="/config.js?v=iteration-1-5"></script>
     <script src="/vendor/clerk.js?v=iteration-1-5" defer></script>
-    <script src="/app.js?v=vision-20261113" defer></script>
+    <script src="/app.js?v=appearance-20261115" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <main class="page" id="main-content">
       <header class="page-header">
-        <p class="eyebrow">Founder Problem Discovery</p>
+        <p class="eyebrow">Your Kind of Change</p>
         <h1>Your problem sets</h1>
       </header>
       <section id="sign-in-view" class="panel" aria-labelledby="sign-in-title" hidden>
@@ -26,6 +27,11 @@
       <section id="app-view" hidden>
         <div class="account-row">
           <p id="account-label" class="quiet"></p>
+          <label class="appearance-control" for="appearance-header">Appearance
+            <select id="appearance-header" aria-label="Appearance: Day, Night, or System">
+              <option value="day">Day</option><option value="night">Night</option><option value="system">System</option>
+            </select>
+          </label>
           <button id="sign-out" class="button button-quiet" type="button">Sign out</button>
         </div>
         <nav id="main-navigation" class="main-navigation" aria-label="Main navigation" hidden>
@@ -195,6 +201,14 @@
           <section id="run-settings" class="panel" aria-labelledby="settings-title">
             <h3 id="settings-title">Your run settings</h3>
             <p><a href="/data-and-privacy.html">How we use your data</a></p>
+            <fieldset id="appearance-settings">
+              <legend>Appearance</legend>
+              <div class="button-row" role="radiogroup" aria-label="Appearance">
+                <label><input type="radio" name="appearance" value="day"> Day</label>
+                <label><input type="radio" name="appearance" value="night"> Night</label>
+                <label><input type="radio" name="appearance" value="system"> System</label>
+              </div>
+            </fieldset>
             <label for="cadence-days">Days between scheduled runs</label>
             <input id="cadence-days" type="number" min="1" max="30" step="1">
             <p id="next-run-date" class="quiet"></p>

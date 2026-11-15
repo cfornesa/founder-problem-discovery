@@ -201,6 +201,7 @@ async function ensureSchema(pool) {
       updated_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE run_settings ADD COLUMN IF NOT EXISTS graph_weight_enabled boolean NOT NULL DEFAULT true;
+    ALTER TABLE run_settings ADD COLUMN IF NOT EXISTS appearance text NOT NULL DEFAULT 'system' CHECK (appearance IN ('day', 'night', 'system'));
     CREATE TABLE IF NOT EXISTS monthly_usage (
       user_id text NOT NULL,
       month_start date NOT NULL,

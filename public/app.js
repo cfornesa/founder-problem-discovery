@@ -15,6 +15,17 @@ const elements = {
   graph: $('#graph-view'), graphList: $('#graph-list'), graphSearch: $('#graph-search'), graphTags: $('#graph-tags'), graphStatus: $('#graph-status'), graphEmpty: $('#graph-empty'), problemPage: $('#problem-page-view'),
   projects: $('#projects-view'), projectsOffer: $('#projects-offer'),
 };
+let appearancePreference = 'system';
+const deviceTheme = window.matchMedia('(prefers-color-scheme: dark)');
+function applyAppearance(value) {
+  appearancePreference = ['day', 'night', 'system'].includes(value) ? value : 'system';
+  const night = appearancePreference === 'night' || (appearancePreference === 'system' && deviceTheme.matches);
+  document.documentElement.dataset.theme = night ? 'night' : 'day';
+  const header = $('#appearance-header');
+  if (header) header.value = appearancePreference;
+  document.querySelectorAll('input[name="appearance"]').forEach((input) => { input.checked = input.value === appearancePreference; });
+}
+deviceTheme.addEventListener('change', () => { if (appearancePreference === 'system') applyAppearance('system'); });
 let clerk;
 let savedProfile = null;
 let latestWeek = null;
@@ -662,6 +673,9 @@ function renderShareOffer(offer) {
 
 async function loadSettings() {
   const settings = await request('/api/settings');
+  const appearance = ['day', 'night', 'system'].includes(settings.appearance) ? settings.appearance : 'system';
+  try { localStorage.setItem('ykc-appearance', appearance); } catch {}
+  applyAppearance(appearance);
   elements.cadence.value = settings.cadenceDays;
   elements.share.value = settings.profileShare;
   elements.graphWeight.checked = settings.graphWeightEnabled;
@@ -671,6 +685,19 @@ async function loadSettings() {
   updateProfileShareLabel();
   elements.nextRun.textContent = settings.nextRunAt ? `Next scheduled run: ${new Date(settings.nextRunAt).toISOString().slice(0, 10)}.` : 'The first run starts your first window.';
   elements.runsUsed.textContent = `${settings.runsUsed} of ${settings.runsAllowed} runs used this month.`;
+}
+
+async function saveAppearance(value) {
+  applyAppearance(value);
+  try {
+    const settings = await request('/api/settings', { method: 'PUT', body: JSON.stringify({ appearance: value }) });
+    const saved = ['day', 'night', 'system'].includes(settings.appearance) ? settings.appearance : 'system';
+    try { localStorage.setItem('ykc-appearance', saved); } catch {}
+    applyAppearance(saved);
+  } catch (error) {
+    showNotice(error.message);
+    loadSettings().catch(() => {});
+  }
 }
 
 async function loadWeekList(selectedId = latestWeek?.id) {
@@ -1604,6 +1631,8 @@ async function setup() {
   elements.run.addEventListener('click', onRun);
   elements.share.addEventListener('input', updateProfileShareLabel);
   elements.saveSettings.addEventListener('click', saveSettings);
+  $('#appearance-header').addEventListener('change', (event) => saveAppearance(event.target.value));
+  document.querySelectorAll('input[name="appearance"]').forEach((input) => input.addEventListener('change', (event) => saveAppearance(event.target.value)));
   const deleteStart = $('#start-delete-data');
   const deleteConfirm = $('#delete-data-confirm');
   deleteStart.addEventListener('click', () => { deleteConfirm.hidden = false; deleteStart.hidden = true; });
