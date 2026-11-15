@@ -1,14 +1,19 @@
 import crypto from 'node:crypto';
-import dns from 'node:dns/promises';
 import net from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
+import tls from 'node:tls';
 
 export const WEBSITE_REVIEW_PAGE_LIMIT = 5;
 export const WEBSITE_REVIEW_TEXT_LIMIT = 24000;
 export const WEBSITE_REVIEW_TIMEOUT_MS = 8000;
 export const WEBSITE_REVIEW_REDIRECT_LIMIT = 3;
 export const websiteReviewKinds = ['gap', 'conflict', 'next-step'];
+export const WEBSITE_REVIEW_OUTCOME_CLASSES = ['read', 'guard_refused', 'dns_failed', 'timeout', 'http_status', 'not_html', 'empty_text', 'redirect_refused', 'transport_failed'];
+export const WEBSITE_REVIEW_DOH_RESOLVERS = [
+  'https://cloudflare-dns.com/dns-query',
+  'https://dns.google/resolve',
+];
 
 function blockedAddress(value) {
   const address = String(value).toLowerCase().split('%')[0];
@@ -31,21 +36,58 @@ function blockedAddress(value) {
   return true;
 }
 
-async function checkedWebsiteAddress(value, lookup = dns.lookup) {
-  let url;
-  try { url = new URL(String(value)); } catch { return null; }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
-  const literal = net.isIP(url.hostname);
-  if (literal) return blockedAddress(url.hostname) ? null : { url, address: url.hostname.replace(/^\[|\]$/g,'') };
-  try {
-    const rows = await lookup(url.hostname, { all: true, verbatim: true });
-    if (!rows.length || rows.some(row => blockedAddress(row.address))) return null;
-    return { url, address: rows[0].address, family: rows[0].family };
-  } catch { return null; }
+async function queryDoh(resolver, hostname, type, fetchImpl = fetch) {
+  const url = new URL(resolver);
+  url.searchParams.set('name', hostname);
+  url.searchParams.set('type', type);
+  const response = await fetchImpl(url.href, {
+    method: 'GET',
+    headers: { accept: 'application/dns-json' },
+    signal: AbortSignal.timeout(WEBSITE_REVIEW_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error('DNS resolver unavailable.');
+  const result = await response.json();
+  if (!result || ![0, 3].includes(result.Status) || (result.Answer !== undefined && !Array.isArray(result.Answer))) throw new Error('Invalid DNS response.');
+  const expectedType = type === 'A' ? 1 : 28;
+  const answers = (result.Answer || []).filter(answer => answer?.type === expectedType);
+  return answers.map(answer => {
+    const address = String(answer.data || '').trim();
+    if (net.isIP(address) !== (type === 'A' ? 4 : 6)) throw new Error('Invalid DNS answer.');
+    return address;
+  });
 }
 
-export async function safeWebsiteUrl(value, lookup = dns.lookup) {
-  return (await checkedWebsiteAddress(value,lookup))?.url || null;
+async function resolvePublicAddresses(hostname, dohFetchImpl = fetch) {
+  let lastError = null;
+  for (const resolver of WEBSITE_REVIEW_DOH_RESOLVERS) {
+    try {
+      const answers = (await Promise.all(['A', 'AAAA'].map(type => queryDoh(resolver, hostname, type, dohFetchImpl)))).flat();
+      if (answers.length) return answers;
+      lastError = new Error('No public DNS answers.');
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('Public DNS resolution failed.');
+}
+
+async function checkedWebsiteAddress(value, resolveImpl = resolvePublicAddresses) {
+  let url;
+  try { url = new URL(String(value)); } catch { return { reason: 'guard_refused' }; }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return { url, reason: 'guard_refused' };
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  const literal = net.isIP(hostname);
+  if (literal) return blockedAddress(hostname) ? { url, reason: 'guard_refused' } : { url, addresses: [hostname] };
+  let answers;
+  try { answers = await resolveImpl(hostname); } catch { return { url, reason: 'dns_failed' }; }
+  if (!Array.isArray(answers) || !answers.length || answers.some(address => !net.isIP(address))) return { url, reason: 'dns_failed' };
+  const addresses = answers.filter(address => !blockedAddress(address));
+  return addresses.length ? { url, addresses } : { url, reason: 'guard_refused' };
+}
+
+export async function safeWebsiteUrl(value, resolveImpl = resolvePublicAddresses) {
+  const checked = await checkedWebsiteAddress(value, resolveImpl);
+  return checked.addresses?.length ? checked.url : null;
 }
 
 function decodeEntities(text) {
@@ -71,7 +113,7 @@ function requestPinned(url, address) {
   const client = url.protocol === 'https:' ? https : http;
   return new Promise((resolve,reject)=>{
     const hostname=url.hostname.replace(/^\[|\]$/g,'');
-    const request=client.request({protocol:url.protocol,hostname,port:url.port||undefined,path:`${url.pathname}${url.search}`,method:'GET',headers:{accept:'text/html'},lookup:(_host,_options,callback)=>callback(null,address,net.isIP(address))},response=>{
+    const request=client.request({protocol:url.protocol,hostname,servername:url.protocol==='https:'?hostname:undefined,port:url.port||undefined,path:`${url.pathname}${url.search}`,method:'GET',headers:{accept:'text/html',host:url.host},lookup:(_host,_options,callback)=>callback(null,address,net.isIP(address)),...(url.protocol==='https:'?{rejectUnauthorized:true,checkServerIdentity:(name,cert)=>tls.checkServerIdentity(hostname,cert)}:{})},response=>{
       const chunks=[];response.on('data',chunk=>chunks.push(chunk));response.on('error',reject);response.on('end',()=>{
         const headers=new Headers();for(const [key,value] of Object.entries(response.headers))if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(', '):String(value));
         const body=Buffer.concat(chunks).toString('utf8');resolve({status:response.statusCode||0,ok:(response.statusCode||0)>=200&&(response.statusCode||0)<300,headers,text:async()=>body});
@@ -82,49 +124,70 @@ function requestPinned(url, address) {
   });
 }
 
-async function readOne(startUrl, expectedHost, fetchImpl, lookup) {
+async function readOne(startUrl, expectedHost, fetchImpl, resolveImpl, initialChecked = null) {
   let current = new URL(startUrl);
   let calls = 0;
+  const outcomes = [];
+  const redirectAddresses = [];
   for (let redirects = 0; redirects <= WEBSITE_REVIEW_REDIRECT_LIMIT; redirects++) {
-    const safe = await checkedWebsiteAddress(current.href, lookup);
-    const checked=safe?.url;
-    if (!checked || checked.host.toLowerCase() !== expectedHost) return { read: null, calls };
-    let response;
-    try { response = await (fetchImpl?fetchImpl(checked.href, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(WEBSITE_REVIEW_TIMEOUT_MS), headers: { accept: 'text/html' }, pinnedAddress:safe.address }):requestPinned(checked,safe.address)); }
-    catch { return { read: null, calls: calls + 1 }; }
-    calls++;
+    const checkedResult = initialChecked || await checkedWebsiteAddress(current.href, resolveImpl);
+    initialChecked = null;
+    const checked=checkedResult.url;
+    if (!checked || checkedResult.reason || checked.host.toLowerCase() !== expectedHost) {
+      outcomes.push(...redirectAddresses.map(address=>({address,outcome:'redirect_refused'})));
+      outcomes.push({ address: current.href, outcome: redirectAddresses.length ? 'redirect_refused' : (checkedResult.reason || 'guard_refused') });
+      return { read: null, calls, outcomes };
+    }
+    let response; let requestError=null;
+    for (const address of checkedResult.addresses) {
+      try {
+        const requestOptions={method:'GET',redirect:'manual',signal:AbortSignal.timeout(WEBSITE_REVIEW_TIMEOUT_MS),headers:{accept:'text/html'},pinnedAddress:address,host:checked.host,servername:checked.hostname.replace(/^\[|\]$/g,''),rejectUnauthorized:checked.protocol==='https:'};
+        response=fetchImpl?await fetchImpl(checked.href,requestOptions):await requestPinned(checked,address);
+        calls++;
+        requestError=null;
+        break;
+      } catch(error) { calls++;requestError=error; }
+    }
+    if (requestError || !response) {
+      const reason = requestError?.name==='TimeoutError' || requestError?.name==='AbortError' || requestError?.code==='ETIMEDOUT' || /timed?\s*out|timeout/i.test(String(requestError?.message||'')) ? 'timeout' : 'transport_failed';
+      outcomes.push(...redirectAddresses.map(address=>({address,outcome:'read'})));
+      outcomes.push({ address: checked.href, outcome: reason });
+      return { read: null, calls, outcomes };
+    }
     if ([301,302,303,307,308].includes(response.status)) {
-      if (redirects === WEBSITE_REVIEW_REDIRECT_LIMIT) return { read: null, calls };
+      if (redirects === WEBSITE_REVIEW_REDIRECT_LIMIT) { outcomes.push(...redirectAddresses.map(address=>({address,outcome:'redirect_refused'})),{ address:checked.href,outcome:'redirect_refused' }); return { read: null, calls, outcomes }; }
       const location = response.headers.get('location');
-      if (!location) return { read: null, calls };
-      try { current = new URL(location, checked); } catch { return { read: null, calls }; }
-      const target = await checkedWebsiteAddress(current.href, lookup);
-      if (!target || target.url.host.toLowerCase() !== expectedHost) return { read: null, calls };
-      current = target.url;
+      if (!location) { outcomes.push(...redirectAddresses.map(address=>({address,outcome:'redirect_refused'})),{address:checked.href,outcome:'redirect_refused'});return { read:null,calls,outcomes }; }
+      try { current = new URL(location, checked); } catch { outcomes.push(...redirectAddresses.map(address=>({address,outcome:'redirect_refused'})),{address:checked.href,outcome:'redirect_refused'});return { read:null,calls,outcomes }; }
+      redirectAddresses.push(checked.href);
       continue;
     }
-    if (!response.ok || !/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return { read: null, calls };
+    if (!response.ok) { outcomes.push(...redirectAddresses.map(address=>({address,outcome:'read'})),{address:checked.href,outcome:'http_status'});return {read:null,calls,outcomes}; }
+    if (!/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) { outcomes.push(...redirectAddresses.map(address=>({address,outcome:'read'})),{address:checked.href,outcome:'not_html'});return {read:null,calls,outcomes}; }
     try {
       const html = await response.text();
       const page = extractWebsitePage(html, checked.href);
-      if (!page.text) return { read: null, calls };
-      return { read: { url: checked.href, text: page.text, links: page.links }, calls };
-    } catch { return { read: null, calls }; }
+      if (!page.text) { outcomes.push(...redirectAddresses.map(address=>({address,outcome:'read'})),{address:checked.href,outcome:'empty_text'});return {read:null,calls,outcomes}; }
+      outcomes.push(...redirectAddresses.map(address=>({address,outcome:'read'})),{address:checked.href,outcome:'read'});
+      return { read: { url: checked.href, text: page.text, links: page.links }, calls, outcomes };
+    } catch { outcomes.push(...redirectAddresses.map(address=>({address,outcome:'read'})),{address:checked.href,outcome:'empty_text'});return {read:null,calls,outcomes}; }
   }
-  return { read: null, calls };
+  return { read: null, calls, outcomes };
 }
 
-export async function readWebsitePages(startAddress, { fetchImpl = null, lookup = dns.lookup, maxPages = WEBSITE_REVIEW_PAGE_LIMIT } = {}) {
-  const start = await safeWebsiteUrl(startAddress, lookup);
-  if (!start) return { pages: [], fetchCalls: 0, unread: 1 };
+export async function readWebsitePages(startAddress, { fetchImpl = null, resolveImpl = null, dohFetchImpl = fetch, maxPages = WEBSITE_REVIEW_PAGE_LIMIT } = {}) {
+  const resolve = resolveImpl || ((hostname) => resolvePublicAddresses(hostname, dohFetchImpl));
+  const startResult = await checkedWebsiteAddress(startAddress, resolve);
+  const start = startResult.url;
+  if (!start || startResult.reason) return { pages: [], fetchCalls: 0, unread: 1, outcomes:[{address:start?.href||String(startAddress),outcome:startResult.reason||'guard_refused'}] };
   const host = start.host.toLowerCase();
   const queue = [start.href]; const queued = new Set(queue); const visited = new Set(); const pages = [];
-  let fetchCalls = 0; let unread = 0; let pagesAttempted = 0;
+  let fetchCalls = 0; let unread = 0; let pagesAttempted = 0;const outcomes=[];
   while (queue.length && pagesAttempted < maxPages) {
     const address = queue.shift();
     if (visited.has(address)) continue;
     visited.add(address); pagesAttempted++;
-    const result = await readOne(address, host, fetchImpl, lookup); fetchCalls += result.calls;
+    const result = await readOne(address, host, fetchImpl, resolve, address===start.href?startResult:null); fetchCalls += result.calls;outcomes.push(...result.outcomes);
     if (!result.read) { unread++; continue; }
     const { links, ...page } = result.read; pages.push(page);
     for (const href of links) {
@@ -132,7 +195,7 @@ export async function readWebsitePages(startAddress, { fetchImpl = null, lookup 
       try { const next = new URL(href); if (next.host.toLowerCase() === host && ['http:','https:'].includes(next.protocol) && !queued.has(next.href) && !visited.has(next.href)) { queued.add(next.href); queue.push(next.href); } } catch { /* Ignore malformed hrefs. */ }
     }
   }
-  return { pages, fetchCalls, unread };
+  return { pages, fetchCalls, unread, outcomes };
 }
 
 export const websiteReviewSystemPrompt = `Review one founder's website against the stated project fields. Return JSON only.
@@ -185,22 +248,26 @@ export function normalizeWebsiteFindings(reply, project, pages, readDate, replyC
     actResult: { ...counts, reply_keys: replyKeys, reply_chars: replyChars, outcome, unwrapped } };
 }
 
-export async function saveWebsiteReview(db, userId, projectId, readDate, pages, outcome, findings) {
+export async function saveWebsiteReview(db, userId, projectId, readDate, pages, outcome, findings, fetchOutcomes = []) {
   const id = crypto.randomUUID();
+  const snapshotPages = { pages: pages.map(page => page.url), outcomes: fetchOutcomes.map(item => ({ address: item.address, outcome: item.outcome })) };
   await db.query('INSERT INTO website_reviews(id,user_id,project_id,read_date,pages,outcome,findings) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb)',
-    [id,userId,projectId,readDate,JSON.stringify(pages.map(page => page.url)),outcome,JSON.stringify(findings)]);
+    [id,userId,projectId,readDate,JSON.stringify(snapshotPages),outcome,JSON.stringify(findings)]);
   return id;
 }
 
 export async function listWebsiteReviews(db, userId, projectId) {
   const q = await db.query('SELECT id,read_date,pages,outcome,findings,dismissed,created_at FROM website_reviews WHERE user_id=$1 AND project_id=$2 ORDER BY created_at DESC,id DESC', [userId,projectId]);
-  return q.rows;
+  return q.rows.map(row => {
+    if (Array.isArray(row.pages)) return { ...row, fetch_outcomes: [] };
+    return { ...row, pages: Array.isArray(row.pages?.pages) ? row.pages.pages : [], fetch_outcomes: Array.isArray(row.pages?.outcomes) ? row.pages.outcomes : [] };
+  });
 }
 
 export async function performWebsiteReview({ db, userId, projectId, websiteUrl, project, readDate, readOptions, callModel, reserveAct }) {
   const fetched = await readWebsitePages(websiteUrl, readOptions);
   if (!fetched.pages.length) {
-    const id = await saveWebsiteReview(db,userId,projectId,readDate,[],'no_read',[]);
+    const id = await saveWebsiteReview(db,userId,projectId,readDate,[],'no_read',[],fetched.outcomes);
     return { id, outcome:'no_read', findings:[], counts:{invalidKind:0,invalidCitation:0,beyondFive:0}, pagesRead:0, unreadPages:fetched.unread, fetchCalls:fetched.fetchCalls, actId:null, tokenCounts:null };
   }
   const pages=fetched.pages.map(({url,text})=>({url,text})); const input={readDate,project,pages}; let actId=null;
@@ -210,7 +277,7 @@ export async function performWebsiteReview({ db, userId, projectId, websiteUrl, 
     ? {prompt_tokens:Number(result.usage.prompt_tokens),completion_tokens:Number(result.usage.completion_tokens),source:'provider'}
     : {prompt_tokens:Math.ceil((websiteReviewSystemPrompt.length+JSON.stringify(input).length)/4),completion_tokens:Math.ceil((result.replyChars||0)/4),source:'character_estimate_4_chars_per_token'};
   const actResult={findings_invalid_kind:normalized.counts.invalidKind,findings_invalid_citation:normalized.counts.invalidCitation,findings_beyond_five:normalized.counts.beyondFive,reply_keys:normalized.replyKeys,reply_chars:normalized.replyChars,outcome:normalized.outcome,unwrapped:normalized.unwrapped,pages_read:fetched.pages.length,fetch_calls:fetched.fetchCalls,token_counts:tokenCounts};
-  const id=await saveWebsiteReview(db,userId,projectId,readDate,fetched.pages,normalized.outcome,normalized.findings);
+  const id=await saveWebsiteReview(db,userId,projectId,readDate,fetched.pages,normalized.outcome,normalized.findings,fetched.outcomes);
   await db.query('UPDATE review_acts SET result=$2::jsonb WHERE id=$1 AND user_id=$3',[actId,JSON.stringify(actResult),userId]);
   return { id,outcome:normalized.outcome,findings:normalized.findings,counts:normalized.counts,readDate,pagesRead:fetched.pages.length,unreadPages:fetched.unread,fetchCalls:fetched.fetchCalls,tokenCounts,actId };
 }
