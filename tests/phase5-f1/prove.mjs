@@ -78,7 +78,9 @@ const fallbackLabel = '2-place set — sources from 2 places';
 assert.ok(server.includes(`const placeLabel = placeFloor === 2 ? '${fallbackLabel}' : null;`));
 assert.ok(server.includes('sourcePlaces: coveredGeos, placeLabel'));
 assert.ok(server.includes('placeLabel: readPlaceLabel(row.reason)'));
-assert.ok(client.includes("${week.placeLabel ? ` · ${week.placeLabel}` : ''}"));
+assert.ok(client.includes("const twoPlaceSetLabel = '2-place set — sources from 2 places';"));
+assert.ok(client.includes('week.placeLabel === twoPlaceSetLabel'));
+assert.ok(client.includes('${placeLabel}'));
 
 // P3: weak pools retain the 3-place gate and do not enter run generation or success accounting.
 assert.ok(server.includes('if (articles.length < 8 || coveredGeos.length < placeFloor)'));
