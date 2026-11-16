@@ -1034,7 +1034,16 @@ async function runForUser(userId, trigger) {
       try {
         response = await callForUser(userId, 'run', system, JSON.stringify(attemptPayload), maxOutputTokens);
       } catch (error) {
-        if (attempt === 1 || error.status !== 429) throw error;
+        if (attempt === 1 || error.status !== 429) {
+          console.info('Run request failed:', {
+            executionId: runExecutionId,
+            attempt,
+            errorClass: error?.name || error?.constructor?.name || 'Error',
+            status: error?.status ?? error?.response?.status,
+            code: error?.code,
+          });
+          throw error;
+        }
         break;
       }
       totalCostUsd = Number((totalCostUsd + response.costUsd).toFixed(6));
