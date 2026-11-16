@@ -63,8 +63,9 @@ function showNotice(message = '') {
 
 function showLastAttemptNotice(notice, lastAttempt) {
   if (!lastAttempt) return;
-  const drops = Object.entries(lastAttempt.dropCounts || {}).filter(([, count]) => count > 0).map(([reason, count]) => `${reason} ${count}`);
-  notice.append(document.createElement('br'), document.createTextNode(`Last attempt: ${lastAttempt.candidates} candidates, ${lastAttempt.valid} valid.${drops.length ? ` ${drops.join(', ')}` : ''}`));
+  const dropCounts = lastAttempt.dropCounts || {};
+  const drops = Object.entries(dropCounts).filter(([reason, count]) => count > 0 && !['g1', 'g4'].includes(reason)).map(([reason, count]) => `${reason} ${count}`);
+  notice.append(document.createElement('br'), document.createTextNode(`Last attempt: ${lastAttempt.candidates} candidates, ${lastAttempt.valid} valid.${drops.length ? ` ${drops.join(', ')}` : ''}${dropCounts.g1 || dropCounts.g4 ? ' g1 repeats bad_problem_shape; g4 repeats bad_first_move.' : ''}`));
 }
 
 function setPageHeading(text) { document.querySelector('.page-header h1').textContent = text; }
@@ -1315,7 +1316,7 @@ function showReport(week) {
   $('#report-dates').textContent = `Lead articles are within seven days: ${datesPass ? 'pass' : 'check'}.`;
   const dropCounts = week.dropCounts || {};
   const dropLine = $('#report-drops');
-  dropLine.textContent = `Card candidates rejected by checks: problem ${dropCounts.g1 || 0}, source ${dropCounts.g2 || 0}, fit ${dropCounts.g3 || 0}, first move ${dropCounts.g4 || 0}, project shape ${dropCounts.shape || 0}.`;
+  dropLine.textContent = `Card candidates rejected by checks: problem ${dropCounts.bad_problem_shape ?? dropCounts.g1 ?? 0}, source ${dropCounts.g2 || 0}, fit ${dropCounts.g3 || 0}, first move ${dropCounts.bad_first_move ?? dropCounts.g4 ?? 0}, project shape ${dropCounts.shape || 0}.`;
   dropLine.hidden = !Object.keys(dropCounts).length;
   const directionCount = problems.filter((problem) => {
     const text = String(problem.direction || '').trim();

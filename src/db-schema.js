@@ -248,12 +248,29 @@ async function ensureSchema(pool) {
       searches_attempted integer NOT NULL DEFAULT 0,
       searches_failed integer NOT NULL DEFAULT 0,
       places_found integer NOT NULL DEFAULT 0,
+      reply_keys text[] NOT NULL DEFAULT '{}',
+      reply_chars integer NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS searches_attempted integer NOT NULL DEFAULT 0;
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS searches_failed integer NOT NULL DEFAULT 0;
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS places_found integer NOT NULL DEFAULT 0;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS reply_keys text[] NOT NULL DEFAULT '{}';
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS reply_chars integer NOT NULL DEFAULT 0;
     CREATE INDEX IF NOT EXISTS run_diagnostics_user_created_idx ON run_diagnostics(user_id, created_at, id);
+    CREATE TABLE IF NOT EXISTS run_candidate_diagnostics (
+      id text PRIMARY KEY,
+      run_execution_id text NOT NULL,
+      attempt integer NOT NULL CHECK (attempt BETWEEN 1 AND 2),
+      candidate_index integer NOT NULL CHECK (candidate_index >= 0),
+      first_move_action text NOT NULL DEFAULT '',
+      first_move_target text NOT NULL DEFAULT '',
+      first_move_minutes jsonb,
+      fact_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+      failed_checks jsonb NOT NULL DEFAULT '[]'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS run_candidate_diagnostics_execution_idx ON run_candidate_diagnostics(run_execution_id);
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS direction text;
