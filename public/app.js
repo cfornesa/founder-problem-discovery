@@ -604,7 +604,7 @@ function renderWeek(week) {
     $('#week-state').textContent = 'No set yet. Run a new set when you are ready.';
     return;
   }
-  $('#week-state').textContent = `${week.state === 'partial' ? 'Partial set · ' : 'Set of '}${String(week.week_start).slice(0, 10)} · version ${week.version}`;
+  $('#week-state').textContent = `${week.state === 'partial' ? 'Partial set · ' : 'Set of '}${String(week.week_start).slice(0, 10)} · version ${week.version}${week.placeLabel ? ` · ${week.placeLabel}` : ''}`;
   const problems = week.problems || [];
   elements.setActions.append(button('Delete this set', () => confirmSetDelete(week, elements.setActions), 'button button-quiet'));
   const latest = !currentWeekReadOnly;
