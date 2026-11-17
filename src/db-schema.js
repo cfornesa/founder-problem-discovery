@@ -158,7 +158,7 @@ async function ensureSchema(pool) {
       intent text CHECK (intent IN ('career', 'learning', 'fun', 'community', 'Personal change')),
       type text CHECK (type IN ('Digital', 'Physical', 'In-person', 'Hybrid')),
       scale text CHECK (scale IN ('habits', 'work', 'community', 'world')),
-      durability smallint CHECK (durability BETWEEN 0 AND 100),
+      durability smallint CHECK (durability BETWEEN 1 AND 5),
       created_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (id, user_id),
       FOREIGN KEY (week_id, user_id) REFERENCES weeks(id, user_id) ON DELETE CASCADE
@@ -292,7 +292,7 @@ async function ensureSchema(pool) {
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS intent text CHECK (intent IN ('career', 'learning', 'fun', 'community', 'Personal change'));
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS type text CHECK (type IN ('Digital', 'Physical', 'In-person', 'Hybrid'));
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS scale text CHECK (scale IN ('habits', 'work', 'community', 'world'));
-    ALTER TABLE problems ADD COLUMN IF NOT EXISTS durability smallint CHECK (durability BETWEEN 0 AND 100);
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS durability smallint CHECK (durability BETWEEN 1 AND 5);
     ALTER TABLE weeks ADD COLUMN IF NOT EXISTS intent_line text NOT NULL DEFAULT '';
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS partner_note text;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS context text NOT NULL DEFAULT '' CHECK (char_length(context) <= 5000);

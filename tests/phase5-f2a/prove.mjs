@@ -33,7 +33,7 @@ const candidate = (overrides = {}) => ({
   title: 'Repeated clinic intake forms', whoHasIt: fixture.clean.whoHasIt, statement: fixture.clean.statement,
   direction: 'Compare intake forms to find fields that staff enter more than once.',
   firstMoveAction: fixture.clean.firstMove, firstMoveTarget: 'three clinic intake staff', firstMoveMinutes: fixture.clean.firstMoveMinutes,
-  sourceIndex: 0, lane: 'Novel', geography: 'United States', factRefs: ['A', 'B'], tags: ['health'], intent: 'career', type: 'Digital', scale: 'work', durability: 40,
+  sourceIndex: 0, lane: 'Novel', geography: 'United States', factRefs: ['A', 'B'], tags: ['health'], intent: 'career', type: 'Digital', scale: 'work', durability: 3,
   options: [
     { role: 'strong', text: 'Offer a manual test service for clinic intake staff', differenceLabel: 'fast', mechanismTag: 'service', audienceTag: 'clinics', intent: 'career', type: 'Digital', scale: 'work', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
     { role: 'unusual', text: 'Teach clinic staff to map repeated intake fields', differenceLabel: 'simple', mechanismTag: 'teaching', audienceTag: 'clinics', intent: 'learning', type: 'In-person', scale: 'community', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },

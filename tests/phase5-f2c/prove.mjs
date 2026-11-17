@@ -50,7 +50,7 @@ const candidate = (overrides = {}) => ({
   title: 'Repeated clinic intake forms', whoHasIt: f2aFixture.clean.whoHasIt, statement: f2aFixture.clean.statement,
   direction: 'Compare intake forms to find fields that staff enter more than once.',
   firstMoveAction: f2aFixture.clean.firstMove, firstMoveTarget: 'three clinic intake staff', firstMoveMinutes: 45,
-  sourceIndex: 0, lane: 'Novel', geography: 'United States', factRefs: ['A', 'B'], tags: ['health'], intent: 'career', type: 'Digital', scale: 'work', durability: 42,
+  sourceIndex: 0, lane: 'Novel', geography: 'United States', factRefs: ['A', 'B'], tags: ['health'], intent: 'career', type: 'Digital', scale: 'work', durability: 3,
   options: [
     { role: 'strong', text: 'Offer a manual test service for clinic intake staff', differenceLabel: 'fast', mechanismTag: 'service', audienceTag: 'clinics', intent: 'career', type: 'Digital', scale: 'work', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
     { role: 'unusual', text: 'Teach clinic staff to map repeated intake fields', differenceLabel: 'simple', mechanismTag: 'teaching', audienceTag: 'clinics', intent: 'learning', type: 'In-person', scale: 'community', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
@@ -131,7 +131,7 @@ const valid = await validatorContext.validateProblems('fixture-user', [candidate
 assert.equal(valid.problems.length, 1);
 assert.equal(valid.problems[0].type, 'Digital');
 assert.equal(valid.problems[0].scale, 'work');
-assert.equal(valid.problems[0].durability, 42);
+assert.equal(valid.problems[0].durability, 3);
 assert.equal(valid.problems[0].options[1].type, 'In-person');
 assert.equal(valid.problems[0].options[1].scale, 'community');
 const storeStart = server.indexOf('    for (const problem of problems) {', server.indexOf("'INSERT INTO weeks"));
@@ -143,15 +143,26 @@ let optionId = 0;
 await storeContext.store({ async query(sql, values) { inserts.push({ sql, values }); return /INSERT INTO options/.test(sql) ? { rows: [{ id: `option-${++optionId}` }] } : { rows: [] }; } }, valid.problems, [article], 'fixture-week', 'fixture-user');
 const problemInsert = inserts.find((item) => /INSERT INTO problems/.test(item.sql));
 const optionInsert = inserts.find((item) => /INSERT INTO options/.test(item.sql));
-assert.deepEqual(JSON.parse(JSON.stringify(problemInsert.values.slice(-4))), ['career', 'Digital', 'work', 42]);
+assert.deepEqual(JSON.parse(JSON.stringify(problemInsert.values.slice(-4))), ['career', 'Digital', 'work', 3]);
 assert.deepEqual(JSON.parse(JSON.stringify(optionInsert.values.slice(-3))), ['career', 'Digital', 'work']);
 assert.deepEqual(JSON.parse(JSON.stringify(inserts.filter((item) => /INSERT INTO options/.test(item.sql)).map((item) => item.values.slice(-2)))), [['Digital', 'work'], ['In-person', 'community'], ['Physical', 'habits']]);
 const missing = await validatorContext.validateProblems('fixture-user', [candidate({ durability: undefined, options: candidate().options.map((option, index) => index ? option : { ...option, type: undefined }) })], [article], profile, [{ query: 'United States', label: 'national' }], tools);
 assert.equal(missing.drops.bad_card_dimensions, 1);
 assert.ok(missing.candidateDiagnostics[0].failedChecks.includes('bad_card_dimensions'));
+for (const score of [1, 5]) {
+  const accepted = await validatorContext.validateProblems('fixture-user', [candidate({ durability: score })], [article], profile, [{ query: 'United States', label: 'national' }], tools);
+  assert.equal(accepted.problems[0]?.durability, score);
+  assert.equal(accepted.drops.bad_card_dimensions, 0);
+}
+for (const score of [0, 100]) {
+  const rejected = await validatorContext.validateProblems('fixture-user', [candidate({ durability: score })], [article], profile, [{ query: 'United States', label: 'national' }], tools);
+  assert.equal(rejected.problems.length, 0);
+  assert.equal(rejected.drops.bad_card_dimensions, 1);
+  assert.ok(rejected.candidateDiagnostics[0].failedChecks.includes('bad_card_dimensions'));
+}
 assert.match(server, /problem\.intent, problem\.type, problem\.scale, problem\.durability/);
 assert.match(server, /option\.intent, option\.type, option\.scale/);
-assert.match(schema, /durability smallint CHECK \(durability BETWEEN 0 AND 100\)/);
+assert.match(schema, /durability smallint CHECK \(durability BETWEEN 1 AND 5\)/);
 assert.match(schema, /type text CHECK \(type IN \('Digital', 'Physical', 'In-person', 'Hybrid'\)\)/);
 assert.match(schema, /scale text CHECK \(scale IN \('habits', 'work', 'community', 'world'\)\)/);
 console.log('P4 PASS: dimensions validate, remain on problem and option objects for inserts, and missing data is counted.');
