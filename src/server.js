@@ -833,12 +833,12 @@ function hasNoProfileText(queries, profile) {
 async function writeRunDiagnostic(db, record) {
   try {
     await db.query(
-      `INSERT INTO run_diagnostics (id, user_id, run_execution_id, trigger_kind, attempt, articles, candidates, valid, drop_counts, outcome, searches_attempted, searches_failed, places_found, reply_keys, reply_chars)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15)`,
+      `INSERT INTO run_diagnostics (id, user_id, run_execution_id, trigger_kind, attempt, articles, candidates, valid, drop_counts, outcome, searches_attempted, searches_failed, places_found, reply_keys, reply_chars, tool_snapshot)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16::jsonb)`,
       [record.id, record.userId, record.runExecutionId, record.trigger, record.attempt, record.articles,
         record.candidates, record.valid, JSON.stringify(record.dropCounts), record.outcome,
         record.searchesAttempted || 0, record.searchesFailed || 0, record.placesFound || 0,
-        record.replyKeys || [], record.replyChars || 0],
+        record.replyKeys || [], record.replyChars || 0, JSON.stringify(record.toolSnapshot || [])],
     );
   } catch {
     console.warn('Run diagnostic write failed.');
@@ -849,11 +849,12 @@ async function writeRunCandidateDiagnostics(db, records) {
   try {
     for (const record of records) {
       await db.query(
-        `INSERT INTO run_candidate_diagnostics (id, run_execution_id, attempt, candidate_index, first_move_action, first_move_target, first_move_minutes, fact_refs, failed_checks)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb)`,
+        `INSERT INTO run_candidate_diagnostics (id, run_execution_id, attempt, candidate_index, first_move_action, first_move_target, first_move_minutes, fact_refs, failed_checks, option_details, candidate_geography, article_geography)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12)`,
         [crypto.randomUUID(), record.runExecutionId, record.attempt, record.candidateIndex,
           record.firstMoveAction, record.firstMoveTarget, JSON.stringify(record.firstMoveMinutes ?? null),
-          JSON.stringify(record.factRefs), JSON.stringify(record.failedChecks)],
+          JSON.stringify(record.factRefs), JSON.stringify(record.failedChecks), JSON.stringify(record.optionDetails || []),
+          record.candidateGeography || '', record.articleGeography || ''],
       );
     }
   } catch {
@@ -1049,16 +1050,20 @@ async function runForUser(userId, trigger) {
       totalCostUsd = Number((totalCostUsd + response.costUsd).toFixed(6));
       const candidates = Array.isArray(response.value?.problems) ? response.value.problems : [];
       const validated = await validateProblems(userId, candidates, articles, profile, geo, userTools);
-      await writeRunCandidateDiagnostics(pool, validated.candidateDiagnostics.map((item) => ({ ...item, runExecutionId, attempt })));
       totalCostUsd = Number((totalCostUsd + validated.checkCostUsd).toFixed(6));
       const filteredProblems = validated.problems.filter((problem) => {
         const title = normalizeForm(problem.title);
         const whoHasIt = normalizeForm(problem.whoHasIt);
         const repeats = activeNotMe.some((mark) => title === normalizeForm(mark.title) || (whoHasIt && whoHasIt === normalizeForm(mark.who_has_it)));
-        if (repeats) validated.drops.not_me_repeat += 1;
+        if (repeats) {
+          const row = validated.candidateDiagnostics.find((item) => item.candidateIndex === problem.candidateIndex);
+          if (row && !row.failedChecks.includes('not_me_repeat')) row.failedChecks.push('not_me_repeat');
+          validated.drops.not_me_repeat = validated.candidateDiagnostics.filter((item) => item.failedChecks.includes('not_me_repeat')).length;
+        }
         return !repeats;
       });
       validated.problems = filteredProblems;
+      await writeRunCandidateDiagnostics(pool, validated.candidateDiagnostics.map((item) => ({ ...item, runExecutionId, attempt })));
       for (const problem of filteredProblems) {
         const key = `${problem.sourceIndex}:${problem.title.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ')}`;
         if (!merged.has(key)) merged.set(key, problem);
@@ -1077,7 +1082,7 @@ async function runForUser(userId, trigger) {
         candidates: log.candidates, valid: log.valid,
         dropCounts: { ...log.drops, ...log.qualityDrops }, outcome,
         searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
-        replyKeys: log.replyKeys, replyChars: log.replyChars,
+        replyKeys: log.replyKeys, replyChars: log.replyChars, toolSnapshot: userTools.map(({ name, level }) => ({ name, level })),
       });
       const dropText = Object.entries(log.drops).map(([reason, count]) => `${reason}:${count}`).join(',');
       console.info(`Run attempt ${attempt}: articles=${log.articles} candidates=${log.candidates} valid=${log.valid} drops=${dropText} g1=${log.qualityDrops.g1} g2=${log.qualityDrops.g2} g3=${log.qualityDrops.g3} g4=${log.qualityDrops.g4} shape=${log.qualityDrops.shape} badRefs=${log.badRefs.length ? log.badRefs.join(',') : 'none'}`);
@@ -1226,7 +1231,18 @@ function passesGateFact(profileFact) {
 function passesShapeGate(problem, tools, profile) {
   const held = new Map((tools || []).filter((tool) => ['expert', 'understands'].includes(tool.level)).map((tool) => [String(tool.name).toLowerCase(), tool.level]));
   const supported = `${(profile?.facts || []).join(' ')} ${(profile?.skills || []).join(' ')} ${(profile?.projects || []).join(' ')} ${(profile?.interests || []).join(' ')}`.toLowerCase();
-  const supportedShapes = [
+  return (problem.options || []).some((option) => {
+    const toolsOk = (option.tools || []).length > 0 && option.tools.every((tool) => {
+      if (['yours_expert', 'yours_known'].includes(tool.relation)) return held.has(tool.name.toLowerCase());
+      return tool.relation === 'adjacent' && Boolean(tool.base && held.has(tool.base.toLowerCase()));
+    });
+    const text = String(option.text || '').toLowerCase();
+    return toolsOk && optionShapePatterns().some(([textPattern, profilePattern]) => textPattern.test(text) && profilePattern.test(supported));
+  });
+}
+
+function optionShapePatterns() {
+  return [
     [/\b(service|serve|deliver|help|support)\b/, /\b(service|serve|deliver|client|customer|help|support)\b/],
     [/\b(teach|train|coach|mentor|class|lesson)\b/, /\b(teach|taught|train|coach|mentor|education)\b/],
     [/\b(license|licensing|patent)\b/, /\b(license|licensing|patent|intellectual property|own)\b/],
@@ -1237,14 +1253,13 @@ function passesShapeGate(problem, tools, profile) {
     [/\b(no.code|spreadsheet|workflow|automation|form)\b/, /\b(no.code|spreadsheet|workflow|automation|form)\b/],
     [/\b(code|software|developer|programming|app)\b/, /\b(code|software|developer|programming|technical|engineer)\b/],
   ];
-  return (problem.options || []).some((option) => {
-    const toolsOk = (option.tools || []).length > 0 && option.tools.every((tool) => {
-      if (['yours_expert', 'yours_known'].includes(tool.relation)) return held.has(tool.name.toLowerCase());
-      return tool.relation === 'adjacent' && Boolean(tool.base && held.has(tool.base.toLowerCase()));
-    });
-    const text = String(option.text || '').toLowerCase();
-    return toolsOk && supportedShapes.some(([textPattern, profilePattern]) => textPattern.test(text) && profilePattern.test(supported));
-  });
+}
+
+function optionShapeLabel(text) {
+  const labels = ['service', 'teaching', 'licensing', 'content', 'program', 'pilot', 'manual_research', 'workflow', 'software'];
+  const pattern = String(text || '').toLowerCase();
+  const index = optionShapePatterns().findIndex(([textPattern]) => textPattern.test(pattern));
+  return index < 0 ? '' : labels[index];
 }
 
 function emptyQualityDrops() { return { g1: 0, g2: 0, g3: 0, g4: 0, shape: 0 }; }
@@ -1317,6 +1332,24 @@ async function validateProblems(userId, candidates, articles, profile, geographi
       intent: String(option.intent || '').trim().toLowerCase(),
       tools: (Array.isArray(option.tools) ? option.tools : []).map((tool) => ({ name: String(tool?.name || '').trim().replace(/\s+/g, ' '), relation: String(tool?.relation || '').trim(), ...(tool?.relation === 'adjacent' && tool?.base ? { base: String(tool.base).trim().replace(/\s+/g, ' ') } : {}) })),
     }));
+    const optionDetails = options.map((option) => {
+      const label = optionShapeLabel(option.text);
+      const held = new Map(userToolRows.filter((tool) => ['expert', 'understands'].includes(tool.level)).map((tool) => [String(tool.name).toLowerCase(), tool.level]));
+      const toolsOk = option.tools.length > 0 && option.tools.every((tool) => {
+        if (['yours_expert', 'yours_known'].includes(tool.relation)) return held.has(tool.name.toLowerCase());
+        return tool.relation === 'adjacent' && Boolean(tool.base && held.has(tool.base.toLowerCase()));
+      });
+      const supported = `${(profile?.facts || []).join(' ')} ${(profile?.skills || []).join(' ')} ${(profile?.projects || []).join(' ')} ${(profile?.interests || []).join(' ')}`.toLowerCase();
+      const shapeSupported = optionShapePatterns().some(([pattern, profilePattern]) => pattern.test(option.text.toLowerCase()) && profilePattern.test(supported));
+      const toolRelations = option.tools.slice(0, 3).map(({ name, relation, base }) => {
+        const owned = userToolRows.find((tool) => toolNameKey(tool.name) === toolNameKey(name));
+        const expectedLevel = { yours_expert: 'expert', yours_known: 'understands', yours_to_learn: 'want_to_learn' }[relation];
+        const computedRelation = expectedLevel && owned?.level === expectedLevel ? 'held'
+          : relation === 'adjacent' && base && held.has(base.toLowerCase()) ? 'adjacent' : 'none';
+        return { name: name.slice(0, 80), relation: computedRelation };
+      });
+      return { role: option.role, tools: toolRelations, shapeLabel: label, shapePass: toolsOk && shapeSupported };
+    });
     const validFacts = factRefs.filter((ref) => typeof ref === 'string' && factLabels.has(ref)).map((ref) => profile.facts[factLabels.get(ref)]);
     const g3Pass = validFacts.some(passesGateFact);
     const shapePass = passesShapeGate({ options }, userToolRows, profile);
@@ -1356,21 +1389,10 @@ async function validateProblems(userId, candidates, articles, profile, geographi
     else if (!geography || raw.geography !== article.geography) reason = 'bad_geography';
     else if (factRefs.length < 2 || factRefs.some((ref) => typeof ref !== 'string' || !factLabels.has(ref)) || new Set(factRefs.map((ref) => factLabels.get(ref))).size !== factRefs.length) reason = 'bad_fact_references';
     else if (!title || !statement) reason = 'missing_title_or_statement';
-    if (!shapeOk) { drops.bad_problem_shape += 1; qualityDrops.g1 += 1; }
-    if (!firstMoveOk) { drops.bad_first_move += 1; qualityDrops.g4 += 1; }
-    if (!g3Pass) qualityDrops.g3 += 1;
-    if (!shapePass) qualityDrops.shape += 1;
-    if (!directionOk) drops.bad_direction += 1;
-    if (!rolesOk) drops.bad_options += 1;
-    if (!optionShapeOk) drops.bad_option_shape += 1;
-    if (!optionTagsOk) drops.bad_option_tags += 1;
-    if (!optionIntentOk) drops.bad_option_intent += 1;
-    if (badOptionTools) drops.bad_option_tools += 1;
-    if (badAdjacent) drops.bad_adjacent += 1;
-    if (badToolAccess) drops.bad_option_tool_access += 1;
+    const failedChecks = candidateFailedChecks({ reason, shapeOk, firstMoveOk, g3Pass, shapePass, directionOk, rolesOk, optionShapeOk, optionTagsOk, optionIntentOk, badOptionTools, badAdjacent, badToolAccess });
+    const diagnosticFields = { candidateIndex, firstMoveAction, firstMoveTarget, firstMoveMinutes, factRefs, optionDetails, candidateGeography: String(raw.geography || ''), articleGeography: String(article?.geography || '') };
     if (reason) {
-      drops[reason] += 1;
-      candidateDiagnostics.push({ candidateIndex, firstMoveAction, firstMoveTarget, firstMoveMinutes, factRefs, failedChecks: candidateFailedChecks({ reason, shapeOk, firstMoveOk, g3Pass, shapePass, directionOk, rolesOk, optionShapeOk, optionTagsOk, optionIntentOk, badOptionTools, badAdjacent, badToolAccess }) });
+      candidateDiagnostics.push({ ...diagnosticFields, failedChecks });
       if (reason === 'bad_fact_references') {
         for (const ref of factRefs) {
           if (badRefs.length >= 5) break;
@@ -1380,9 +1402,8 @@ async function validateProblems(userId, candidates, articles, profile, geographi
       }
       continue;
     }
-    const failedChecks = candidateFailedChecks({ shapeOk, firstMoveOk, g3Pass, shapePass, directionOk, rolesOk, optionShapeOk, optionTagsOk, optionIntentOk, badOptionTools, badAdjacent, badToolAccess });
     if (failedChecks.length) {
-      candidateDiagnostics.push({ candidateIndex, firstMoveAction, firstMoveTarget, firstMoveMinutes, factRefs, failedChecks });
+      candidateDiagnostics.push({ ...diagnosticFields, failedChecks });
       continue;
     }
     const sourceSet = [article, ...articles.filter((source) => source.query === article.query && source.link !== article.link)].slice(0, 3)
@@ -1397,14 +1418,17 @@ async function validateProblems(userId, candidates, articles, profile, geographi
       checkCostUsd += check.costUsd;
     } catch { sourceSupported = false; }
     if (!sourceSupported) {
-      qualityDrops.g2 += 1;
-      candidateDiagnostics.push({ candidateIndex, firstMoveAction, firstMoveTarget, firstMoveMinutes, factRefs, failedChecks: ['g2'] });
+      candidateDiagnostics.push({ ...diagnosticFields, failedChecks: ['g2'] });
       continue;
     }
-    candidateDiagnostics.push({ candidateIndex, firstMoveAction, firstMoveTarget, firstMoveMinutes, factRefs, failedChecks: [] });
+    candidateDiagnostics.push({ ...diagnosticFields, failedChecks: [] });
     const reach = groundedReach(raw.reach, article, articles, profile);
-    if (String(raw.reach || '').trim() && !reach) drops.dropped_reach_lines += 1;
+    if (String(raw.reach || '').trim() && !reach) {
+      const row = candidateDiagnostics.find((item) => item.candidateIndex === candidateIndex);
+      if (row && !row.failedChecks.includes('dropped_reach_lines')) row.failedChecks.push('dropped_reach_lines');
+    }
     result.push({
+      candidateIndex,
       title,
       whoHasIt,
       statement,
@@ -1419,6 +1443,11 @@ async function validateProblems(userId, candidates, articles, profile, geographi
       tags: cleanLines(raw.tags, 8),
       reach: reach || null,
     });
+  }
+  for (const row of candidateDiagnostics) {
+    const failed = new Set(row.failedChecks);
+    for (const check of Object.keys(drops)) if (failed.has(check)) drops[check] += 1;
+    for (const check of Object.keys(qualityDrops)) if (failed.has(check)) qualityDrops[check] += 1;
   }
   return { problems: result, drops, badRefs, qualityDrops, checkCostUsd, checkCalls, candidateDiagnostics };
 }

@@ -223,6 +223,7 @@ async function ensureSchema(pool) {
       tools_proposed integer NOT NULL DEFAULT 0,
       reply_keys text[] NOT NULL DEFAULT '{}',
       reply_chars integer NOT NULL DEFAULT 0,
+      tool_snapshot jsonb NOT NULL DEFAULT '[]'::jsonb,
       free_first_call boolean NOT NULL DEFAULT false,
       source_kind text NOT NULL DEFAULT 'paste' CHECK (source_kind IN ('paste','upload'))
     );
@@ -257,6 +258,7 @@ async function ensureSchema(pool) {
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS places_found integer NOT NULL DEFAULT 0;
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS reply_keys text[] NOT NULL DEFAULT '{}';
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS reply_chars integer NOT NULL DEFAULT 0;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS tool_snapshot jsonb NOT NULL DEFAULT '[]'::jsonb;
     CREATE INDEX IF NOT EXISTS run_diagnostics_user_created_idx ON run_diagnostics(user_id, created_at, id);
     CREATE TABLE IF NOT EXISTS run_candidate_diagnostics (
       id text PRIMARY KEY,
@@ -267,9 +269,15 @@ async function ensureSchema(pool) {
       first_move_target text NOT NULL DEFAULT '',
       first_move_minutes jsonb,
       fact_refs jsonb NOT NULL DEFAULT '[]'::jsonb,
+      option_details jsonb NOT NULL DEFAULT '[]'::jsonb,
+      candidate_geography text NOT NULL DEFAULT '',
+      article_geography text NOT NULL DEFAULT '',
       failed_checks jsonb NOT NULL DEFAULT '[]'::jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS option_details jsonb NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS candidate_geography text NOT NULL DEFAULT '';
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS article_geography text NOT NULL DEFAULT '';
     CREATE INDEX IF NOT EXISTS run_candidate_diagnostics_execution_idx ON run_candidate_diagnostics(run_execution_id);
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
