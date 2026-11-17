@@ -7,15 +7,20 @@ const server = await readFile(new URL('../../src/server.js', import.meta.url), '
 const schema = await readFile(new URL('../../src/db-schema.js', import.meta.url), 'utf8');
 const f2aFixture = JSON.parse(await readFile(new URL('../phase4-01/fixtures/cards.json', import.meta.url), 'utf8'));
 
+const gateStart = server.indexOf('function optionShapePatterns()');
+const gateEnd = server.indexOf('function rawDiagnosticValue', gateStart);
+const gateContext = {};
+vm.runInNewContext(`${server.slice(gateStart, gateEnd)}\nglobalThis.instructions=composeGenerationGateInstructions();`, gateContext);
+
 // P1: execute both prompt composers with the run values used by the contract.
 const systemAt = server.indexOf('    const system = `For this run');
 const systemEnd = server.indexOf('\n    const userPayload', systemAt);
-const systemContext = { settings: { profile_share: 60 }, placeFloor: 3, universalTools: ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'WhatsApp', 'radio', 'email'] };
+const systemContext = { settings: { profile_share: 60 }, placeFloor: 3, universalTools: ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'WhatsApp', 'radio', 'email'], ...gateContext.instructions };
 vm.runInNewContext(`${server.slice(systemAt, systemEnd)}\nglobalThis.composedSystem=system;`, systemContext);
 const firstInstruction = systemContext.composedSystem;
 const repairAt = server.indexOf('        const shapeRepair = `');
 const repairEnd = server.indexOf('\n        const directionRepair', repairAt);
-const repairContext = { previous: { drops: { bad_problem_shape: 1, bad_first_move: 1 }, qualityDrops: {} }, universalTools: ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'WhatsApp', 'radio', 'email'] };
+const repairContext = { previous: { drops: { bad_problem_shape: 1, bad_first_move: 1 }, qualityDrops: {} }, universalTools: ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'WhatsApp', 'radio', 'email'], ...gateContext.instructions };
 vm.runInNewContext(`${server.slice(repairAt, repairEnd)}\nglobalThis.repairText=shapeRepair+firstMoveRepair;`, repairContext);
 for (const text of [firstInstruction, repairContext.repairText]) {
   assert.match(text, /literal clause[\s\S]*state a stop rule/i);

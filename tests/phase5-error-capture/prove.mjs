@@ -18,6 +18,7 @@ function runRequestCatch(source, { attempt, thrown, reply }) {
     attempt,
     runExecutionId: 'fixture-execution-42',
     userId: 'fixture-user',
+    generationParseFailureAction: (error, currentAttempt) => error?.code === 'MODEL_CONTENT_JSON_PARSE' ? currentAttempt === 1 ? 'retry' : 'request_failure' : 'throw',
     callForUser: async () => {
       if (thrown) throw thrown;
       return reply;
