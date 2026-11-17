@@ -13,6 +13,7 @@ const validatorEnd = server.indexOf('\nconst problemShapeStopWords', validatorSt
 const context = {
   dayMs: 86400000, laneNames: ['Novel', 'Interest', 'Project'],
   optionIntents: ['career', 'learning', 'fun', 'community'],
+  problemIntents: ['career', 'learning', 'fun', 'community', 'Personal change'],
   optionToolRelations: ['yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new'],
   toolNameKey: (name) => String(name || '').toLowerCase().trim(),
   factLabel: (index) => String.fromCharCode(65 + index),
@@ -31,11 +32,11 @@ const candidate = (overrides = {}) => ({
   title: 'Repeated clinic intake forms', whoHasIt: fixture.clean.whoHasIt, statement: fixture.clean.statement,
   direction: 'Compare intake forms to find fields that staff enter more than once.',
   firstMoveAction: fixture.clean.firstMove, firstMoveTarget: 'three clinic intake staff', firstMoveMinutes: 45,
-  sourceIndex: 0, lane: 'Novel', geography: 'United States', factRefs: ['A', 'B'], tags: ['health'],
+  sourceIndex: 0, lane: 'Novel', geography: 'United States', factRefs: ['A', 'B'], tags: ['health'], intent: 'career', type: 'Digital', scale: 'work', durability: 40,
   options: [
-    { role: 'strong', text: 'Offer a manual test service for clinic intake staff', differenceLabel: 'fast', mechanismTag: 'service', audienceTag: 'clinics', intent: 'career', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
-    { role: 'unusual', text: 'Teach clinic staff to map repeated intake fields', differenceLabel: 'simple', mechanismTag: 'teaching', audienceTag: 'clinics', intent: 'learning', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
-    { role: 'wild', text: 'Run a manual survey about repeated intake forms', differenceLabel: 'wide', mechanismTag: 'survey', audienceTag: 'clinics', intent: 'community', tools: [{ name: 'UnlistedTool', relation: 'new' }] },
+    { role: 'strong', text: 'Offer a manual test service for clinic intake staff', differenceLabel: 'fast', mechanismTag: 'service', audienceTag: 'clinics', intent: 'career', type: 'Digital', scale: 'work', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
+    { role: 'unusual', text: 'Teach clinic staff to map repeated intake fields', differenceLabel: 'simple', mechanismTag: 'teaching', audienceTag: 'clinics', intent: 'learning', type: 'In-person', scale: 'community', tools: [{ name: 'Interviewing', relation: 'yours_known' }] },
+    { role: 'wild', text: 'Run a manual survey about repeated intake forms', differenceLabel: 'wide', mechanismTag: 'survey', audienceTag: 'clinics', intent: 'community', type: 'Physical', scale: 'habits', tools: [{ name: 'UnlistedTool', relation: 'new' }] },
   ], ...overrides,
 });
 const inputs = [candidate(), candidate({ factRefs: ['Z', 'Y'] }), candidate({ geography: 'Apia' })];
