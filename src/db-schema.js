@@ -277,12 +277,16 @@ async function ensureSchema(pool) {
       option_details jsonb NOT NULL DEFAULT '[]'::jsonb,
       candidate_geography text NOT NULL DEFAULT '',
       article_geography text NOT NULL DEFAULT '',
+      fact_texts jsonb NOT NULL DEFAULT '[]'::jsonb,
+      failed_fact_predicate text,
       failed_checks jsonb NOT NULL DEFAULT '[]'::jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS option_details jsonb NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS candidate_geography text NOT NULL DEFAULT '';
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS article_geography text NOT NULL DEFAULT '';
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS fact_texts jsonb NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS failed_fact_predicate text;
     CREATE INDEX IF NOT EXISTS run_candidate_diagnostics_execution_idx ON run_candidate_diagnostics(run_execution_id);
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;

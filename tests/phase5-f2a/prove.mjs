@@ -18,6 +18,7 @@ const context = {
   problemIntents: ['career', 'learning', 'fun', 'community', 'Personal change'],
   optionToolRelations: ['yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new'],
   toolNameKey: (name) => String(name || '').toLowerCase().trim(),
+  snapshotToolKey: (name) => String(name || '').toLowerCase().replace(/\s*[—–-]\s*(expert|understands|wants to learn|want_to_learn)$/i, '').trim(),
   factLabel: (index) => String.fromCharCode(65 + index),
   cleanLines: (value) => Array.isArray(value) ? value : [],
   validProblemShape: (who, statement) => context.passesProblemGate({ whoHasIt: who, statement }),

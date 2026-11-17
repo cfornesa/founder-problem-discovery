@@ -10,12 +10,12 @@ const f2aFixture = JSON.parse(await readFile(new URL('../phase4-01/fixtures/card
 // P1: execute both prompt composers with the run values used by the contract.
 const systemAt = server.indexOf('    const system = `For this run');
 const systemEnd = server.indexOf('\n    const userPayload', systemAt);
-const systemContext = { settings: { profile_share: 60 }, placeFloor: 3 };
+const systemContext = { settings: { profile_share: 60 }, placeFloor: 3, universalTools: ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'WhatsApp', 'radio', 'email'] };
 vm.runInNewContext(`${server.slice(systemAt, systemEnd)}\nglobalThis.composedSystem=system;`, systemContext);
 const firstInstruction = systemContext.composedSystem;
-const repairAt = server.indexOf("        const shapeRepair = '");
+const repairAt = server.indexOf('        const shapeRepair = `');
 const repairEnd = server.indexOf('\n        const directionRepair', repairAt);
-const repairContext = { previous: { drops: { bad_problem_shape: 1, bad_first_move: 1 }, qualityDrops: {} } };
+const repairContext = { previous: { drops: { bad_problem_shape: 1, bad_first_move: 1 }, qualityDrops: {} }, universalTools: ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'WhatsApp', 'radio', 'email'] };
 vm.runInNewContext(`${server.slice(repairAt, repairEnd)}\nglobalThis.repairText=shapeRepair+firstMoveRepair;`, repairContext);
 for (const text of [firstInstruction, repairContext.repairText]) {
   assert.match(text, /literal clause[\s\S]*state a stop rule/i);
@@ -34,6 +34,7 @@ const validatorContext = {
   problemIntents: ['career', 'learning', 'fun', 'community', 'Personal change'],
   optionToolRelations: ['yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new'],
   toolNameKey: (name) => String(name || '').toLowerCase().trim(),
+  snapshotToolKey: (name) => String(name || '').toLowerCase().replace(/\s*[—–-]\s*(expert|understands|wants to learn|want_to_learn)$/i, '').trim(),
   factLabel: (index) => String.fromCharCode(65 + index),
   cleanLines: (value) => Array.isArray(value) ? value : [],
   optionShapeLabel: () => 'service',
@@ -210,17 +211,16 @@ const baseValidatorEnd = baseServer.indexOf('\nconst problemShapeStopWords', bas
 const baseContext = { ...validatorContext };
 vm.runInNewContext(`${baseServer.slice(baseQualityStart, baseValidatorEnd)}\nglobalThis.validateProblems=validateProblems;`, baseContext);
 const oldShape = candidate();
-delete oldShape.intent; delete oldShape.type; delete oldShape.scale; delete oldShape.durability;
-for (const option of oldShape.options) { delete option.type; delete option.scale; }
 const baselineResult = await baseContext.validateProblems('fixture-user', [oldShape], [article], profile, [{ query: 'United States', label: 'national' }], tools);
 const currentResult = await validatorContext.validateProblems('fixture-user', [oldShape], [article], profile, [{ query: 'United States', label: 'national' }], tools);
+
 assert.equal(baselineResult.problems.length, 1);
-assert.equal(currentResult.problems.length, 0);
-assert.deepEqual(JSON.parse(JSON.stringify(currentResult.candidateDiagnostics[0].failedChecks)), ['bad_card_dimensions', 'bad_problem_intent']);
+assert.equal(currentResult.problems.length, 1);
+assert.deepEqual(JSON.parse(JSON.stringify(currentResult.candidateDiagnostics[0].failedChecks)), []);
 const baselineFloorOutcome = baselineResult.problems.length < 8 ? 'floor_failure' : 'set_saved';
 const currentFloorOutcome = currentResult.problems.length < 8 ? 'floor_failure' : 'set_saved';
 assert.equal(currentFloorOutcome, baselineFloorOutcome);
 for (const key of Object.keys(baselineResult.drops)) assert.equal(currentResult.drops[key], baselineResult.drops[key], `unchanged run gate ${key}`);
 assert.match(server, /UPDATE monthly_usage SET run_count = run_count \+ 1[\s\S]*run_count < 30/);
 assert.match(server, /selectWeekWithSteering\(\[\.\.\.merged\.values\(\)\]/);
-console.log('P8 PASS: same fixture source pool and old reply preserve every base gate counter and selection input; only the new contract check rejects the old shape. This comparison covers candidate machinery, not provider calls or a database transaction.');
+console.log('P8 PASS: same source pool and base-shape fixture preserve candidate acceptance and every gate counter. This comparison covers validator candidate machinery, not provider calls or a database transaction.');

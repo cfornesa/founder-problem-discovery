@@ -16,6 +16,7 @@ const context = {
   problemIntents: ['career', 'learning', 'fun', 'community', 'Personal change'],
   optionToolRelations: ['yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new'],
   toolNameKey: (name) => String(name || '').toLowerCase().trim(),
+  snapshotToolKey: (name) => String(name || '').toLowerCase().replace(/\s*[—–-]\s*(expert|understands|wants to learn|want_to_learn)$/i, '').trim(),
   factLabel: (index) => String.fromCharCode(65 + index),
   cleanLines: (value) => Array.isArray(value) ? value : [],
   validProblemShape: (who, statement) => context.passesProblemGate({ whoHasIt: who, statement }),
@@ -42,7 +43,7 @@ const candidate = (overrides = {}) => ({
 const inputs = [candidate(), candidate({ factRefs: ['Z', 'Y'] }), candidate({ geography: 'Apia' })];
 const validated = await context.validateProblems('fixture-user', inputs, [article], profile, [{ query: 'United States', label: 'national' }], tools);
 const optionRows = validated.candidateDiagnostics[0].optionDetails;
-assert.deepEqual(JSON.parse(JSON.stringify(optionRows[0])), { role: 'strong', tools: [{ name: 'Interviewing', relation: 'held' }], shapeLabel: 'service', shapePass: true });
+assert.deepEqual(JSON.parse(JSON.stringify(optionRows[0])), { role: 'strong', tools: [{ name: 'Interviewing', relation: 'held', matchedSnapshot: { name: 'Interviewing', level: 'understands' } }], shapeLabel: 'service', toolValidity: true, profileSupportedShape: true, shapePass: true });
 assert.equal(optionRows[2].tools[0].relation, 'none');
 assert.equal(optionRows[2].shapePass, false);
 assert.equal(optionRows.length, 3);
