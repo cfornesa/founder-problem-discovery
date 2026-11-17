@@ -140,6 +140,7 @@ async function ensureSchema(pool) {
       cost_usd numeric(12,6) NOT NULL DEFAULT 0,
       search_queries jsonb NOT NULL DEFAULT '[]'::jsonb,
       steering_facts jsonb,
+      intent_line text NOT NULL DEFAULT '',
       created_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (id, user_id)
     );
@@ -154,6 +155,10 @@ async function ensureSchema(pool) {
       geography text NOT NULL,
       tags jsonb NOT NULL DEFAULT '[]'::jsonb,
       lead_article jsonb NOT NULL,
+      intent text CHECK (intent IN ('career', 'learning', 'fun', 'community', 'Personal change')),
+      type text CHECK (type IN ('Digital', 'Physical', 'In-person', 'Hybrid')),
+      scale text CHECK (scale IN ('habits', 'work', 'community', 'world')),
+      durability smallint CHECK (durability BETWEEN 1 AND 5),
       created_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (id, user_id),
       FOREIGN KEY (week_id, user_id) REFERENCES weeks(id, user_id) ON DELETE CASCADE
@@ -284,6 +289,11 @@ async function ensureSchema(pool) {
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS direction text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS deliverable text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS reach text;
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS intent text CHECK (intent IN ('career', 'learning', 'fun', 'community', 'Personal change'));
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS type text CHECK (type IN ('Digital', 'Physical', 'In-person', 'Hybrid'));
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS scale text CHECK (scale IN ('habits', 'work', 'community', 'world'));
+    ALTER TABLE problems ADD COLUMN IF NOT EXISTS durability smallint CHECK (durability BETWEEN 1 AND 5);
+    ALTER TABLE weeks ADD COLUMN IF NOT EXISTS intent_line text NOT NULL DEFAULT '';
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS partner_note text;
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS context text NOT NULL DEFAULT '' CHECK (char_length(context) <= 5000);
     CREATE TABLE IF NOT EXISTS project_insights (
@@ -329,6 +339,8 @@ async function ensureSchema(pool) {
       mechanism_tag text,
       audience_tag text,
       intent text CHECK (intent IN ('career', 'learning', 'fun', 'community')),
+      type text CHECK (type IN ('Digital', 'Physical', 'In-person', 'Hybrid')),
+      scale text CHECK (scale IN ('habits', 'work', 'community', 'world')),
       created_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (id, user_id),
       FOREIGN KEY (problem_id, user_id) REFERENCES problems(id, user_id) ON DELETE CASCADE
@@ -372,6 +384,8 @@ async function ensureSchema(pool) {
       CHECK ((relation = 'adjacent' AND base_tool_name IS NOT NULL) OR (relation <> 'adjacent' AND base_tool_name IS NULL))
     );
     ALTER TABLE options ADD COLUMN IF NOT EXISTS intent text CHECK (intent IN ('career', 'learning', 'fun', 'community'));
+    ALTER TABLE options ADD COLUMN IF NOT EXISTS type text CHECK (type IN ('Digital', 'Physical', 'In-person', 'Hybrid'));
+    ALTER TABLE options ADD COLUMN IF NOT EXISTS scale text CHECK (scale IN ('habits', 'work', 'community', 'world'));
     CREATE TABLE IF NOT EXISTS decisions (
       id text PRIMARY KEY,
       user_id text NOT NULL,
