@@ -28,6 +28,8 @@ const maxOutputTokens = Number(process.env.AI_MAX_OUTPUT_TOKENS || 10000);
 const maxRunInputChars = 30000;
 // Monthly cost cap retains the prior $0.05 weekly guard as a monthly allowance.
 const monthlyCostCap = Number(process.env.AI_MONTHLY_CAP_USD || 0.20);
+const testRunExemptAccounts = new Set(String(process.env.TEST_RUN_EXEMPT_ACCOUNTS || '')
+  .split(',').map((account) => account.trim().toLowerCase()).filter(Boolean));
 const monthlyProfileCallCap = 8;
 const schedulerIntervalMs = Number(process.env.SCHEDULER_INTERVAL_MS || 900000);
 const mistralInputUsdPerMillion = 0.15;
@@ -197,6 +199,35 @@ function actualUsd(usage) {
 
 function currentMonthStart(date = new Date()) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString().slice(0, 10);
+}
+
+async function isTestRunExempt(userId) {
+  if (!testRunExemptAccounts.size) return false;
+  if (testRunExemptAccounts.has(String(userId).toLowerCase())) return true;
+  try {
+    const user = await clerkClient.users.getUser(userId);
+    return (user.emailAddresses || []).some(({ emailAddress }) => testRunExemptAccounts.has(String(emailAddress || '').trim().toLowerCase()));
+  } catch {
+    return false;
+  }
+}
+
+async function reserveMonthlyRun(usagePool, userId, monthStart, exempt) {
+  const allowance = await usagePool.connect();
+  try {
+    await allowance.query('BEGIN');
+    await allowance.query(`INSERT INTO monthly_usage (user_id, month_start) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, monthStart]);
+    const usage = await allowance.query(`UPDATE monthly_usage SET run_count = run_count + 1 WHERE user_id = $1 AND month_start = $2 AND (run_count < 30 OR $3::boolean) RETURNING run_count`, [userId, monthStart, exempt]);
+    if (!usage.rowCount) {
+      await allowance.query('ROLLBACK');
+      return false;
+    }
+    await allowance.query('COMMIT');
+    return true;
+  } catch (error) {
+    await allowance.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { allowance.release(); }
 }
 
 async function callForUser(userId, purpose, system, user, maxTokens, { countRunCall = true, countProfileCall = true, onCall = null } = {}) {
@@ -1011,17 +1042,9 @@ async function runForUser(userId, trigger, userSeed = null) {
     const strongTags = steeringActive ? await readStrongTags(pool, userId) : [];
 
     const monthStart = currentMonthStart();
-    const allowance = await pool.connect();
-    let allowanceReached = false;
-    try {
-      await allowance.query('BEGIN');
-      await allowance.query(`INSERT INTO monthly_usage (user_id, month_start) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, monthStart]);
-      const usage = await allowance.query(`UPDATE monthly_usage SET run_count = run_count + 1 WHERE user_id = $1 AND month_start = $2 AND run_count < 30 RETURNING run_count`, [userId, monthStart]);
-      if (!usage.rowCount) { allowanceReached = true; await allowance.query('ROLLBACK'); }
-      else await allowance.query('COMMIT');
-    } catch (error) { await allowance.query('ROLLBACK').catch(() => {}); throw error; }
-    finally { allowance.release(); }
-    if (allowanceReached) {
+    const exempt = await isTestRunExempt(userId);
+    const runReserved = await reserveMonthlyRun(pool, userId, monthStart, exempt);
+    if (!runReserved) {
       return await failureResult(429, 'You have used all 30 runs for this month. Wait until next month to run again.', { skippedAtLimit: trigger === 'scheduled' });
     }
     if (opensWindow) {
