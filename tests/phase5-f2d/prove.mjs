@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const schema = await readFile(new URL('../../src/db-schema.js', import.meta.url), 'utf8');
 const fixture = JSON.parse(await readFile(new URL('../phase4-01/fixtures/cards.json', import.meta.url), 'utf8'));
+const gateStart=server.indexOf('function optionShapePatterns()'),gateEnd=server.indexOf('function rawDiagnosticValue',gateStart),gateContext={};vm.runInNewContext(`${server.slice(gateStart,gateEnd)}\nglobalThis.instructions=composeGenerationGateInstructions();`,gateContext);
 const qualityStart=server.indexOf('const qualityStopWords'), validatorEnd=server.indexOf('\nconst problemShapeStopWords',qualityStart);
 const helperStart=server.indexOf('function universalToolKey'), helperEnd=server.indexOf('// The search function',helperStart);
 const ctx={universalTools:['paper','pen','notebook','phone calls','SMS','WhatsApp','radio','email'],snapshotToolKey:n=>String(n||'').toLowerCase().replace(/\s*[—–-]\s*(expert|understands|wants to learn|want_to_learn)$/i,'').trim(),dayMs:86400000,laneNames:['Novel','Interest','Project'],optionIntents:['career','learning','fun','community'],problemIntents:['career','learning','fun','community','Personal change'],optionToolRelations:['yours_expert','yours_known','yours_to_learn','adjacent','new'],toolNameKey:n=>String(n||'').toLowerCase().trim(),factLabel:i=>String.fromCharCode(65+i),cleanLines:x=>Array.isArray(x)?x:[],optionShapeLabel:()=> 'service',optionShapePatterns:()=>[[/service/,/clinic/]],callForUser:async()=>({value:{supported:true},costUsd:0}),validDirection:()=>true,validProblemShape:()=>true,validFirstMove:()=>true};
@@ -24,9 +25,9 @@ let good=await run(cand('Jakarta',{options:universalOptions})); assert.equal(goo
 const outside=options('Telegram bot','new'); let bad=await run(cand('Jakarta',{options:outside})); assert.equal(bad.drops.bad_option_tool_access,1); console.log('P1 PASS');
 // P2 both composed prompt texts name the combined list.
 const first=server.slice(server.indexOf('    const system = `For this run'),server.indexOf('\n    const userPayload',server.indexOf('    const system = `For this run')));
-const promptContext={settings:{profile_share:60},placeFloor:3,universalTools:['paper','pen','notebook','phone calls','SMS','WhatsApp','radio','email']};vm.runInNewContext(`${first}\nglobalThis.out=system;`,promptContext);
+const promptContext={settings:{profile_share:60},placeFloor:3,universalTools:['paper','pen','notebook','phone calls','SMS','WhatsApp','radio','email'],...gateContext.instructions};vm.runInNewContext(`${first}\nglobalThis.out=system;`,promptContext);
 const repair=server.slice(server.indexOf('        const shapeRepair = `'),server.indexOf('\n        const directionRepair',server.indexOf('        const shapeRepair = `')));
-const repairContext={previous:{drops:{bad_problem_shape:1},qualityDrops:{}},universalTools:promptContext.universalTools};vm.runInNewContext(`${repair}\nglobalThis.out=shapeRepair;`,repairContext);
+const repairContext={previous:{drops:{bad_problem_shape:1},qualityDrops:{}},universalTools:promptContext.universalTools,...gateContext.instructions};vm.runInNewContext(`${repair}\nglobalThis.out=shapeRepair;`,repairContext);
 for(const text of [promptContext.out,repairContext.out]) assert.match(text,/recorded tools[\s\S]*paper, pen, notebook, phone calls, SMS, WhatsApp, radio, email/); console.log('P2 PASS');
 // P3 equivalent Figma snapshot and citation forms match by toolNameKey.
 let fig=await run(cand('Jakarta',{options:options('Figma','yours_known')}),[{name:'Figma — understands',level:'understands'},{name:'Interviewing',level:'understands'}]); assert.equal(fig.drops.bad_option_tool_access,0); console.log('P3 PASS: snapshot “Figma — understands” matches citation “Figma”.');

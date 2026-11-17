@@ -43,7 +43,7 @@ const candidate = (overrides = {}) => ({
 const inputs = [candidate(), candidate({ factRefs: ['Z', 'Y'] }), candidate({ geography: 'Apia' })];
 const validated = await context.validateProblems('fixture-user', inputs, [article], profile, [{ query: 'United States', label: 'national' }], tools);
 const optionRows = validated.candidateDiagnostics[0].optionDetails;
-assert.deepEqual(JSON.parse(JSON.stringify(optionRows[0])), { role: 'strong', tools: [{ name: 'Interviewing', relation: 'held', matchedSnapshot: { name: 'Interviewing', level: 'understands' } }], shapeLabel: 'service', toolValidity: true, profileSupportedShape: true, shapePass: true });
+assert.deepEqual(JSON.parse(JSON.stringify(optionRows[0])), { role: 'strong', tools: [{ name: 'Interviewing', relation: 'held', matchedSnapshot: { name: 'Interviewing', level: 'understands' } }], shapeLabel: 'service', matchedProfilePattern: 'manual, interview, survey, research, or test', toolValidity: true, profileSupportedShape: true, shapePass: true, returnedType: 'Digital', returnedScale: 'work' });
 assert.equal(optionRows[2].tools[0].relation, 'none');
 assert.equal(optionRows[2].shapePass, false);
 assert.equal(optionRows.length, 3);
