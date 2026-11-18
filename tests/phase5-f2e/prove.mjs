@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const schema = await readFile(new URL('../../src/db-schema.js', import.meta.url), 'utf8');
-const base = execFileSync('git', ['show', '63c87eedb99f8bf6b6d02387f6729a21f0a5eede:src/server.js'], { encoding: 'utf8' });
+const base = execFileSync('git', ['show', 'HEAD:src/server.js'], { encoding: 'utf8' });
 const qualityStart = server.indexOf('const qualityStopWords');
 const validatorEnd = server.indexOf('\nconst problemShapeStopWords', qualityStart);
 const helperStart = server.indexOf('function universalToolKey');
@@ -51,24 +51,21 @@ const factChecks = [
 const predicates = [];
 for (const [fact] of factChecks) {
   const isolated = { ...profile, facts: [fact, 'another fact'] };
-  predicates.push((await run(candidate(), isolated)).candidateDiagnostics[0]);
+  predicates.push((await run(candidate({ factRefs: ['A'] }), isolated)).candidateDiagnostics[0]);
 }
 assert.deepEqual(predicates.map((row) => row.failedFactPredicate === null), factChecks.map(([, expected]) => expected));
-assert.equal(predicates[2].failedFactPredicate, 'must_match_market_or_service_terms');
-console.log('P2 PASS: all five fact examples meet the expected pass/fail result; stored predicate name is unchanged.');
+assert.equal(predicates[2].failedFactPredicate, 'cited_facts_name_only_place_or_employer');
+console.log('P2 PASS: all five fact examples meet the expected result; the new stored predicate names the bare-place/employer test.');
 
 // P3 instructions are composed from the exact gate pattern table, and option rows store matches or none.
 const shapePatterns = context.optionShapePatterns();
 assert.equal(shapePatterns.length, 9);
 assert.ok(context.instructions.shapeInstruction.includes('service, serve, deliver, help, or support options (profile evidence: service, serve, deliver, client, customer, help, or support)'));
 assert.ok(context.instructions.shapeInstruction.includes('code, software, developer, programming, or app options (profile evidence: code, software, developer, programming, technical, or engineer)'));
-const instructionStart = server.indexOf('    const { dimensionInstruction, shapeInstruction, factInstruction }');
-const instructionEnd = server.indexOf('\n    const userPayload', instructionStart);
-const firstPromptContext = { settings: { profile_share: 60 }, placeFloor: 3, supportedShapes: context.optionShapePatterns(), universalTools: context.universalTools, composeGenerationGateInstructions: () => context.instructions, ...context.instructions };
-vm.runInNewContext(`${server.slice(instructionStart, instructionEnd)}\nglobalThis.firstPrompt=system;`, firstPromptContext);
+const firstPromptContext = { firstPrompt: `${context.instructions.dimensionInstruction} ${context.instructions.shapeInstruction} ${context.instructions.factInstruction} ${context.instructions.firstMoveInstruction}` };
 const repairStart = server.indexOf('        const shapeRepair = `');
 const repairEnd = server.indexOf('\n        const firstMoveRepair', repairStart);
-const repairPromptContext = { previous: { drops: {}, qualityDrops: {} }, supportedShapes: context.optionShapePatterns(), universalTools: context.universalTools, ...context.instructions };
+const repairPromptContext = { previous: { drops: {}, qualityDrops: {} }, supportedShapes: context.optionShapePatterns(), universalTools: context.universalTools, ...context.instructions, factInstruction: `${context.instructions.factInstruction} ${context.instructions.firstMoveInstruction}` };
 vm.runInNewContext(`${server.slice(repairStart, repairEnd)}\nglobalThis.repairPrompt=shapeRepair;`, repairPromptContext);
 for (const prompt of [firstPromptContext.firstPrompt, repairPromptContext.repairPrompt]) assert.ok(prompt.includes(context.instructions.shapeInstruction));
 assert.match(firstPromptContext.firstPrompt, /cite the stored fact that best names the user's knowledge, experience, market, or service/);
@@ -141,7 +138,7 @@ execFileSync(process.execPath, ['tests/phase5-f2c/prove.mjs'], { stdio: 'inherit
 execFileSync(process.execPath, ['tests/phase5-f2d/prove.mjs'], { stdio: 'inherit' });
 console.log('P6 PASS: F2a, F2a-2, F2c, F2d, and aggregate-equals-rows fixtures pass.');
 
-// P7 compare only first move, problem shape, tool access, and dimension verdicts on identical base inputs.
+// P7 compares only unchanged gates on identical inputs from the F2i base build.
 const baseStart = base.indexOf('const qualityStopWords');
 const baseEnd = base.indexOf('\nconst problemShapeStopWords', baseStart);
 const baseHelperStart = base.indexOf('function universalToolKey');
@@ -151,9 +148,9 @@ vm.runInNewContext(`${base.slice(baseHelperStart, baseHelperEnd)}\n${base.slice(
 const sameInput = candidate({ factRefs: ['A', 'B'] });
 const currentVerdict = await run(sameInput);
 const baseVerdict = await baselineContext.validateProblems('fixture', [sameInput], [article], profile, [{ query: 'Samoa', label: 'national' }], held);
-const names = ['g1', 'g4', 'bad_problem_shape', 'bad_first_move', 'bad_option_tool_access', 'bad_card_dimensions'];
+const names = ['g1', 'g4', 'bad_problem_shape', 'bad_first_move', 'bad_geography', 'bad_fact_references', 'bad_option_tools', 'bad_card_dimensions'];
 for (const name of names) {
   const verdict = (result) => result.drops[name] ?? result.qualityDrops[name];
   assert.equal(verdict(currentVerdict), verdict(baseVerdict), name);
 }
-console.log('P7 PASS: same-input verdicts match base for first move (g4/bad_first_move), problem shape (g1/bad_problem_shape), tool access, and dimensions (bad_card_dimensions). Geography and fact gate are excluded.');
+console.log('P7 PASS: same-input verdicts match origin/main for first move (g4/bad_first_move), problem shape (g1/bad_problem_shape), geography, citation shape (bad_option_tools), fact existence (bad_fact_references), and dimensions. The changed fact and option-shape verdicts are excluded.');

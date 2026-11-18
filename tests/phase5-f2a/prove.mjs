@@ -46,8 +46,8 @@ const validated = await context.validateProblems('fixture-user', candidates, [ar
 const expectedCounts = {
   bad_or_missing_article: 0, stale_article: 0, bad_lane: 0, bad_geography: 0, bad_fact_references: 1,
   missing_title_or_statement: 0, bad_problem_shape: 1, bad_first_move: 1, bad_direction: 0, bad_options: 0,
-  bad_option_shape: 0, bad_option_tags: 0, bad_option_intent: 0, bad_option_tools: 0, bad_adjacent: 0,
-  bad_option_tool_access: 0, not_me_repeat: 0, dropped_reach_lines: 0, bad_card_dimensions: 0, bad_problem_intent: 0,
+  bad_option_shape: 0, bad_option_tags: 0, bad_option_intent: 0, bad_option_tools: 0,
+  not_me_repeat: 0, dropped_reach_lines: 0, bad_card_dimensions: 0, bad_problem_intent: 0,
 };
 const expectedQuality = { g1: 1, g2: 0, g3: 1, g4: 1, shape: 0 };
 assert.deepEqual(JSON.parse(JSON.stringify(validated.drops)), expectedCounts);

@@ -43,9 +43,11 @@ const candidate = (overrides = {}) => ({
 const inputs = [candidate(), candidate({ factRefs: ['Z', 'Y'] }), candidate({ geography: 'Apia' })];
 const validated = await context.validateProblems('fixture-user', inputs, [article], profile, [{ query: 'United States', label: 'national' }], tools);
 const optionRows = validated.candidateDiagnostics[0].optionDetails;
-assert.deepEqual(JSON.parse(JSON.stringify(optionRows[0])), { role: 'strong', tools: [{ name: 'Interviewing', relation: 'held', returnedRelation: 'yours_known', matchedSnapshot: { name: 'Interviewing', level: 'understands' } }], shapeLabel: 'service', matchedProfilePattern: 'manual, interview, survey, research, or test', toolValidity: true, profileSupportedShape: true, shapePass: true, returnedType: 'Digital', returnedScale: 'work' });
+assert.deepEqual(JSON.parse(JSON.stringify(optionRows[0])), { role: 'strong', tools: [{ name: 'Interviewing', relation: 'held', returnedRelation: 'yours_known', matchedSnapshot: { name: 'Interviewing', level: 'understands' } }], shapeLabel: 'service', matchedProfilePattern: 'manual, interview, survey, research, or test', toolValidity: true, profileSupportedShape: true, shapePass: true, differenceLabel: 'fast', mechanismTag: 'service', audienceTag: 'clinics', returnedType: 'Digital', returnedScale: 'work' });
 assert.equal(optionRows[2].tools[0].relation, 'none');
-assert.equal(optionRows[2].shapePass, false);
+assert.equal(optionRows[2].shapePass, true);
+assert.equal(validated.problems.length, 1, 'unknown tool citation does not fail candidate access');
+assert.equal(Object.hasOwn(validated.drops, 'bad_option_tool_access'), false);
 assert.equal(optionRows.length, 3);
 assert.match(schema, /option_details jsonb/);
 console.log('P1 PASS: each option row records cited tool names, held/none relation, shape label, and per-option shape verdict.');
