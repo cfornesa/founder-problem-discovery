@@ -11,13 +11,17 @@ const context = vm.createContext({});
 vm.runInContext(`${source}\nglobalThis.refundRunAllowance = refundRunAllowance;`, context);
 
 async function runCountAfter({ initial = 7, admitted = true, exempt = false, outcome = 'request_failure', diagnostic, priorDiagnostics = [] }) {
-  const state = { runCount: initial, reads: 0, decrements: 0 };
+  const state = { runCount: initial, reads: 0, decrements: 0, usageReads: 0 };
   const pool = {
     async query(sql, values) {
       if (sql.includes('FROM run_diagnostics')) {
         state.reads += 1;
         assert.equal(values[0], 'fixture-user');
         return { rows: [diagnostic] };
+      }
+      if (sql.includes('SELECT run_count FROM monthly_usage')) {
+        state.usageReads += 1;
+        return { rows: [{ run_count: state.runCount }] };
       }
       if (sql.includes('UPDATE monthly_usage SET run_count')) {
         state.decrements += 1;
@@ -30,7 +34,8 @@ async function runCountAfter({ initial = 7, admitted = true, exempt = false, out
     },
   };
   const refunded = await context.refundRunAllowance(pool, 'fixture-user', '2026-11-01', 'run-1', admitted, exempt, outcome);
-  return { ...state, refunded, priorDiagnostics };
+  const usage = await pool.query('SELECT run_count FROM monthly_usage WHERE user_id = $1 AND month_start = $2', ['fixture-user', '2026-11-01']);
+  return { ...state, runCount: usage.rows[0].run_count, refunded, priorDiagnostics };
 }
 
 for (const [name, diagnostic] of [
@@ -42,6 +47,7 @@ for (const [name, diagnostic] of [
 ]) {
   const result = await runCountAfter({ diagnostic });
   assert.equal(result.runCount, 6, `${name}: monthly_usage.run_count returns to its pre-run value`);
+  assert.equal(result.usageReads, 1, `${name}: count is read from monthly_usage after the run`);
   assert.equal(result.decrements, 1, `${name}: one decrement runs`);
 }
 
