@@ -102,13 +102,13 @@ assert.equal(capFixture.state.actualUsd, 0.20);
 console.log('P4 PASS: designated run is counted, then stops at exhausted AI_MONTHLY_CAP_USD before provider call.');
 
 // P5: absent and empty settings match the base SQL gate on identical fixture inputs.
-const baseUpdateSql = base.match(/UPDATE monthly_usage SET run_count = run_count \+ 1 WHERE user_id = \$1 AND month_start = \$2 AND run_count < 30 RETURNING run_count/)?.[0];
+const baseUpdateSql = base.match(/UPDATE monthly_usage SET run_count = run_count \+ 1 WHERE user_id = \$1 AND month_start = \$2 AND \(run_count < 30 OR \$3::boolean\) RETURNING run_count/)?.[0];
 assert.ok(baseUpdateSql, 'base build monthly gate SQL is present');
 async function reserveBaseMonthlyRun(usagePool) {
   const client = await usagePool.connect();
   await client.query('BEGIN');
   await client.query('INSERT INTO monthly_usage (user_id, month_start) VALUES ($1, $2) ON CONFLICT DO NOTHING', ['other_fixture', '2026-11-01']);
-  const result = await client.query(baseUpdateSql, ['other_fixture', '2026-11-01']);
+  const result = await client.query(baseUpdateSql, ['other_fixture', '2026-11-01', false]);
   await client.query(result.rowCount ? 'COMMIT' : 'ROLLBACK');
   client.release();
   return Boolean(result.rowCount);

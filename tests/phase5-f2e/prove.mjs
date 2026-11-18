@@ -64,11 +64,11 @@ assert.ok(context.instructions.shapeInstruction.includes('service, serve, delive
 assert.ok(context.instructions.shapeInstruction.includes('code, software, developer, programming, or app options (profile evidence: code, software, developer, programming, technical, or engineer)'));
 const instructionStart = server.indexOf('    const { dimensionInstruction, shapeInstruction, factInstruction }');
 const instructionEnd = server.indexOf('\n    const userPayload', instructionStart);
-const firstPromptContext = { settings: { profile_share: 60 }, placeFloor: 3, universalTools: context.universalTools, composeGenerationGateInstructions: () => context.instructions, ...context.instructions };
+const firstPromptContext = { settings: { profile_share: 60 }, placeFloor: 3, supportedShapes: context.optionShapePatterns(), universalTools: context.universalTools, composeGenerationGateInstructions: () => context.instructions, ...context.instructions };
 vm.runInNewContext(`${server.slice(instructionStart, instructionEnd)}\nglobalThis.firstPrompt=system;`, firstPromptContext);
 const repairStart = server.indexOf('        const shapeRepair = `');
 const repairEnd = server.indexOf('\n        const firstMoveRepair', repairStart);
-const repairPromptContext = { previous: { drops: {}, qualityDrops: {} }, universalTools: context.universalTools, ...context.instructions };
+const repairPromptContext = { previous: { drops: {}, qualityDrops: {} }, supportedShapes: context.optionShapePatterns(), universalTools: context.universalTools, ...context.instructions };
 vm.runInNewContext(`${server.slice(repairStart, repairEnd)}\nglobalThis.repairPrompt=shapeRepair;`, repairPromptContext);
 for (const prompt of [firstPromptContext.firstPrompt, repairPromptContext.repairPrompt]) assert.ok(prompt.includes(context.instructions.shapeInstruction));
 assert.match(firstPromptContext.firstPrompt, /cite the stored fact that best names the user's knowledge, experience, market, or service/);
