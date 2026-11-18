@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
+const pipeline = await readFile(new URL('../../src/run-pipeline.js', import.meta.url), 'utf8');
 const schema = await readFile(new URL('../../src/db-schema.js', import.meta.url), 'utf8');
 const fixture = JSON.parse(await readFile(new URL('../phase4-01/fixtures/cards.json', import.meta.url), 'utf8'));
 const gateStart=server.indexOf('function optionShapePatterns()'),gateEnd=server.indexOf('function rawDiagnosticValue',gateStart),gateContext={};vm.runInNewContext(`${server.slice(gateStart,gateEnd)}\nglobalThis.instructions=composeGenerationGateInstructions();`,gateContext);
@@ -37,12 +38,11 @@ assert.equal((await claim('Figma','yours_expert')).relation,'held');
 assert.equal((await claim('Tableau','yours_expert')).relation,'none');
 assert.equal((await claim('paper','new')).relation,'held');
 console.log('F2i P2 PASS: spreadsheet (yours_expert), Interviewing (yours_known), Figma (yours_expert), and Tableau (yours_expert) do not fail; Tableau stores none; universal paper stores held.');
-// P2 both composed prompt texts name the combined list.
-const first=server.slice(server.indexOf('    const system = `For this run'),server.indexOf('\n    const userPayload',server.indexOf('    const system = `For this run')));
-const promptContext={settings:{profile_share:60},placeFloor:3,universalTools:['paper','pen','notebook','phone calls','SMS','WhatsApp','radio','email'],...gateContext.instructions};vm.runInNewContext(`${first}\nglobalThis.out=system;`,promptContext);
-const repair=server.slice(server.indexOf('        const shapeRepair = `'),server.indexOf('\n        const directionRepair',server.indexOf('        const shapeRepair = `')));
-const repairContext={previous:{drops:{bad_problem_shape:1},qualityDrops:{}},universalTools:promptContext.universalTools,...gateContext.instructions};vm.runInNewContext(`${repair}\nglobalThis.out=shapeRepair;`,repairContext);
-for(const text of [promptContext.out,repairContext.out]) assert.match(text,/recorded tools[\s\S]*paper, pen, notebook, phone calls, SMS, WhatsApp, radio, email/); console.log('P2 PASS');
+// P2 Stage D owns option generation and receives profile and tool context.
+assert.match(pipeline, /Build from the supplied user profile, facts, tools, and cited sources/);
+assert.match(pipeline, /payload\.stageDInstructions/);
+assert.match(server.slice(server.indexOf('async function runForUser'), server.indexOf('\nasync function runDueUsers')), /tools: userTools/);
+console.log('P2 PASS: Stage D receives user tools and the option rules.');
 // P3 claimed levels do not gate; name-only snapshot matching retains held evidence.
 let fig=await run(cand('Jakarta',{options:options('Figma','yours_expert')}),[{name:'Figma — understands',level:'understands'},{name:'Interviewing',level:'understands'}]); assert.equal(fig.problems.length,1); assert.equal(fig.candidateDiagnostics[0].optionDetails[0].tools[0].relation,'held'); assert.deepEqual(JSON.parse(JSON.stringify(fig.candidateDiagnostics[0].optionDetails[0].tools[0].matchedSnapshot)),{name:'Figma — understands',level:'understands'}); console.log('P3 PASS: snapshot “Figma — understands” matches expert-claimed citation “Figma” as held evidence.');
 // P4 admin hierarchy and unrelated geographies.

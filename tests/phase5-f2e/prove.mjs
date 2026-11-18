@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
+const pipeline = await readFile(new URL('../../src/run-pipeline.js', import.meta.url), 'utf8');
 const schema = await readFile(new URL('../../src/db-schema.js', import.meta.url), 'utf8');
 const base = execFileSync('git', ['show', 'HEAD:src/server.js'], { encoding: 'utf8' });
 const qualityStart = server.indexOf('const qualityStopWords');
@@ -63,13 +64,10 @@ assert.equal(shapePatterns.length, 9);
 assert.ok(context.instructions.shapeInstruction.includes('service, serve, deliver, help, or support options (profile evidence: service, serve, deliver, client, customer, help, or support)'));
 assert.ok(context.instructions.shapeInstruction.includes('code, software, developer, programming, or app options (profile evidence: code, software, developer, programming, technical, or engineer)'));
 const firstPromptContext = { firstPrompt: `${context.instructions.dimensionInstruction} ${context.instructions.shapeInstruction} ${context.instructions.factInstruction} ${context.instructions.firstMoveInstruction}` };
-const repairStart = server.indexOf('        const shapeRepair = `');
-const repairEnd = server.indexOf('\n        const firstMoveRepair', repairStart);
-const repairPromptContext = { previous: { drops: {}, qualityDrops: {} }, supportedShapes: context.optionShapePatterns(), universalTools: context.universalTools, ...context.instructions, factInstruction: `${context.instructions.factInstruction} ${context.instructions.firstMoveInstruction}` };
-vm.runInNewContext(`${server.slice(repairStart, repairEnd)}\nglobalThis.repairPrompt=shapeRepair;`, repairPromptContext);
-for (const prompt of [firstPromptContext.firstPrompt, repairPromptContext.repairPrompt]) assert.ok(prompt.includes(context.instructions.shapeInstruction));
+assert.match(server, /stageDInstructions = `\$\{dimensionInstruction\} \$\{shapeInstruction\} \$\{factInstruction\} \$\{firstMoveInstruction\}`/);
+assert.match(pipeline, /\$\{payload\.stageDInstructions \|\| ''\}/);
+assert.ok(firstPromptContext.firstPrompt.includes(context.instructions.shapeInstruction));
 assert.match(firstPromptContext.firstPrompt, /cite the stored fact that best names the user's knowledge, experience, market, or service/);
-assert.match(repairPromptContext.repairPrompt, /cite the stored fact that best names the user's knowledge, experience, market, or service/);
 const shaped = await run(candidate());
 const shapeRows = shaped.candidateDiagnostics[0].optionDetails;
 assert.equal(shapeRows[0].matchedProfilePattern, 'service, serve, deliver, client, customer, help, or support');
@@ -87,7 +85,6 @@ assert.deepEqual(JSON.parse(JSON.stringify(valid.candidateDiagnostics[0].dimensi
 assert.deepEqual(JSON.parse(JSON.stringify(valid.candidateDiagnostics[0].dimensionDetails.options.roles)), ['strong', 'unusual', 'wild']);
 assert.match(context.instructions.dimensionInstruction, /types: Digital, Physical, In-person, Hybrid; scales: habits, work, community, world; durability: an integer from 1 to 5; options: exactly three, with the roles strong, unusual, and wild, each used once/);
 assert.ok(firstPromptContext.firstPrompt.includes(context.instructions.dimensionInstruction));
-assert.ok(repairPromptContext.repairPrompt.includes(context.instructions.dimensionInstruction));
 assert.match(schema, /dimension_details jsonb NOT NULL DEFAULT '\{\}'::jsonb/);
 assert.match(server, /dimension_details, g2_evidence, judge_status, judge_reason, scores, pairing\)\s*\n\s*VALUES[\s\S]*record\.dimensionDetails/);
 const writerStart = server.indexOf('async function writeRunCandidateDiagnostics');
@@ -114,16 +111,18 @@ vm.runInNewContext(`${server.slice(modelStart, modelEnd)}\nglobalThis.askModel=a
 const parsedReply = await modelContext.askModel('system fixture', 'user fixture');
 assert.equal(parsedReply.finishReason, 'length');
 assert.equal(parsedReply.completionTokens, 16000);
-const attemptLine = server.slice(server.indexOf('console.info(`Run attempt'), server.indexOf('\n', server.indexOf('console.info(`Run attempt')));
-const runLogContext = { attempt: 2, log: { attempt: 2, articles: 65, candidates: 17, valid: 0, drops: {}, qualityDrops: { g1: 0, g2: 0, g3: 17, g4: 0, shape: 16 }, badRefs: [], finishReason: parsedReply.finishReason, completionTokens: parsedReply.completionTokens }, dropText: '', console: { info: (line) => modelLogs.push(line) } };
-vm.runInNewContext(attemptLine, runLogContext);
-assert.match(modelLogs.at(-1), /finish_reason=length completion_tokens=16000/);
+const runStart = server.indexOf('async function runForUser');
+const runEnd = server.indexOf('\nasync function runDueUsers', runStart);
+const runBody = server.slice(runStart, runEnd);
+assert.match(runBody, /finishReason: detail\?\.finishReason/);
+assert.match(runBody, /completionTokens: detail\?\.completionTokens/);
+assert.match(runBody, /stage, failureClass/);
 providerReply = { choices: [{ finish_reason: 'length', message: { content: 'PRIVATE_REPLY https://private.fixture KEY_VALUE' } }], usage: { completion_tokens: 16000 } };
 await assert.rejects(modelContext.askModel('system fixture', 'user fixture'), (error) => error.code === 'MODEL_CONTENT_JSON_PARSE');
-assert.match(modelLogs[1], /^Model JSON parse failed: /);
-for (const forbidden of ['PRIVATE_REPLY', 'private.fixture', 'KEY_VALUE', 'fixture-secret']) assert.equal(modelLogs[1].includes(forbidden), false);
-assert.deepEqual(JSON.parse(modelLogs[1].slice(modelLogs[1].indexOf('{'))), { finish_reason: 'length', completion_tokens: 16000, content_chars: providerReply.choices[0].message.content.length });
-console.log('P5 PASS: parsed fixture writes an attempt line with finish_reason and completion_tokens; parse failure writes only bounded capture fields.');
+assert.match(modelLogs[0], /^Model JSON parse failed: /);
+for (const forbidden of ['PRIVATE_REPLY', 'private.fixture', 'KEY_VALUE', 'fixture-secret']) assert.equal(modelLogs[0].includes(forbidden), false);
+assert.deepEqual(JSON.parse(modelLogs[0].slice(modelLogs[0].indexOf('{'))), { finish_reason: 'length', completion_tokens: 16000, content_chars: providerReply.choices[0].message.content.length });
+console.log('P5 PASS: successful stage rows store finish and token evidence; parse failures log only bounded capture fields.');
 
 // P6 check rows still sum to the reported aggregates, and prior proof suites remain green.
 for (const collection of [valid, invalid]) {

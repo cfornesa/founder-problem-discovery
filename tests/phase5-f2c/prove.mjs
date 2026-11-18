@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
+import { stageBPrompt } from '../../src/run-pipeline.js';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
+const pipeline = await readFile(new URL('../../src/run-pipeline.js', import.meta.url), 'utf8');
 const schema = await readFile(new URL('../../src/db-schema.js', import.meta.url), 'utf8');
 const f2aFixture = JSON.parse(await readFile(new URL('../phase4-01/fixtures/cards.json', import.meta.url), 'utf8'));
 
@@ -12,23 +14,12 @@ const gateEnd = server.indexOf('function rawDiagnosticValue', gateStart);
 const gateContext = {};
 vm.runInNewContext(`${server.slice(gateStart, gateEnd)}\nglobalThis.instructions=composeGenerationGateInstructions();`, gateContext);
 
-// P1: execute both prompt composers with the run values used by the contract.
-const systemAt = server.indexOf('    const system = `For this run');
-const systemEnd = server.indexOf('\n    const userPayload', systemAt);
-const systemContext = { settings: { profile_share: 60 }, placeFloor: 3, universalTools: ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'WhatsApp', 'radio', 'email'], ...gateContext.instructions };
-vm.runInNewContext(`${server.slice(systemAt, systemEnd)}\nglobalThis.composedSystem=system;`, systemContext);
-const firstInstruction = systemContext.composedSystem;
-const repairAt = server.indexOf('        const shapeRepair = `');
-const repairEnd = server.indexOf('\n        const directionRepair', repairAt);
-const repairContext = { previous: { drops: { bad_problem_shape: 1, bad_first_move: 1 }, qualityDrops: {} }, universalTools: ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'WhatsApp', 'radio', 'email'], ...gateContext.instructions };
-vm.runInNewContext(`${server.slice(repairAt, repairEnd)}\nglobalThis.repairText=shapeRepair+firstMoveRepair;`, repairContext);
-for (const text of [firstInstruction, repairContext.repairText]) {
-  assert.match(text, /literal clause[\s\S]*state a stop rule/i);
-  assert.match(text, /stop if/);
-  assert.match(text, /who is blocked, what blocks them, and what a solution changes/);
-  assert.match(text, /Clinic intake teams cannot reconcile repeat forms/);
-}
-console.log('P1 PASS: composed first and repair instructions contain both literal clauses and worked examples.');
+// P1: B no longer writes full cards. D receives the option and first-move rules.
+assert.match(pipeline, /Do not return options or firstMove fields/);
+assert.match(pipeline, /payload\.stageDInstructions/);
+assert.match(server, /stageDInstructions = `\$\{dimensionInstruction\} \$\{shapeInstruction\} \$\{factInstruction\} \$\{firstMoveInstruction\}`/);
+assert.doesNotMatch(server.slice(server.indexOf('async function runForUser'), server.indexOf('\nasync function runDueUsers')), /For this run, target/);
+console.log('P1 PASS: Stage B returns candidates only; Stage D receives the existing option and first-move rules.');
 
 const qualityStart = server.indexOf('const qualityStopWords');
 const validatorEnd = server.indexOf('\nconst problemShapeStopWords', qualityStart);
@@ -128,9 +119,11 @@ assert.equal(calls, 2);
 assert.equal(finalAction, 'request_failure');
 assert.equal(parseContext.generationParseFailureAction(new SyntaxError('unrelated parse'), 1), 'throw');
 assert.ok(parseLogs.length >= 3 && parseLogs.every((line) => line.startsWith('Model JSON parse failed:')));
-assert.match(server, /failureResult\(502,[\s\S]{0,220}outcome: 'request_failure', attempt/);
+assert.match(pipeline, /STAGE_B_PARSE_EXHAUSTED/);
+assert.match(pipeline, /STAGE_D_PARSE_EXHAUSTED/);
+assert.match(server.slice(server.indexOf('async function runForUser'), server.indexOf('\nasync function runDueUsers')), /runStagedGeneration\(/);
 assert.match(server, /outcome,\n\s+searchesAttempted: progress\.searchesAttempted/);
-console.log('P3 PASS: attempt-one parse failure retries; final parse failure is request_failure and writes capture lines.');
+console.log('P3 PASS: Stage B and D retry parse failures once, and runForUser uses the staged path.');
 
 // P4: candidate values are validated and retained for both row inserts.
 const valid = await validatorContext.validateProblems('fixture-user', [candidate()], [article], profile, [{ query: 'United States', label: 'national' }], tools);
@@ -197,7 +190,7 @@ const seededResult = await validatorContext.validateProblems('fixture-user', [se
 assert.equal(seeded.seeded, true);
 assert.equal(seededResult.candidateDiagnostics.length, 1);
 assert.equal(seededResult.drops.bad_card_dimensions, 1);
-assert.match(server, /userSeed && !candidates\.some/);
+assert.match(stageBPrompt(60, { problem: 'clinic access', plan: 'test intake forms' }), /optional founder seed[\s\S]*same contract and checks/);
 assert.match(server, /validateProblems\(userId, candidates/);
 console.log('P6 PASS: seed enters candidates and receives the same dimension, shape, and source gates.');
 
