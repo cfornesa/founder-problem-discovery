@@ -14,7 +14,8 @@ const ctx = vm.createContext({
   topicSeeds: Array.from({ length: 13 }, (_, i) => `topic-${i}`), dayMs: 86400000, monthlyRunAllowance: 30,
   maxRunInputChars: 30000, pool: null,
   geographies: () => [{ query: 'City', label: 'city' }, { query: 'Region', label: 'region' }, { query: 'Country', label: 'national' }, { query: 'global', label: 'global' }],
-  searchArticles: async (_topic, geography) => [{ title: 'Clinic forms', publisher: 'Fixture', date: '2026-11-18', publishedAt: '2026-11-18', link: `https://fixture.test/${geography}/${ids()}`, geography, query: geography }],
+  searchCount: 0,
+  searchArticles: async (_topic, geography) => { ctx.searchCount += 1; return [{ title: 'Clinic forms', publisher: 'Fixture', date: '2026-11-18', publishedAt: '2026-11-18', link: `https://fixture.test/${geography}/${ids()}`, geography, query: geography }]; },
   hasNoProfileText: () => true, configReady: () => true, currentDecisionCount: async () => 0,
   readStrongTags: async () => [], isTestRunExempt: async () => false, reserveMonthlyRun: async () => true,
   currentMonthStart: () => '2026-11-01', addDays: (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10),
@@ -56,4 +57,10 @@ assert.equal(result.body.report.count, 12);
 assert.equal(ctx.runCallCount, 3, 'forced replies make B, D, and one batched E call');
 assert.ok(result.body.report.problems.every((problem) => problem.options.length === 3 && problem.firstMove));
 assert.ok(['candidates', 'scoring', 'options', 'support'].every((stage) => ctx.diagRows.some((row) => row.stage === stage)));
-console.log('runForUser wiring proof passed: forced B, D, and one E batch saved 12 three-option cards in three calls.');
+assert.equal(ctx.searchCount, 13);
+ctx.hasNoProfileText = () => false;
+const callsBeforePrivacyBlock = ctx.searchCount;
+const blockedRun = await ctx.runForUser('fixture-user', 'manual');
+assert.equal(blockedRun.status, 500);
+assert.equal(ctx.searchCount, callsBeforePrivacyBlock, 'privacy failure stops before the first search request');
+console.log('runForUser wiring proof passed: forced B, D, and one E batch saved 12 cards in three calls; a failed privacy check sent no search.');

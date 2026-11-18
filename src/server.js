@@ -1063,6 +1063,7 @@ async function runForUser(userId, trigger, userSeed = null) {
       ? topicSeeds.map((topic, index) => ({ topic, geography: homePlaces[index % homePlaces.length] }))
       : topicSeeds.map((topic, index) => ({ topic, geography: geo[index % geo.length] }));
     const searchQueries = searchTasks.map(({ topic, geography }) => `${topic} ${geography.query} when:7d`);
+    if (!hasNoProfileText(searchQueries, profile)) return await failureResult(500, 'The search check did not pass. No search was sent. Try again later.', { failureClass: 'guard', errorCode: 'PROFILE_PRIVACY_GUARD', guard: 'profile_privacy', stage: 'pool' });
     let failedQueries = 0;
     const searchTask = async ({ topic, geography }) => {
       try {
@@ -1109,8 +1110,6 @@ async function runForUser(userId, trigger, userSeed = null) {
         : 'There were not enough recent articles for a set.';
       return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: 0, valid: 0, dropCounts: {} } } };
     }
-    if (!hasNoProfileText(searchQueries, profile)) return await failureResult(500, 'The search check did not pass. No search was sent. Try again later.', { failureClass: 'guard', errorCode: 'PROFILE_PRIVACY_GUARD', guard: 'profile_privacy', stage: 'pool' });
-
     const activation = await client.query('SELECT graph_weight_enabled FROM run_settings WHERE user_id = $1', [userId]);
     const decisionCount = await currentDecisionCount(client, userId);
     const steeringActive = Boolean(activation.rows[0]?.graph_weight_enabled) && decisionCount >= 10;
