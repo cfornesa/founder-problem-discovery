@@ -258,6 +258,17 @@ async function ensureSchema(pool) {
       reply_chars integer NOT NULL DEFAULT 0,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'candidates' CHECK (stage IN ('pool','candidates','scoring','options','support','select','save'));
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS failure_class text NOT NULL DEFAULT 'none' CHECK (failure_class IN ('none','instrument','guard','quality','pool'));
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS error_code text;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS http_status integer;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS error_class text;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS finish_reason text;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS prompt_tokens integer;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS completion_tokens integer;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS calls_used integer NOT NULL DEFAULT 0;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS cost_usd numeric NOT NULL DEFAULT 0;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS guard text;
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS searches_attempted integer NOT NULL DEFAULT 0;
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS searches_failed integer NOT NULL DEFAULT 0;
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS places_found integer NOT NULL DEFAULT 0;
@@ -284,6 +295,10 @@ async function ensureSchema(pool) {
       g2_evidence jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS judge_status text NOT NULL DEFAULT 'not_run' CHECK (judge_status IN ('ok','instrument_error','not_run'));
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS judge_reason text NOT NULL DEFAULT '';
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS scores jsonb NOT NULL DEFAULT '{}'::jsonb;
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS pairing jsonb NOT NULL DEFAULT '{}'::jsonb;
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS option_details jsonb NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS candidate_geography text NOT NULL DEFAULT '';
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS article_geography text NOT NULL DEFAULT '';
