@@ -89,7 +89,7 @@ assert.equal(runBudget.callsUsed, 5);
 assert.match(server, /outcome: error\.code === 'RUN_CALL_BUDGET' \? 'RUN_CALL_BUDGET'/);
 assert.match(server, /message = error\.code === '23505'.*guard \? error\.message : 'The run could not finish\. Try again later\.'/);
 assert.match(server, /failureClass: guard \? 'guard' : 'instrument', guard: guard \? error\.code : null/);
-assert.match(server, /const judge = await judgeCandidateSupport\(userId, whoHasIt, statement, sourceSet, runBudget\)/);
+assert.match(server, /judge = await judgeCandidateSupport\(userId, whoHasIt, statement, sourceSet, runBudget\)/);
 assert.match(server, /progress\.callsUsed = runBudget\.callsUsed/);
 
 const failureStart = server.indexOf('  const failureResult = async (status, error, options = {}) => {', server.indexOf('async function runForUser'));

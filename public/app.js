@@ -1455,14 +1455,24 @@ async function onRun() {
   const clientTimeout = AbortSignal.timeout(180000);
   let runTimer;
   let savedSetReceived = false;
+  let savedSetNotice = 'Your new set is ready. Ratings save when you choose them.';
   try {
     const result = await Promise.race([
       request('/api/run', { method: 'POST', body: '{}', signal: clientTimeout }),
       new Promise((_, reject) => { runTimer = setTimeout(() => reject(new DOMException('Run timed out.', 'TimeoutError')), 180000); }),
     ]);
+    if (result.outcome === 'RUN_CALL_BUDGET' && !result.report) {
+      showNotice(result.error || 'This run used all its AI steps before it finished. We saved what it had. Try again later.');
+      elements.run.disabled = false;
+      elements.run.textContent = 'Run a new set';
+      return;
+    }
+    if (result.outcome === 'RUN_CALL_BUDGET') {
+      savedSetNotice = `This set has ${result.report.count} problems. We aimed for 12. The run reached its AI step budget before it finished. Review your saved set below.`;
+    }
     savedSetReceived = true;
     elements.run.textContent = 'Run a new set';
-    showNotice('Your new set is ready. Ratings save when you choose them.');
+    showNotice(savedSetNotice);
     const report = result.report;
     $('#week-state').textContent = `Set of ${report.weekStart} · version ${report.version}`;
     latestWeek = {
@@ -1497,10 +1507,10 @@ async function onRun() {
     latestWeek = saved.week;
     renderWeek(latestWeek);
     await refreshQueue();
-    showNotice('Your new set is ready. Ratings save when you choose them.');
+    showNotice(savedSetNotice);
   } catch (error) {
     if (savedSetReceived) {
-      showNotice('Your new set is ready. Ratings save when you choose them.');
+      showNotice(savedSetNotice);
       elements.run.disabled = false;
       elements.run.textContent = 'Run a new set';
       return;
