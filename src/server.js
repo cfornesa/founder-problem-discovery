@@ -171,8 +171,10 @@ async function askModel(system, user, { maxTokens = maxOutputTokens } = {}) {
     signal: AbortSignal.timeout(60000),
   });
   if (!response.ok) {
-    // Do not read or log the provider response body. It can contain sensitive request data.
-    throw Object.assign(new Error(`The AI provider returned HTTP ${response.status}.`), { status: 502, httpStatus: response.status, code: 'PROVIDER_HTTP_ERROR' });
+    // Read usage only. Do not retain or log the provider response body.
+    let usage = null;
+    try { usage = (await response.json())?.usage || null; } catch {}
+    throw Object.assign(new Error(`The AI provider returned HTTP ${response.status}.`), { status: 502, httpStatus: response.status, code: 'PROVIDER_HTTP_ERROR', responseReceived: true, usage });
   }
   const result = await response.json();
   const content = result?.choices?.[0]?.message?.content;
@@ -182,6 +184,8 @@ async function askModel(system, user, { maxTokens = maxOutputTokens } = {}) {
   } catch (error) {
     console.error(`Model JSON parse failed: ${JSON.stringify({ finish_reason: result?.choices?.[0]?.finish_reason ?? null, completion_tokens: result?.usage?.completion_tokens ?? null, content_chars: String(content ?? '').length })}`);
     error.code = 'MODEL_CONTENT_JSON_PARSE';
+    error.responseReceived = true;
+    error.usage = result?.usage || null;
     error.finishReason = result?.choices?.[0]?.finish_reason ?? null;
     error.promptTokens = result?.usage?.prompt_tokens ?? null;
     error.completionTokens = result?.usage?.completion_tokens ?? null;
@@ -314,7 +318,16 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
     throw error;
   } finally { client.release(); }
 
-  // Keep the reserved amount if the provider times out. The provider may have processed the call.
+  // Keep the reserved amount only if no provider response arrived.
+  const settleResponse = async (usage) => {
+    const cost = actualUsd(usage);
+    await pool.query(
+      `UPDATE monthly_usage SET reserved_usd = GREATEST(0, reserved_usd - $3::numeric),
+        actual_usd = actual_usd + $4::numeric
+       WHERE user_id = $1 AND month_start = $2`, [userId, monthStart, reservation, cost ?? 0],
+    );
+    return cost;
+  };
   let response;
   if (purpose === 'profile' && process.env.NODE_ENV === 'test' && process.env.PROFILE_DRAFT_FIXTURE === 'true') {
       const fixtureOutcome = /F5_PROVIDER_ERROR_MARKER/.test(JSON.parse(user).profile_text) ? 'provider_error'
@@ -332,7 +345,13 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
       response = { value, usage: null };
   } else if (purpose === 'profile') {
     try { response = await askModel(system, user, { maxTokens }); }
-    catch (error) { error.callsUsedAtStart = callsUsedAtStart; throw error; }
+    catch (error) {
+      if (error.responseReceived) {
+        await settleResponse(error.usage);
+      }
+      error.callsUsedAtStart = callsUsedAtStart;
+      throw error;
+    }
   } else {
     if (onCall) {
       try { await onCall(); }
@@ -341,17 +360,16 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
         throw error;
       }
     }
-    response = await askModel(system, user, { maxTokens });
+    try { response = await askModel(system, user, { maxTokens }); }
+    catch (error) {
+      if (error.responseReceived) {
+        await settleResponse(error.usage);
+      }
+      throw error;
+    }
   }
-  const cost = actualUsd(response.usage);
-  if (cost !== null) {
-    await pool.query(
-      `UPDATE monthly_usage SET reserved_usd = GREATEST(0, reserved_usd - $3::numeric),
-        actual_usd = actual_usd + $4::numeric
-       WHERE user_id = $1 AND month_start = $2`, [userId, monthStart, reservation, cost],
-    );
-  }
-  return { ...response, costUsd: cost ?? reservation, monthStart, ...(purpose === 'profile' ? { callsUsedAtStart } : {}) };
+  const cost = await settleResponse(response.usage);
+  return { ...response, costUsd: cost ?? 0, monthStart, ...(purpose === 'profile' ? { callsUsedAtStart } : {}) };
 }
 
 async function initDb() {
