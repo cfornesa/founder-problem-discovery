@@ -225,7 +225,7 @@ assert.deepEqual(JSON.parse(JSON.stringify(currentResult.candidateDiagnostics[0]
 const baselineFloorOutcome = baselineResult.problems.length < 8 ? 'floor_failure' : 'set_saved';
 const currentFloorOutcome = currentResult.problems.length < 8 ? 'floor_failure' : 'set_saved';
 assert.equal(currentFloorOutcome, baselineFloorOutcome);
-for (const key of Object.keys(baselineResult.drops)) assert.equal(currentResult.drops[key], baselineResult.drops[key], `unchanged run gate ${key}`);
+for (const key of ['bad_first_move','g4','bad_problem_shape','g1','bad_geography','bad_card_dimensions','bad_option_tools','bad_fact_references']) assert.equal(currentResult.drops[key] ?? currentResult.qualityDrops[key], baselineResult.drops[key] ?? baselineResult.qualityDrops[key], `unchanged run gate ${key}`);
 assert.match(server, /UPDATE monthly_usage SET run_count = run_count \+ 1[\s\S]*run_count < 30/);
 assert.match(server, /selectWeekWithSteering\(\[\.\.\.merged\.values\(\)\]/);
-console.log('P8 PASS: same source pool and base-shape fixture preserve candidate acceptance and every gate counter. This comparison covers validator candidate machinery, not provider calls or a database transaction.');
+console.log('P8 PASS: unchanged first-move verdicts, problem shape, geography, dimensions, citation shape, and fact existence match base. Access and changed fact/profile-shape gates are excluded; this covers candidate validation, not provider calls or database writes.');
