@@ -1237,7 +1237,6 @@ async function runForUser(userId, trigger, userSeed = null) {
       if (!merged.has(key)) merged.set(key, problem);
     }
     currentStage = 'select';
-    const selectedPreview = selectWeekWithSteering([...merged.values()], settings.profile_share, steeringActive, strongTags, placeFloor).problems;
     const validLanes = Object.fromEntries(laneNames.map((lane) => [lane, problemsFromStages.filter((item) => item.lane === lane).length]));
     const attemptReports = [{
       attempt: 1, articles: articles.length, candidates: generated.stages.B.candidates.length,
@@ -1250,7 +1249,6 @@ async function runForUser(userId, trigger, userSeed = null) {
       completionTokens: generated.stages.B.response.completionTokens ?? generated.stages.B.response.usage?.completion_tokens ?? null,
     }];
     Object.assign(progress, { candidates: attemptReports[0].candidates, valid: problemsFromStages.length, dropCounts: {} });
-    selected = selectedPreview;
     await writeRunDiagnostic(pool, {
       id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1, articles: articles.length,
       candidates: attemptReports[0].candidates, valid: problemsFromStages.length, dropCounts: {}, outcome: 'floor_passed',
@@ -1264,6 +1262,13 @@ async function runForUser(userId, trigger, userSeed = null) {
     const problems = selection.problems;
     if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < placeFloor) {
       const lastAttempt = attemptReports.at(-1);
+      await writeRunDiagnostic(pool, {
+        id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
+        articles: articles.length, candidates: lastAttempt?.candidates || 0, valid: problems.length,
+        dropCounts: {}, outcome: 'floor_failure', searchesAttempted: searchTasks.length,
+        searchesFailed: failedQueries, placesFound: coveredGeos.length, stage: 'select',
+        failureClass: 'quality', callsUsed: runBudget.callsUsed, costUsd: totalCostUsd,
+      });
       return { status: 502, body: { outcome: 'floor_failure', executionId: runExecutionId, error: `The run did not reach 8 valid problems across ${placeFloor} places. Try again later.`, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: lastAttempt?.candidates || 0, valid: lastAttempt?.valid || 0, dropCounts: { ...(lastAttempt?.drops || {}), ...(lastAttempt?.qualityDrops || {}) } }, attempts: attemptReports,
         lastAttempt: lastAttempt ? { candidates: lastAttempt.candidates, valid: lastAttempt.valid, dropCounts: { ...lastAttempt.drops, ...lastAttempt.qualityDrops } } : null } };
     }
@@ -1271,7 +1276,9 @@ async function runForUser(userId, trigger, userSeed = null) {
     const geos = new Set(problems.map((problem) => problem.geography));
     const qualityDrops = attemptReports.reduce((sum, item) => { for (const key of Object.keys(sum)) sum[key] += item.qualityDrops?.[key] || 0; return sum; }, emptyQualityDrops());
     const placeLabel = placeFloor === 2 ? '2-place set — sources from 2 places' : null;
-    const diagnostics = JSON.stringify({ attempts: attemptReports.map((item) => ({ attempt: item.attempt, candidates: item.candidates, valid: item.valid, dropped: item.dropped, rules: item.drops })), qualityDrops, sourcePlaces: coveredGeos, placeLabel });
+    const partial = problems.length < 12 || !withinTargetMix(lanes, problems.length, settings.profile_share);
+    const partialReason = partial ? (failedQueries > 0 || articles.length < 60 ? 'sources_thin' : 'too_few_candidates') : null;
+    const diagnostics = JSON.stringify({ attempts: attemptReports.map((item) => ({ attempt: item.attempt, candidates: item.candidates, valid: item.valid, dropped: item.dropped, rules: item.drops })), qualityDrops, sourcePlaces: coveredGeos, placeLabel, partialReason });
     const runDropCounts = attemptReports.reduce((sum, item) => {
       for (const [key, count] of Object.entries(item.drops)) sum[key] = (sum[key] || 0) + count;
       for (const [key, count] of Object.entries(item.qualityDrops)) sum[key] = (sum[key] || 0) + count;
@@ -1285,7 +1292,7 @@ async function runForUser(userId, trigger, userSeed = null) {
     const intentLine = composeIntentLine(profile);
     await client.query(
       'INSERT INTO weeks (id, user_id, week_start, version, state, cost_usd, search_queries, reason, steering_facts, intent_line) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10)',
-      [id, userId, weekStart, version, problems.length < 12 || !withinTargetMix(lanes, problems.length, settings.profile_share) ? 'partial' : 'ready', totalCostUsd, JSON.stringify(searchQueries), diagnostics, JSON.stringify(selection.steeringFacts), intentLine],
+      [id, userId, weekStart, version, partial ? 'partial' : 'ready', totalCostUsd, JSON.stringify(searchQueries), diagnostics, JSON.stringify(selection.steeringFacts), intentLine],
     );
     for (const problem of problems) {
       const leadArticle = articles[problem.sourceIndex];
@@ -1330,6 +1337,8 @@ async function runForUser(userId, trigger, userSeed = null) {
       cadenceDays: settings.cadence_days,
       intentLine,
       count: problems.length,
+      state: partial ? 'partial' : 'ready',
+      partialReason,
       lanes,
       ...counts,
       geographies: [...geos],
@@ -2009,7 +2018,9 @@ async function readWeek(userId, id) {
   const reasonCounts = await pool.query(`SELECT not_me_reason, count(*)::int AS count FROM ratings WHERE user_id = $1 AND not_me = true AND not_me_reason IS NOT NULL GROUP BY not_me_reason`, [userId]);
   const notMeCounts = Object.fromEntries(notMeReasons.map((reason) => [reason, 0]));
   for (const count of reasonCounts.rows) notMeCounts[count.not_me_reason] = count.count;
-  return { week: { ...row, placeLabel: readPlaceLabel(row.reason), dropCounts: readQualityDropCounts(row.reason), readOnly: latest.rows[0]?.id !== id, problems: problems.rows }, notMeCounts };
+  let partialReason = null;
+  try { partialReason = JSON.parse(row.reason || '{}').partialReason || null; } catch {}
+  return { week: { ...row, partialReason, placeLabel: readPlaceLabel(row.reason), dropCounts: readQualityDropCounts(row.reason), readOnly: latest.rows[0]?.id !== id, problems: problems.rows }, notMeCounts };
 }
 
 async function optionCounts(userId, problemIds) {
