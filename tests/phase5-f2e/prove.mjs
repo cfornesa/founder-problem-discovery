@@ -89,7 +89,7 @@ assert.match(context.instructions.dimensionInstruction, /types: Digital, Physica
 assert.ok(firstPromptContext.firstPrompt.includes(context.instructions.dimensionInstruction));
 assert.ok(repairPromptContext.repairPrompt.includes(context.instructions.dimensionInstruction));
 assert.match(schema, /dimension_details jsonb NOT NULL DEFAULT '\{\}'::jsonb/);
-assert.match(server, /dimension_details\)\s*\n\s*VALUES[\s\S]*record\.dimensionDetails/);
+assert.match(server, /dimension_details(?:, g2_evidence)?\)\s*\n\s*VALUES[\s\S]*record\.dimensionDetails/);
 const writerStart = server.indexOf('async function writeRunCandidateDiagnostics');
 const writerEnd = server.indexOf('\nasync function runForUser', writerStart);
 const writerContext = { crypto: { randomUUID: () => 'fixture-row' }, console: { warn() {} } };

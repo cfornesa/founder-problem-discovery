@@ -20,9 +20,13 @@ const common = {
 };
 function validator(source, extra = {}) {
   const context = { ...common, ...extra };
+  const sourceHelperStart = source.indexOf('function universalToolKey');
+  const sourceHelperEnd = source.indexOf('// The search function', sourceHelperStart);
+  const sourcePlaceStart = source.indexOf('function sameAdministrativePlace');
+  const sourcePlaceEnd = source.indexOf('\n\n// The search function', sourcePlaceStart);
   const qualityStart = source.indexOf('const qualityStopWords');
   const validatorEnd = source.indexOf('\nconst problemShapeStopWords', qualityStart);
-  vm.runInNewContext(`${source.slice(helperStart, helperEnd)}\n${source.slice(placeStart, placeEnd)}\n${source.slice(qualityStart, validatorEnd)}\nglobalThis.validateProblems=validateProblems; globalThis.instructions=composeGenerationGateInstructions();`, context);
+  vm.runInNewContext(`${source.slice(sourceHelperStart, sourceHelperEnd)}\n${source.slice(sourcePlaceStart, sourcePlaceEnd)}\n${source.slice(qualityStart, validatorEnd)}\nglobalThis.validateProblems=validateProblems; globalThis.instructions=composeGenerationGateInstructions();`, context);
   return context;
 }
 const current = validator(server);
