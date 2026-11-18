@@ -4,6 +4,7 @@ import vm from 'node:vm';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const schema = await readFile(new URL('../../src/db-schema.js', import.meta.url), 'utf8');
+const pipeline = await readFile(new URL('../../src/run-pipeline.js', import.meta.url), 'utf8');
 
 const judgeStart = server.indexOf('async function judgeCandidateSupport');
 const judgeEnd = server.indexOf('\nasync function validateProblems', judgeStart);
@@ -71,6 +72,12 @@ assert.match(schema, /ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EX
 assert.match(schema, /ADD COLUMN IF NOT EXISTS scores jsonb NOT NULL DEFAULT '\{\}'::jsonb/);
 assert.match(schema, /ADD COLUMN IF NOT EXISTS pairing jsonb NOT NULL DEFAULT '\{\}'::jsonb/);
 assert.match(schema, /attempt integer NOT NULL CHECK \(attempt BETWEEN 1 AND 2\)/);
-assert.match(server, /failureResult\(502, 'The run could not finish because the AI reply was not valid JSON[\s\S]*failureClass: 'instrument'/);
+const runStart = server.indexOf('async function runForUser(');
+const runEnd = server.indexOf('\nasync function runDueUsers', runStart);
+const runBody = server.slice(runStart, runEnd);
+assert.match(runBody, /runStagedGeneration\(/);
+assert.doesNotMatch(runBody, /judgeCandidateSupport|validateProblems/);
+assert.match(pipeline, /stage: 'candidates', attempt/);
+assert.match(pipeline, /stage: 'options', attempt/);
 assert.match(server, /failureResult\(429, 'You have used all 30 runs[\s\S]*failureClass: 'guard'/);
 console.log('P2 PASS: guard, parse, and candidate writer rows carry cause fields; migration defaults preserve old rows and the attempt bound.');
