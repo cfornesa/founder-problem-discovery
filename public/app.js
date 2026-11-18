@@ -592,6 +592,13 @@ function appendText(parent, tag, text, className = '') {
   return node;
 }
 
+function partialSetMessage(count, reasonClass) {
+  const reason = reasonClass === 'sources_thin'
+    ? " The week's sources were thin."
+    : ' Too few candidates held up.';
+  return `This set has ${count} problems. We aimed for 12. We could not find enough strong problems from this week's sources.${reason} Choose one problem to explore.`;
+}
+
 function renderWeek(week) {
   elements.cards.replaceChildren();
   elements.setActions.replaceChildren();
@@ -609,6 +616,9 @@ function renderWeek(week) {
   const placeLabel = week.placeLabel === twoPlaceSetLabel ? ` · ${twoPlaceSetLabel}` : '';
   $('#week-state').textContent = `${week.state === 'partial' ? 'Partial set · ' : 'Set of '}${String(week.week_start).slice(0, 10)} · version ${week.version}${placeLabel}`;
   const problems = week.problems || [];
+  if (week.state === 'partial') {
+    appendText(elements.setActions, 'p', partialSetMessage(problems.length, week.partialReason), 'partial-set-note');
+  }
   elements.setActions.append(button('Delete this set', () => confirmSetDelete(week, elements.setActions), 'button button-quiet'));
   const latest = !currentWeekReadOnly;
   if (latest && !triageActive) elements.setActions.append(button('Start triage', () => {
@@ -1470,6 +1480,9 @@ async function onRun() {
     if (result.outcome === 'RUN_CALL_BUDGET') {
       savedSetNotice = `This set has ${result.report.count} problems. We aimed for 12. The run reached its AI step budget before it finished. Review your saved set below.`;
     }
+    if (result.report.state === 'partial') {
+      savedSetNotice = partialSetMessage(result.report.count, result.report.partialReason);
+    }
     savedSetReceived = true;
     elements.run.textContent = 'Run a new set';
     showNotice(savedSetNotice);
@@ -1477,14 +1490,15 @@ async function onRun() {
     $('#week-state').textContent = `Set of ${report.weekStart} · version ${report.version}`;
     latestWeek = {
       id: report.weekId,
-      version: report.version, week_start: report.weekStart, state: report.count < 12 ? 'partial' : 'ready',
+      version: report.version, week_start: report.weekStart, state: report.state,
+      partialReason: report.partialReason,
       problems: report.problems.map((problem) => ({ ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle })),
     };
     elements.cards.replaceChildren();
     for (const problem of latestWeek.problems) renderCard(problem);
     const reportWeek = {
       id: report.weekId, version: report.version,
-      state: report.count < 12 ? 'partial' : 'ready',
+      state: report.state, partialReason: report.partialReason,
       week_start: report.weekStart,
       search_queries: report.searchQueries,
       roleCounts: report.roleCounts,
