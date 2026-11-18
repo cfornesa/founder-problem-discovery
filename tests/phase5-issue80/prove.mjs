@@ -110,8 +110,9 @@ assert.ok(afterJudgeFailure.candidates.every((item) => item.judgeStatus === 'ins
 
 const serverSource = await (await import('node:fs/promises')).readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const runStart = serverSource.indexOf('async function runForUser(');
-const runEnd = serverSource.indexOf('\nasync function ', runStart + 1);
-const runBody = serverSource.slice(runStart, runEnd);
+const pipelineStart = serverSource.indexOf('async function runForUserPipeline(', runStart + 1);
+const runEnd = serverSource.indexOf('\nasync function ', pipelineStart + 1);
+const runBody = `${serverSource.slice(runStart, pipelineStart)}\n${serverSource.slice(pipelineStart, runEnd)}`;
 assert.match(runBody, /runStagedGeneration\(/, 'runForUser calls the staged generator');
 assert.doesNotMatch(runBody, /judgeCandidateSupport|validateProblems|Return a full set of 16 problem objects/);
 assert.match(runBody, /selectWeekWithSteering/);

@@ -993,7 +993,38 @@ async function writeRunCandidateDiagnostics(db, records) {
   }
 }
 
+async function refundRunAllowance(pool, userId, monthStart, runExecutionId, admitted, exempt, outcome) {
+  if (!admitted || exempt || outcome === 'set_saved' || outcome === 'RUN_ALLOWANCE_REACHED') return false;
+  const diagnostic = await pool.query(
+    `SELECT outcome, failure_class FROM run_diagnostics
+     WHERE user_id = $1 AND run_execution_id = $2
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [userId, runExecutionId],
+  );
+  const final = diagnostic.rows[0];
+  if (!final || !(final.failure_class === 'instrument' || final.failure_class === 'guard' || final.outcome === 'floor_failure')) return false;
+  const refunded = await pool.query(
+    `UPDATE monthly_usage SET run_count = GREATEST(0, run_count - 1)
+     WHERE user_id = $1 AND month_start = $2 AND run_count > 0`,
+    [userId, monthStart],
+  );
+  return refunded.rowCount === 1;
+}
+
 async function runForUser(userId, trigger, userSeed = null) {
+  let admitted = false;
+  let exempt = false;
+  let admittedMonthStart = null;
+  const result = await runForUserPipeline(userId, trigger, userSeed, (wasExempt, monthStart) => {
+    admitted = true;
+    exempt = wasExempt;
+    admittedMonthStart = monthStart;
+  });
+  await refundRunAllowance(pool, userId, admittedMonthStart, result.body?.executionId, admitted, exempt, result.body?.outcome);
+  return result;
+}
+
+async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted = () => {}) {
   const runExecutionId = crypto.randomUUID();
   let client;
   let transactionOpen = false;
@@ -1121,6 +1152,7 @@ async function runForUser(userId, trigger, userSeed = null) {
     if (!runReserved) {
       return await failureResult(429, 'You have used all 30 runs this month. They start again on the first of next month.', { skippedAtLimit: trigger === 'scheduled', stage: 'candidates', failureClass: 'guard', errorCode: 'RUN_ALLOWANCE_REACHED', guard: 'RUN_ALLOWANCE_REACHED' });
     }
+    onAdmitted(exempt, monthStart);
     currentStage = 'candidates';
     if (opensWindow) {
       await pool.query(`UPDATE run_settings SET window_start = $2, next_run_at = $3, updated_at = now() WHERE user_id = $1`, [userId, weekStart, nextRunAt]);
