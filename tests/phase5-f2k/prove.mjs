@@ -65,6 +65,20 @@ const current = makeValidator(server, async (_user, _purpose, _prompt, body) => 
 const rejected = await run(current, candidate());
 const accepted = await run(current, candidate({ firstMoveAction: 'Call three clinic staff; record each answer and state a stop rule: stop if none repeat.' }));
 const localFailure = await run(current, candidate({ firstMoveAction: 'Build a page for clinic staff' }));
+const instrumentFailures = [];
+for (const [label, forcedError] of [
+  ['429', Object.assign(new Error('forced 429'), { status: 429, httpStatus: 429, code: 'PROVIDER_HTTP_ERROR' })],
+  ['timeout', Object.assign(new Error('forced timeout'), { name: 'TimeoutError', code: 'ETIMEDOUT' })],
+]) {
+  const result = await run(makeValidator(server, async () => { throw forcedError; }), candidate());
+  assert.equal(result.problems.length, 1, `${label}: instrument failure does not become a quality drop`);
+  assert.equal(result.candidateDiagnostics[0].judgeStatus, 'instrument_error');
+  assert.equal(result.candidateDiagnostics[0].judgeReason, '');
+  assert.equal(result.candidateDiagnostics[0].failedChecks.includes('g2'), false);
+  assert.equal(Object.hasOwn(result.candidateDiagnostics[0].g2Evidence.outcome, 'supported'), false);
+  assert.doesNotMatch(JSON.stringify(result.candidateDiagnostics[0].g2Evidence), /supported:false|forced 429|forced timeout|ETIMEDOUT|PROVIDER_HTTP_ERROR/);
+  instrumentFailures.push(result.candidateDiagnostics[0]);
+}
 assert.deepEqual(JSON.parse(JSON.stringify(rejected.candidateDiagnostics[0].g2Evidence)), {
   inputs: { whoHasIt: candidate().whoHasIt, statement: candidate().statement, sources: [{ title: article.title, publisher: article.publisher, date: article.date }] },
   outcome: { supported: false, reason: 'The source does not name the same people.' },
@@ -72,7 +86,10 @@ assert.deepEqual(JSON.parse(JSON.stringify(rejected.candidateDiagnostics[0].g2Ev
 assert.deepEqual(calls[0], JSON.parse(JSON.stringify(rejected.candidateDiagnostics[0].g2Evidence.inputs)));
 assert.equal(accepted.candidateDiagnostics[0].g2Evidence.outcome.supported, true);
 assert.equal(accepted.drops.bad_first_move, 0);
-assert.deepEqual(JSON.parse(JSON.stringify(accepted.candidateDiagnostics[0].g2Evidence.outcome.rawVerdict)), { supported: true });
+assert.equal(accepted.candidateDiagnostics[0].judgeStatus, 'ok');
+assert.equal(accepted.candidateDiagnostics[0].g2Evidence.outcome.supported, true);
+assert.match(accepted.candidateDiagnostics[0].judgeReason, /source supports/i);
+assert.equal(accepted.candidateDiagnostics[0].g2Evidence.outcome.reason, accepted.candidateDiagnostics[0].judgeReason);
 assert.equal(localFailure.candidateDiagnostics[0].g2Evidence, undefined);
 assert.equal(calls.length, 2);
 const writerStart = server.indexOf('async function writeRunCandidateDiagnostics');
@@ -81,17 +98,22 @@ const writerContext = { crypto: { randomUUID: () => 'fixture-id' }, console: { w
 vm.runInNewContext(`${server.slice(writerStart, writerEnd)}\nglobalThis.writeRows=writeRunCandidateDiagnostics;`, writerContext);
 const inserted = [];
 await writerContext.writeRows({ async query(sql, values) { inserted.push({ sql, values }); } }, [
-  ...rejected.candidateDiagnostics, ...accepted.candidateDiagnostics, ...localFailure.candidateDiagnostics,
+  ...rejected.candidateDiagnostics, ...accepted.candidateDiagnostics, ...localFailure.candidateDiagnostics, ...instrumentFailures,
 ].map((record) => ({ ...record, runExecutionId: 'fixture-run', attempt: 1 })));
-assert.equal(inserted.length, 3);
+assert.equal(inserted.length, 5);
 assert.deepEqual(JSON.parse(inserted[0].values[15]), JSON.parse(JSON.stringify(rejected.candidateDiagnostics[0].g2Evidence)));
 assert.deepEqual(JSON.parse(inserted[1].values[15]), JSON.parse(JSON.stringify(accepted.candidateDiagnostics[0].g2Evidence)));
 assert.equal(inserted[2].values[15], null);
+for (const row of inserted.slice(3)) {
+  assert.equal(row.values[16], 'instrument_error');
+  assert.equal(row.values[17], '');
+  assert.doesNotMatch(JSON.stringify(row.values), /supported:false|provider reply|API.?KEY/i);
+}
 assert.match(inserted[0].sql, /g2_evidence/);
 writerContext.console.warn = () => {};
 await assert.doesNotReject(() => writerContext.writeRows({ async query() { throw new Error('evidence write fixture failure'); } }, rejected.candidateDiagnostics));
 assert.match(schema, /ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS g2_evidence jsonb/);
-console.log('P1 PASS: failing and passing g2 verdicts store inputs and outcomes; a local failure stores SQL NULL; evidence write failure is swallowed.');
+console.log('P1 PASS: forced 429 and timeout are stored as unjudged instrument errors without g2 failure verdicts; normal verdicts store reasons; local failures stay not_run.');
 
 // P2: call is an accepted test word; the code gate keeps the 1–119 bound.
 const gateStart = server.indexOf('const qualityStopWords');

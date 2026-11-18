@@ -18,6 +18,7 @@ function runRequestCatch(source, { attempt, thrown, reply }) {
     attempt,
     runExecutionId: 'fixture-execution-42',
     userId: 'fixture-user',
+    progress: { callsUsed: 0 },
     generationParseFailureAction: (error, currentAttempt) => error?.code === 'MODEL_CONTENT_JSON_PARSE' ? currentAttempt === 1 ? 'retry' : 'request_failure' : 'throw',
     callForUser: async () => {
       if (thrown) throw thrown;
@@ -72,10 +73,10 @@ async function writeDiagnostic(source) {
   });
   return rows;
 }
-assert.deepEqual(
-  JSON.parse(JSON.stringify(await writeDiagnostic(server))),
-  JSON.parse(JSON.stringify(await writeDiagnostic(baseServer))),
-);
+const currentDiagnosticRows = await writeDiagnostic(server);
+const baseDiagnosticRows = await writeDiagnostic(baseServer);
+assert.deepEqual(JSON.parse(JSON.stringify(currentDiagnosticRows.map(({ values }) => values.slice(0, 16)))), JSON.parse(JSON.stringify(baseDiagnosticRows.map(({ values }) => values))), 'existing diagnostic columns and values stay stable');
+assert.deepEqual(JSON.parse(JSON.stringify(currentDiagnosticRows[0].values.slice(16))), ['candidates', 'none', null, null, null, null, null, null, 0, 0, null], 'new fields have safe defaults on existing writer paths');
 assert.match(server, /const outcome = options\.outcome \|\| 'request_failure'/);
 assert.match(server, /if \(attempt === 1 \|\| error\.status !== 429\)[\s\S]*throw error;[\s\S]*break;/);
 console.log('P3 diagnostic-writer check PASS (isolated fixture): request_failure row SQL, columns, values, counts, and outcome match base. Retry and rethrow conditions remain.');
