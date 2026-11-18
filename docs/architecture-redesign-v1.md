@@ -1,6 +1,7 @@
 # Architecture redesign v1 — run pipeline (Phase 5 design pass)
 
-Status: DESIGN FOR OWNER RULING. Nothing here is built. No code, merge, or publish follows from this file.
+Status: DESIGN. Nothing here is built. No code, merge, or publish follows from this file.
+Revision 2 (18 Nov 2026): owner rulings O1 to O4 are recorded in §0 and §9. BYOK specs are added to §8.
 Date: 18 November 2026. Pinned head: `4d8e5f7c19cb043f6b50497fe19f3c78319378e3` (F2k merge, PR #74). Main had not moved past it when this was written.
 Companion files: `docs/cost-model-v1.md` (prices, unit model), `docs/home-page-design-v1.md` (Q2).
 Code references are `src/server.js` at the pinned head unless named otherwise. "Estimate" means a number I derived; its basis is stated beside it.
@@ -9,7 +10,8 @@ Code references are `src/server.js` at the pinned head unless named otherwise. "
 
 1. **Brand.** Public copy uses **My Own Making**, headline "Your Kind of Problem." Basis: the owner's split ruling of 15 Nov 2026 (My Own Making is the app; Your Kind of Change is the separate persona site). The repo `AGENTS.md`, `CLAUDE.md`, and `DESIGN.md` name the product "Your Kind of Change". That naming is **superseded for public copy**. The string "My Own Making" appears nowhere in the repo today (checked with a recursive search, excluding `node_modules`). Repo documents are NOT renamed in this pass. A separate [CC] docs-rename item sits in the registry (§9).
 2. **ADR-style note — public home page is not a public launch.** Decision: the signed-out home page may carry product facts the page can prove. It carries no payment flow and no claim the product cannot prove. The `AGENTS.md` §2 gate stands unchanged for payments and public launch (at least three testers pay in month one, `docs/03-business-plan.md` §10). Consequence: the page may show the planned price as "planned, not charged". Basis: owner ruling of 18 Nov 2026. Existing public profile pages (`src/public-pages.js`, routes `/vision/@handle`) are opt-in user pages and are unaffected.
-3. **Recommendation rests on the priced comparison.** The "Form 1" expectation in the starter was a hypothesis. §3 and `cost-model-v1.md` §5 price all three forms. The recommendation follows the numbers.
+3. **O1, O2, O3, O4 ruled (owner, 18 Nov 2026).** See §9 for each. O1: Form 1 approved with the flip rule as written. O2: refund rule approved. O3: $1.00 monthly money cap, as a guard. O4: BYOK is a paid feature with a new shape, §8.1.
+4. **Recommendation rests on the priced comparison.** The "Form 1" expectation in the starter was a hypothesis. §3 and `cost-model-v1.md` §5 price all three forms. The recommendation follows the numbers.
 
 ## 1. Evidence base and corrections to the starter
 
@@ -30,7 +32,7 @@ Facts I could verify at the pinned head, with the contradictions the owner asked
 | E11 | One generation reply is large | The system prompt is 6,851 characters (about 1.7k tokens, estimate: chars ÷ 4). It asks for 16 problems with 3 options each, tools, first move, and dimensions in one JSON reply. `maxOutputTokens` is 10,000 (line 27). Estimate: about 600 to 750 output tokens per card means 9.6k to 12k for 16 cards. That sits at or above the cap, so truncation is expected. No `finish_reason` is stored in `run_diagnostics`. | 27, 1060 |
 | E12 | Scheduled and manual run share one path | **True at the head.** Both call `runForUser` (1277, 1298). This is the invariant to keep and prove in the build. | 938, 1277, 1298 |
 | E13 | Pricing | Prices live only as code constants: $0.15 input and $0.60 output per million tokens, model `mistral-small-2603`. No project document records them. They need one check against the provider page (§9, item A3). | 35–38 |
-| E14 | Plan conflict | `docs/03-business-plan.md` §5 (decision D7) rules Free = 30 runs, Pro ($15) = 100 runs, and BYOK users pay their own AI cost. The starter assumes $15 buys a 30-run month and the platform pays AI cost. Both cannot hold. The cost model prices 30 runs and shows 100 as a sensitivity. | BP lines 50–54 |
+| E14 | Plan conflict (RULED, O4) | `docs/03-business-plan.md` §5 (D7) rules Free = 30 runs, Pro ($15) = 100 runs, BYOK users pay their own AI. The starter assumes the platform pays at 30 runs. The owner's ruling of 18 Nov replaces both: platform-paid plans keep the ruled run counts; BYOK is a paid feature with no platform run limit (§8.1). BYOK is **specified but not implemented** at the pinned head: no key storage or key routing exists in `src/` (`askModel` reads only `MISTRAL_API_KEY`, line 160). The SRS and `AGENTS.md` §4.3 already hold the key-handling rules the build must meet. | BP lines 50–54; `server.js` 152–160 |
 | E15 | Candidate retry shape | `run_diagnostics.attempt` and `run_candidate_diagnostics.attempt` carry `CHECK (attempt BETWEEN 1 AND 2)`. A staged design keeps "attempt" as a per-stage attempt, so the constraint stays valid. | `db-schema.js` 240–262 |
 
 The F2l findings stand as written in issue #31 (comment 6986234066): TRUE NEGATIVE 4, THIN TITLES 8, BAR TOO STRICT 0 for the 12 Apia candidates; 10 of 12 `rawVerdict` null; all 12 candidates are climate-template problems; Jakarta F2k attempts died at the first generation request with status 429.
@@ -94,7 +96,7 @@ Prices: $0.15 per million input tokens, $0.60 per million output tokens (line 35
 
 Reading of the table: the three forms cost **cents per run or less**. The decision is not about price. Form 2 costs about 1.6 times Form 1 per run and buys isolation. Form 3 costs more per run than Form 1 ($0.0076 against $0.0058) and has saved nothing, which is the 0% observed. Form 1 is the cheapest per saved set at any success rate above 62%.
 
-## 4. Recommendation: Form 1, with a defined route to Form 2
+## 4. Recommendation: Form 1, with a defined route to Form 2 (APPROVED, O1)
 
 **Recommend Form 1.** The priced basis: $0.0058 per run (typical) and 5 calls at most, against $0.0094 and 9 for Form 2. Per saved set, Form 1 at the 70% target costs $0.0083; Form 2 would need to beat 100% success to match it (its best case is $0.0094). Form 3 has no defined cost per saved set because it has saved none.
 
@@ -117,9 +119,9 @@ Everything else becomes a score that ranks and selects: g1 (people and blocker),
 
 ### Call budget (enforced in code)
 - **Per run: 5 AI calls, $0.03 maximum.** A per-execution counter lives in `runForUser` and is passed into `callForUser`. The call that would be the sixth is refused before it is sent.
-- **Per user per month:** run allowance 30 (kept). `run_calls` is **derived, not typed**: `30 × 5 = 150`. A constant of 90 can never again disagree with the run limit. Monthly money cap: owner input (§9, item O3). The proposed cap is $1.00. Basis: worst case 30 maximal runs is $0.33 (`cost-model-v1.md` §6) plus profile reads.
+- **Per user per month, platform key:** run allowance 30 (kept). `run_calls` is **derived, not typed**: `30 × 5 = 150`. A constant of 90 can never again disagree with the run limit. Monthly money cap: **$1.00, ruled (O3), enforced as a guard**. Basis: worst case 30 maximal runs is $0.33 (`cost-model-v1.md` §6) plus profile reads. These monthly limits apply to runs on the platform key only; runs on a user's own key follow §8.1.
 - **When the budget ends mid-run:** the run stops at a stage boundary, never inside a batch. Stored stage outputs stay. If at least 8 cards exist from D, they save as a partial set. Otherwise the run ends with the named outcome `run_call_budget` and the allowance is refunded (below).
-- **Refund rule (needs ruling O2):** a run that saves nothing, for a reason that is the system's (instrument error, guard, provider error, parse failure), does not count against the user's 30. Today it does (E10). A run that ends because the pool had too few sources also refunds. Only runs that save a set count.
+- **Refund rule (RULED, O2):** a run that saves nothing, for a reason that is the system's (instrument error, guard, provider error, parse failure), does not count against the user's 30. Today it does (E10). A run that ends because the pool had too few sources also refunds. Only runs that save a set count.
 
 ### Partial set
 - Floor: **8 cards** (the ruled floor; target 12). A set of 8 to 11 saves as `partial` (existing state, line 1205).
@@ -204,13 +206,71 @@ Step 2b files these after the owner reviews this document. Labels: [CC] design o
 5. [CX] Stage B and C: candidates only, pairing contract, scorers.
 6. [CX] Stage D and E: options for survivors, batched source-support judge with reason.
 7. [CX] Select, partial save at 8, plain-words partial line, scheduled-versus-manual same-path proof.
-8. [CX] Refund rule (after ruling O2).
-9. [CC] Sample-set records and approval list (after O7).
-10. [CX] Signed-out home page and signed-in one-step landing.
-11. [CC] Docs rename to My Own Making (registry item; owner-timed).
-12. [CC] Proving-walk protocol and acceptance record (owner sitting).
+8. [CX] Refund rule (ruled, O2).
+9. [CX] BYOK-1: encrypted key storage (§8.1).
+10. [CX] BYOK-2: key entry and key check (§8.1).
+11. [CX] BYOK-3: run routing on the user's key (§8.1).
+12. [CX] BYOK-4: key-error lines (§8.1).
+13. [CX] BYOK-5: fair-use ceiling and counters (§8.1).
+14. [CX] BYOK-6: where BYOK is offered (§8.1).
+15. [CC] Sample-set records and approval list (after O7).
+16. [CX] Signed-out home page and signed-in one-step landing.
+17. [CC] Docs rename to My Own Making (registry item; owner-timed).
+18. [CC] Proving-walk protocol and acceptance record (owner sitting).
+
+Dependency notes: issues 2 to 8 are the pipeline and come first. Issues 9 to 14 (BYOK) depend on issues 2 to 4 (guard codes and evidence fields) and on issue 8 (the allowance counter they must not touch). The paid-plan check in issue 14 needs a plan entitlement. Billing waits for the launch gate (`AGENTS.md` §2). Until the gate, BYOK can be reached only through an owner-set allow-list (registry O11). Without that ruling, issues 9 to 14 stay unbuilt until the gate passes.
 
 Each issue spec will carry: acceptance criteria that name the user profile (curious signed-out visitor, constrained user with Jakarta shape, serial founder with Apia shape, owner as Founder User; Admin only where an admin surface is touched), what changes for existing users and sets, what must not break, and the simplicity note.
+
+### 8.1 BYOK issue specs (owner ruling O4, 18 Nov 2026)
+
+**Ruling.** Platform-paid plans keep the ruled run counts. BYOK is a **paid feature**: a paid-plan user may connect their own API key. Runs on their own key do not count against the platform run allowance and carry no platform run limit, subject to a fair-use ceiling. Public wording, exact: "No run limit on your own key. Fair use applies. Your provider's own limits and bill still apply." The key is stored encrypted, never logged, never shown back in full. A key error is reported as a key problem in plain words, distinct from a product failure. BYOK is offered at the cap message and in plan settings, **never on the first-run path**.
+
+**Conflict to settle (registry O13).** The ruling says "never shown back in full". `AGENTS.md` §4.3 says keys are "never logged, displayed, exported, or echoed in part". The specs follow the stricter rule: the screen says "A key is saved" and the save date. It never shows any character of the key, not even the last four. If the owner wants the last four shown, that is a ruling that amends `AGENTS.md` §4.3.
+
+**What stays one pipeline.** BYOK changes **who is billed and which counters move**. It does not add a second run path. The scheduled run and the manual run stay one path (`runForUser`), and a BYOK run goes through the same stages, scorers, budget (5 calls per run), and save. A test proves a platform run and a BYOK run call the same function and differ only in credential, endpoint, and counters.
+
+User profiles for these specs. **Serial founder (Apia shape): the user who runs often.** This is the profile the feature serves. Also named per spec: the owner as Founder User, the constrained user (Jakarta shape) where a spec must not touch them, and the curious signed-out visitor where one is affected. Admin: no spec touches an admin surface.
+
+**Issue 9 — BYOK-1: encrypted key storage [CX].**
+- Acceptance. (Apia shape) A saved key is stored as ciphertext (AES-256-GCM from Node's `crypto`, a random IV per key, the auth tag stored). The plain key never reaches a log line, an error body, the `run_diagnostics` rows, an export, or a response. (Owner as Founder User) A search of all repository log calls and test output for the key string finds nothing. (Apia shape) Deleting the key removes the ciphertext and works in one step. (Apia shape) Deleting the account also deletes the key.
+- Storage shape. Columns on an existing per-user table (for example `run_settings`), not a new table: `byok_ciphertext`, `byok_iv`, `byok_tag`, `byok_endpoint`, `byok_model`, `byok_saved_at`. The encryption secret is one environment variable named in `.env.example` with a fake value (`AGENTS.md` §4.8). Owner action X5 sets it. No new dependency.
+- Changes for existing users and sets: none. New columns are nullable. Users with no key behave as today.
+- Must not break: the platform key path (`askModel`); export and Forget flows (they must now include or delete the key columns; the export never includes the key).
+- Simplicity note: rejected a key-vault service (an extra service and cost for one secret per user); rejected a separate keys table (a one-to-one table adds a join for no gain).
+
+**Issue 10 — BYOK-2: key entry and key check [CX].**
+- Acceptance. (Apia shape) In plan settings, on a paid plan only, the user enters an endpoint (an OpenAI-compatible base URL), a model name, and a key, and presses Save. (Apia shape) Save runs one key check: one tiny call that reports pass or fail and a named reason, never the key or the provider's reply body (`AGENTS.md` §4.3). (Apia shape) The key is sent only to the endpoint the user chose. (Owner as Founder User) The endpoint must be `https`; addresses in private, loopback, and link-local ranges are refused, so the check cannot be aimed at the platform's own network. (Apia shape) The field is a password-type field, is never pre-filled, and after save the screen says "A key is saved" with the save date only.
+- Changes for existing users: none. The settings section is hidden for free-plan users and shows the same upgrade line as other paid features.
+- Must not break: the profile and settings screens; keyboard and contrast checks (`DESIGN.md` §8 checks 3 and 4) on the new section.
+- Simplicity note: one form, one check call. No provider presets, no key rotation UI (a replace is a new save).
+
+**Issue 11 — BYOK-3: run routing on the user's key [CX].**
+- Acceptance. (Apia shape) With a valid saved key, a run's AI calls go to the user's endpoint with the user's key. The platform's `monthly_usage` rows (`run_count`, `run_calls`, `reserved_usd`, `actual_usd`) do not move for those calls. (Apia shape) A BYOK run does not use one of the 30 platform runs. (Owner as Founder User) Both a manual and a scheduled run use the same `runForUser` path and the same per-run budget of 5 calls; the test in §8.1 proves it. (Apia shape) If the key fails during a run, the run does **not** fall back to the platform key without asking. It ends with the key-error line (issue 12). Fallback to the platform is a user action offered in that line, never silent.
+- Changes for existing users and sets: none for users without a key. A BYOK set is stored the same as any set; an added `ai_source` value (`platform` or `byok`) in the stage rows records which route ran.
+- Must not break: the platform path and its guards (issue 3); the refund rule (issue 8; BYOK runs never touch the counter).
+- Simplicity note: the credential and endpoint are parameters of `callForUser`. No second call function.
+
+**Issue 12 — BYOK-4: key-error lines [CX].**
+- Acceptance. (Apia shape) A rejected key (provider 401 or 403) shows: "Your provider did not accept your key. Check the key in your plan settings." Code `KEY_REJECTED`. (Apia shape) A provider rate limit or empty balance (provider 429 or 402) shows: "Your provider stopped this run. Its own limit or its bill applies. Check your provider account." Code `KEY_PROVIDER_LIMIT`. (Apia shape) An unreachable endpoint or unknown model shows: "We could not reach your provider with the endpoint or model you gave. Check them in your plan settings." Codes `KEY_ENDPOINT_FAILED`, `KEY_MODEL_UNKNOWN`. (Owner as Founder User) None of these lines contain the key, any part of it, or the provider's raw reply. (Owner as Founder User) The stage row stores `failure_class = instrument`, `guard = null`, and the code. A key error is never stored as a quality verdict and never reported as a product failure. (Apia shape) A key error does not count against any allowance and does not make the product's status line say "the run could not finish".
+- Changes for existing users: none. Platform guard lines (§5) stay as written.
+- Must not break: the platform guard codes `RUN_ALLOWANCE_REACHED`, `MONTH_CALL_LIMIT`, `MONTH_MONEY_CAP`, `RUN_CALL_BUDGET`. Key-error codes are a separate set with a `KEY_` prefix.
+- Simplicity note: four lines and four codes, one switch on provider status.
+
+**Issue 13 — BYOK-5: fair-use ceiling and counters [CX].**
+- Acceptance. (Apia shape) A BYOK run counts in a `byok_runs` count for the month, kept on the existing `monthly_usage` row (new nullable-default column, not a new table). (Apia shape) At the ceiling, a BYOK run does not start. The line is: "You reached the fair-use limit on your own key for this month. It starts again on the first of next month." Code `BYOK_FAIR_USE_REACHED`. (Owner as Founder User) One BYOK run may be in flight per user: a second start while one runs is refused with: "A run is already going. Wait for it to finish." (Owner as Founder User) The ceiling value is one named constant read from configuration; changing it is a one-line change.
+- Proposal for the ceiling: **300 BYOK runs per user per month and one in flight** (registry O10). Basis: `cost-model-v1.md` §5A. The binding limit is the shared news-search address, not the platform's cost.
+- Public wording on the page that offers BYOK: "No run limit on your own key. Fair use applies. Your provider's own limits and bill still apply." The page also states the ceiling number once the owner rules it. A public claim of "no limit" next to a stated ceiling is honest because the wording says fair use applies.
+- Changes for existing users: none. Must not break: the platform counters.
+- Simplicity note: a count and a constant. Rejected a rate limiter service.
+
+**Issue 14 — BYOK-6: where BYOK is offered [CX].**
+- Acceptance. (Apia shape) A paid-plan user who reaches `RUN_ALLOWANCE_REACHED`, `MONTH_CALL_LIMIT`, or `MONTH_MONEY_CAP` sees one extra plain line with one action: "You can use your own API key. It has no platform run limit." The action opens plan settings. (Apia shape) Plan settings show the BYOK section in all states. (Constrained user, Jakarta shape) The first-run path shows no BYOK text, no field, and no link. A first run completes with no mention of keys. (Curious signed-out visitor) The home page names BYOK only with the exact public wording and only where the price and state are shown (`home-page-design-v1.md` S6); it does not offer a key field. (Owner as Founder User) Free-plan users who reach a cap see the existing cap line and the upgrade path, not a key field.
+- Dependency: needs a plan entitlement. Billing waits for the launch gate. Before it, an owner-set allow-list is the only way to reach this (registry O11).
+- Changes for existing users: none until a paid plan exists. Must not break: the cap messages in §5; `DESIGN.md` P2 (calm): the extra line is part of a state the user caused, not a banner.
+- Simplicity note: two placements only. No onboarding step, no prompt, no email.
+
+**Test for the whole BYOK set (owner sitting X3 includes it).** One run on a real key at a provider the owner chooses; platform `monthly_usage` rows are read before and after and must not change except `byok_runs`.
 
 ## 9. Owner-inputs registry
 
@@ -227,10 +287,14 @@ Autonomous items first. Owner-action items last. No item hides inside an issue.
 ### Owner rulings (a decision, no credential)
 | ID | Decision | Needed by |
 |---|---|---|
-| O1 | Approve Form 1, or rule Form 2 | Before any build starter |
-| O2 | Refund rule: a system-fault run does not count against 30 | Before issue 8 |
-| O3 | Monthly money cap value (proposal $1.00) | Before issue 3 |
-| O4 | Conflict with business plan D7: Free 30 runs and Pro 100 runs, and BYOK users pay their own AI. Rule which holds for the $15 tier | Before the launch gate |
+| O1 | **RULED 18 Nov 2026: Form 1 approved.** Flip rule as written: two proving rounds below a 62% save rate, and Form 2 takes over as a one-stage change | Done |
+| O2 | **RULED 18 Nov 2026: approved.** A run that saves nothing through the system's fault does not count against the 30-run allowance | Done |
+| O3 | **RULED 18 Nov 2026: monthly money cap $1.00, as a guard** | Done |
+| O4 | **RULED 18 Nov 2026, new shape.** Platform-paid plans keep the ruled run counts. BYOK is a paid feature with no platform run limit, subject to a fair-use ceiling (§8.1). Replaces both the D7 shape and the starter shape | Done |
+| O10 | Fair-use ceiling value for BYOK runs (proposal: 300 runs per month and one run in flight; basis `cost-model-v1.md` §5A) | Before issue 13 |
+| O11 | Until billing exists: may named testers reach BYOK through an allow-list? And do profile reads and reviews stay on the platform allowance for a BYOK user (assumed yes)? | Before issues 9 to 14 |
+| O12 | Confirm the run count on the paid platform plan: 30 (the basis of this pass) or D7's 100 for Pro. "Ruled run counts" names both | Before the launch gate |
+| O13 | The ruling says the key is "never shown back in full"; `AGENTS.md` §4.3 says "never … echoed in part". Specs follow the stricter rule (no characters shown). Confirm, or amend §4.3 | Before issue 10 |
 | O5 | Approve the home page copy (`home-page-design-v1.md` §3) | Before issue 10 |
 | O6 | Access model on the home page: open sign-up, or "request access" with a stated purpose | Before issue 10 |
 | O7 | Approve at least 3 sample sets and how they are made | Before issue 9 |
@@ -244,3 +308,5 @@ Autonomous items first. Owner-action items last. No item hides inside an issue.
 | X2 | A dedicated sample account for sample-set runs (no private data) | Before issue 9 |
 | X3 | One proving sitting after the build: Jakarta shape, Apia shape, and a third shape, 10 runs total | After issues 2 to 7 merge |
 | X4 | Merge sign-off for every issue (Codex merges only after it) | Per issue |
+| X5 | Set the encryption secret for stored keys in Replit Secrets (named in `.env.example` at build; never in chat, logs, or commits) | Before issue 9 ships |
+| X6 | Name the provider and key used for the BYOK proving run; create the key with the scopes the provider needs and no others | At X3 |

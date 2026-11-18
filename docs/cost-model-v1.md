@@ -1,6 +1,7 @@
 # Cost model v1 — cost per saved set (Phase 5 design pass)
 
-Status: DESIGN FOR OWNER RULING. Not built. Governing metric: **cost per saved set**.
+Status: DESIGN. Not built. Governing metric: **cost per saved set**.
+Revision 2 (18 Nov 2026): owner rulings O1 (Form 1), O2 (refund rule), O3 ($1.00 monthly money cap, as a guard), and O4 (BYOK is a paid feature) are recorded. §5A prices the BYOK shape.
 Date: 18 November 2026. Pinned head `4d8e5f7c19cb043f6b50497fe19f3c78319378e3`.
 Companion: `docs/architecture-redesign-v1.md` (forms, evidence, registry).
 Every figure is either **recorded** (from a named record or code), or an **estimate** (basis stated). No estimate is hidden.
@@ -18,6 +19,7 @@ Every figure is either **recorded** (from a named record or code), or an **estim
 | Fixed cash cost | about $25 per month at small scale | `docs/03-business-plan.md` line 88 | recorded as a plan estimate |
 | Break-even | about 2 paid users at $15 | `docs/03-business-plan.md` line 96 | recorded |
 | Production usage, 18 Nov | `run_count=37`, `run_calls=90`, `reserved_usd=0.116787`, `actual_usd=0.286611`, total $0.403398 | F2l read, issue #31, comment 6986234066 | recorded |
+| Replit Autoscale usage price | $0.60 per million compute units; $0.40 per million requests | `docs/03-business-plan.md` line 78 (checked Aug 2026 prices) | recorded. Compute units per run are **not recorded**; see §5A |
 | Payment processor fee | 2.9% + $0.30 per charge | my general knowledge of standard card pricing | **estimate**. Not in any project document. Replace when the payment provider is chosen |
 | Cost of review acts (100 per month cap) and website reviews | not computed | no per-review token record exists | **missing**. Read needed: sum `actual_usd` attributable to `review_acts` over a month |
 
@@ -114,6 +116,43 @@ Fixed cost and break-even (fixed $25):
 
 Reading: the margin stays healthy at either price because AI cost is cents. Owner time is the real cost (`docs/03-business-plan.md` line 96). The monthly run allowance a user receives is **30 runs** (starter) and costs at most **$0.33** to serve under Form 1. At the business plan's Pro allowance of 100 runs the worst case is **$1.11** (100 × $0.0111), and the margin stays above 90% at $15 ($15 − $0.74 − $1.11 − $0.02 = $13.13). This holds only if the review pool cost is small. It is not measured.
 
+## 5A. BYOK shape (owner ruling O4, 18 Nov 2026)
+
+Ruling in short: platform-paid plans keep the ruled run counts. **BYOK is a paid feature.** A paid-plan user may connect their own API key. A run on the user's own key does not count against the platform run allowance and has no platform run limit, subject to a fair-use ceiling. Public wording: "No run limit on your own key. Fair use applies. Your provider's own limits and bill still apply." This replaces both the D7 shape and the starter shape.
+
+**Platform cost of one BYOK run = infrastructure only.** The AI tokens are billed to the user's provider, not to the platform.
+
+| Item per BYOK run | Value | Basis |
+|---|---:|---|
+| AI tokens (platform) | **$0** | the call goes out on the user's key and endpoint |
+| Inbound request | $0.0000004 | $0.40 per million requests (BP line 78) × 1 request. The run is one POST (`/api/run`) or one scheduler call |
+| Compute units | **not recorded** | Replit's conversion of run time into compute units is not in any project document. Read needed: Replit billing for one run on Production |
+| Outbound search fetches (13 RSS) | $0 billed | Google News RSS, no price. They share the platform's address, which is a rate-limit risk, not a cost (see below) |
+| Placeholder infra ceiling | **$0.001 per run** (estimate) | chosen as a conservative cap: it is about one sixth of the typical platform AI cost of a Form 1 run ($0.0058). It stays a placeholder until the compute-unit read above |
+
+Ceiling used in the tables below: **$0.001 per BYOK run** (estimate, labelled).
+
+**Fair-use ceiling (proposal, registry O10).** 300 BYOK runs per user per month, and one run in flight per user. Basis: 300 × $0.001 = $0.30 per user per month at the placeholder ceiling, and 300 × 13 = 3,900 RSS fetches from one shared address per user per month. The second figure is the real limit: the platform's news search is shared, and a heavy BYOK user could get the platform address rate-limited for everyone. No measured limit for Google News RSS is recorded anywhere I read (read needed: a controlled burst test, owner-approved). The ceiling number is the owner's to set.
+
+**What the user's own bill looks like (information, not a platform cost).** On the same Mistral prices the platform uses, a Form 1 run is $0.0058 typical and $0.0111 at the five-call maximum. 300 runs would be about $1.74 typical and $3.33 maximum on that provider. Their provider may price differently. The public line says their bill applies.
+
+### Margin on the paid plan for a BYOK user
+Assumptions: payment fee estimate as in §1. Profile reads (8 per month) and reviews stay on the platform allowance, because the ruling covers runs only (registry O11 asks the owner to confirm). Profile reads about $0.014 per month (§5). Reviews are not computed (missing, §1). Fixed cost $25 is a shared pool, not per user.
+
+| Per BYOK user per month | $15 | $12 founding tester |
+|---|---:|---:|
+| Revenue | $15.00 | $12.00 |
+| Payment fee (estimate) | $0.74 | $0.65 |
+| Infra, 30 BYOK runs (30 × $0.001) | $0.03 | $0.03 |
+| Platform profile reads | $0.01 | $0.01 |
+| **Variable margin, typical** | **$14.22 (94.8%)** | **$11.31 (94.3%)** |
+| Infra at the fair-use ceiling (300 × $0.001 = $0.30) | $0.30 | $0.30 |
+| **Variable margin, at the ceiling** | **$13.95 (93.0%)** | **$11.04 (92.0%)** |
+
+Compare the platform-paid user at 30 runs: $14.07 at $15 and $11.16 at $12 (§5). At the same 30 runs a BYOK user earns the platform about **$0.15 more** ($14.22 and $11.31), because the platform stops paying for tokens. At the fair-use ceiling the BYOK margin is $13.95 at $15; a platform-paid user cannot run 300 times, so there is no like-for-like figure. The honest reading: **BYOK does not change margin in a way that matters.** AI cost on the platform is already cents. Its value is capacity for a heavy user (the serial founder who runs often) and a cap on exposure if the paid run count is 100 (worst case $1.11 platform AI per user, §5). The unproven cost is infra, which the compute-unit read will settle.
+
+What BYOK adds to cost that this table does not count: the owner's support time for key and provider problems. `docs/03-business-plan.md` line 96 says owner time, not cash, is the binding cost. The design answers this by naming key errors as key problems in plain words (architecture doc §8, issue 12) so most never reach support.
+
 ## 6. Hard budgets and plain-words lines
 
 | Limit | Value | Where enforced | User line |
@@ -122,18 +161,18 @@ Reading: the margin stays healthy at either price because AI cost is cents. Owne
 | Money per run | $0.03 | same counter; reservation checked before each call | same line, same code |
 | Runs per user per month | 30 | `reserveMonthlyRun` | "You have used all 30 runs this month. They start again on the first of next month." (`RUN_ALLOWANCE_REACHED`) |
 | Calls per user per month | derived: 30 × 5 = 150 | `callForUser`, its own check | "This month's AI steps are used up for your account. They start again on the first of next month." (`MONTH_CALL_LIMIT`) |
-| Money per user per month | proposal $1.00 (owner input O3) | `callForUser`, its own check | "Your account reached its monthly AI spending limit. This is our limit, not a fault in your set. Write to us if you need more." (`MONTH_MONEY_CAP`) |
+| Money per user per month | **$1.00 (ruled, O3, 18 Nov 2026), enforced as a guard** | `callForUser`, its own check | "Your account reached its monthly AI spending limit. This is our limit, not a fault in your set. Write to us if you need more." (`MONTH_MONEY_CAP`) |
 
-Why $1.00: the worst case of 30 maximal runs is $0.33, profile reads about $0.014, a 100-review month unknown. $1.00 is 6.7% of the $15 price. The code default today is $0.20, which is below one maximal 30-run month ($0.33). A user with the default and all 30 runs would hit the money cap first. (Production's effective value is unverified, registry X1.)
+Why $1.00 (approved): the worst case of 30 maximal runs is $0.33, profile reads about $0.014, a 100-review month unknown. $1.00 is 6.7% of the $15 price. The code default today is $0.20, which is below one maximal 30-run month ($0.33). A user with the default and all 30 runs would hit the money cap first. (Production's effective value is unverified, registry X1.)
 
 ### Rule for raising any limit
 A limit rises only with stored evidence. Raising `RUN_CALL_BUDGET` above 5 needs at least 10 recorded runs where a stage was cut by the budget, and a save rate above 62% (the Form 1 / Form 2 line) at the current budget. Raising the monthly money cap needs at least 3 users who reached `MONTH_MONEY_CAP` while saving sets at 70% or better. Raising the run allowance is a business-plan ruling. Higher limits raise spend; they do not raise the success rate, which is the evidence for the whole design.
 
 ## 7. Conflicts to settle
 
-1. **Business plan D7 versus the starter.** D7: Free = 30 runs, Pro ($15) = 100 runs; a BYOK user pays their own AI cost. Starter: the $15 tier buys 30 runs and the platform pays AI cost. The tables above price 30 runs and show 100 as a sensitivity. Owner ruling O4.
+1. **Business plan D7 versus the starter. RULED (O4).** The ruling replaces both shapes: platform-paid plans keep the ruled run counts, and BYOK is a paid feature with no platform run limit (§5A). The tables price 30 platform runs and show 100 as a sensitivity. Open: registry O12 asks the owner to confirm which run count (30 or D7's 100 for Pro) the paid platform plan carries, because "ruled run counts" names both.
 2. **Cost cap default.** Code default $0.20 (`server.js:30`). The F2l note says a $5 value was not verified. Registry X1.
-3. **Run counting.** `run_count` rises before generation (`server.js:1049`) so failed runs consume the allowance. Refund rule: owner ruling O2.
+3. **Run counting. RULED (O2).** `run_count` rises before generation (`server.js:1049`) so failed runs consume the allowance today. The ruling: a run that saves nothing through the system's fault does not count against the 30. BYOK runs never touch this counter.
 
 ## 8. What would make this model wrong
 
