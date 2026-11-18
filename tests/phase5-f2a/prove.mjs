@@ -60,7 +60,7 @@ assert.equal(context.quality.passesProblemGate({ whoHasIt: candidates[1].whoHasI
 assert.equal(context.validFirstMove(candidates[2].firstMoveAction, candidates[2].firstMoveTarget, candidates[2].firstMoveMinutes), true);
 assert.equal(candidates[2].firstMoveAction, 'Build a page for clinics');
 assert.equal(candidates[3].factRefs.some((ref) => ['A', 'B'].includes(ref)), false);
-assert.match(server, /candidateDiagnostics\.push\(\{ \.\.\.diagnosticFields, failedChecks: \[\] \}\)/);
+assert.match(server, /candidateDiagnostics\.push\(\{ \.\.\.diagnosticFields, g2Evidence, failedChecks: \[\] \}\)/);
 console.log('P1 PASS: failed-floor fixture stores four rows; independent validator reads match every failed_checks list, including one empty passing list.');
 
 const writeStart = server.indexOf('async function writeRunDiagnostic');

@@ -281,6 +281,7 @@ async function ensureSchema(pool) {
       failed_fact_predicate text,
       dimension_details jsonb NOT NULL DEFAULT '{}'::jsonb,
       failed_checks jsonb NOT NULL DEFAULT '[]'::jsonb,
+      g2_evidence jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS option_details jsonb NOT NULL DEFAULT '[]'::jsonb;
@@ -289,6 +290,7 @@ async function ensureSchema(pool) {
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS fact_texts jsonb NOT NULL DEFAULT '[]'::jsonb;
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS failed_fact_predicate text;
     ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS dimension_details jsonb NOT NULL DEFAULT '{}'::jsonb;
+    ALTER TABLE run_candidate_diagnostics ADD COLUMN IF NOT EXISTS g2_evidence jsonb;
     CREATE INDEX IF NOT EXISTS run_candidate_diagnostics_execution_idx ON run_candidate_diagnostics(run_execution_id);
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS who_has_it text;
     ALTER TABLE problems ADD COLUMN IF NOT EXISTS first_move text;
