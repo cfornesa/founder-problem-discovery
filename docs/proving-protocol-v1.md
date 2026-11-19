@@ -12,89 +12,121 @@ The results file is `docs/proving-results-v1.md`. Enter each value there as the 
 
 ## Preconditions
 
-1. The owner publishes the merged `main` build. Record the published commit and publish time in the results file. The commit must be the `main` head used for the sitting. A run against an unpublished build is **indeterminate**.
-2. Before the first walk, the owner reads the effective `AI_MONTHLY_CAP_USD` from the active production deployment environment (X1). Record the value and read time. A value from a workspace environment is not a production read; if that is the only value, cost results are **indeterminate**.
-3. The owner verifies the three test accounts and profile fields (X2). Use the profiles below. Record account identifiers in the results file without recording secrets. If an account's state cannot be verified, its walks are **indeterminate**.
-4. For each account, read the current month row or rows in production `monthly_usage`. Record all returned columns before the first walk. The expected fields on the platform-key path are `user_id`, `month_start`, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, and `actual_usd`. Do not assume a missing row means a zero row; record that no row existed.
-5. Confirm that the production build, accounts, and evidence tables are available. Do not use the run's own screen as proof of its outcome or stage evidence.
+1. **Publish (X3).** The owner publishes `main` at `c3960ef50350886fda54f584e3a9f7a0ad4a7b02`. Record the published commit and publish time. If the published head differs, stop. Walks against another build are **indeterminate**.
+2. **Production cap (X1).** The last verified production environment read recorded `AI_MONTHLY_CAP_USD = 5` on 17 Nov 2026 in [issue #31 comment 6963591656](https://github.com/cfornesa/founder-problem-discovery/issues/31#issuecomment-6963591656). Record `$5` as the last verified environment value, **to be confirmed by the owner's read at the sitting**. Before walk 1, the owner reads the active production deployment's environment and records its current value or “not present”, with read time.
+3. **Steward account (X2).** Use one owner account that is listed in the active production `TEST_RUN_EXEMPT_ACCOUNTS` setting. Verify signed-in access and verify that the signed-in account matches an entry in that setting. Call it “steward account” in the results file. Do not record its email or other identifying value there.
+4. **Snapshot the real profile.** Before changing the account, make a private, owner-controlled snapshot of every profile field and the account's `user_tools` rows. Keep the snapshot outside the repository and issue comments. The results file records only a private snapshot reference and field-by-field restore checks. It must not contain profile text, tool names, email addresses, or secrets.
+5. **Initial state and cadence.** Read the steward account's one current-month `monthly_usage` row before walk 1. Record all returned columns. Also record `run_settings.window_start`, `cadence_days`, and `next_run_at`. The first manual walk must open a new window: `window_start` is null, or the current UTC date is on or after `window_start + cadence_days`. If it is not eligible, wait for an eligible UTC date before walk 1. Do not lower cadence before walk 1; doing so can make a scheduler run due before the first manual walk.
+6. **Shape data.** Prepare the three shape profiles in the table below. Load them one at a time on the steward account. Do not create separate accounts. Verify the loaded shape before its run.
+7. **Evidence access.** Confirm that stored run evidence and production usage rows can be read. The run screen alone is not proof.
+8. **No interleaved runs.** From walk 1 through walk 10, do not start any other run on the steward account. If another run fires, record it. The ten proving runs are not consecutive if an unrelated run falls between them; restart the round after restoring the real profile and settings.
 
-The owner performs X1 (production cap read), X2 (sample-account setup and verification), and X3 (publish and sit). The protocol is authored before these actions. Pipeline sections execute at the owner's publish sitting. The BYOK section executes only after issue #88 is merged and closed.
+The owner performs X1, X2, and X3. Pipeline walks execute only after the publish and preconditions. The BYOK section executes only after issue #88 is merged and closed.
 
-## Test shapes
+## Named cap conflict: deployment setting and code limit
 
-Use the same fields for each profile so the walks can be compared. X2 creates any missing accounts or profiles.
+At the pinned `main` commit, `src/server.js` sets `monthlyCostCap = 1.00` in code. The file does not read `AI_MONTHLY_CAP_USD`. The pinned cost-model §6 says the code default is `$0.20`; the implementation and the 17 Nov environment record therefore differ from that statement in two ways. The 17 Nov production record proves that the deployment environment showed `$5`; it does not prove that this code uses `$5`. If production runs the pinned commit, the enforced monthly cap is `$1.00`, even if the environment still shows `$5`.
+
+At the sitting, record both the environment value and the published commit. Judge the run under the code limit for that published commit. Do not describe the environment value as the effective cap unless the deployed code reads it. If the deployed commit or effective cap cannot be verified, record cost results as **indeterminate**. The recorded `$5` value remains a prior environment read and is not changed by this protocol.
+
+## Shape profiles and steward handling
+
+Each shape is a temporary profile load on the same steward account. Use the same fields for comparison.
 
 | Shape | Employment | Stealth | Lanes | Device and tools | Coding | Founder history |
 |---|---|---|---|---|---|---|
-| Jakarta | Employed | Stealth | Career only | Phone only | No-code | Record verified profile value |
-| Apia | Record verified profile value | Record verified profile value | Record verified profile value | Record verified profile value | Record verified profile value | Serial founder |
+| Jakarta | Employed | Stealth | Career only | Phone only | No-code | Record the loaded value |
+| Apia | Record the loaded value | Record the loaded value | Record the loaded value | Record the loaded value | Record the loaded value | Serial founder |
 | Bengaluru | Full-time solo founder | Public | Career and other lanes allowed | Laptop and phone | No-code | No prior venture |
 
-For Apia, record the actual verified profile values in the results file. Do not infer missing values from the shape name. If any account does not match its row, correct it before the sitting or mark its walks **indeterminate**.
+For Apia, record the actual values used for the required fields. Do not infer them from the shape name. Keep all shape content in the private owner-controlled working record. In the committed results file, record the field names and whether each load and restore matched; do not copy profile values.
 
-## Ten consecutive walks
+For each walk, follow this order:
 
-Run this sequence in the live production app, in the channel the user uses. The scheduled entries must be real scheduled triggers. Do not label a manual action as scheduled. Do not interrupt the sequence to choose only successful runs. If a run cannot complete, keep its slot and record the reason.
+1. Load the required shape on the steward account. Verify its fields before triggering the run. For a scheduled walk, load and verify the shape before its due time.
+2. Read the steward account's `monthly_usage` row immediately before the run.
+3. Trigger the run. For scheduled walks, record both the due time and actual scheduler firing time. Do not label a manual trigger as scheduled.
+4. Read the stored run and candidate evidence after the run. Complete the walk block before the next trigger.
+5. Restore the private real-profile snapshot. Compare every profile field and every `user_tools` row with the snapshot. Record the field-by-field result without recording values. Do not load the next shape or start another run until restore passes. If restore does not pass, stop the sitting and record the walk and restore as failed or indeterminate. Protect the owner's account state.
 
-| Walk | Shape | Trigger |
-|---:|---|---|
-| 1 | Jakarta | Manual |
-| 2 | Apia | Scheduled |
-| 3 | Bengaluru | Manual |
-| 4 | Jakarta | Scheduled |
-| 5 | Apia | Manual |
-| 6 | Bengaluru | Scheduled |
-| 7 | Jakarta | Manual |
-| 8 | Apia | Scheduled |
-| 9 | Bengaluru | Manual |
-| 10 | Jakarta | Scheduled |
+The real profile is never stored in the results file or issue comment. Use the private snapshot only to restore and compare the account.
 
-For every walk:
+## Ten consecutive walks and schedule
 
-1. Confirm and record the shape account and the production build head.
-2. Read and record that account's `monthly_usage` row immediately before the trigger.
-3. Start the listed trigger. Record the trigger time and the run execution identifier shown or otherwise available to the owner.
-4. Read stored evidence after the run. Record the stored run outcome and every relevant `run_diagnostics` row for the execution, including `stage`, `attempt`, `outcome`, `failure_class`, `error_code`, `http_status`, `error_class`, `finish_reason`, `prompt_tokens`, `completion_tokens`, `calls_used`, `cost_usd`, and `guard`.
-5. Read and record the corresponding `run_candidate_diagnostics` rows, including candidate index, `judge_status`, `judge_reason`, scores, and pairing. A thrown judge call must have `judge_status = instrument_error`; it must not be a `supported:false` verdict. `not_run` is not a verdict.
-6. Record the count of valid cards in the saved set. A saved set of 8–11 is `partial`; a saved set of 12 is `ready`. A run below 8 that saves no set has outcome `floor_failure`. Record any other stored outcome exactly as stored. Do not convert a failure code or missing row into a pass.
-7. Calculate run cost as the sum of stored `cost_usd` for the run's stage rows. Record the rows and calculation. Do not use a displayed estimate in place of stored rows.
-8. Read and record the account's `monthly_usage` row immediately after the run. Compare every returned field with the before read.
-9. If the admitted run saved nothing because of an instrument or guard fault, a provider error, a parse failure, or `floor_failure`, check that the `run_count` increment was returned once. The #82 rule refunds these system-fault and floor-failure runs. A saved `ready` or `partial` run keeps its count. A `RUN_ALLOWANCE_REACHED` refusal was not admitted and must not cause an increment or refund. Record the observed before/after values; do not infer a refund from a screen message.
+Use the live app in the channel the user uses. Keep the walk order below. There are five manual walks and five real scheduled walks. The scheduled runs are gathered on five successive due dates at midnight UTC with `cadence_days = 1`. The scheduler may execute the due run at its next poll after midnight. Record the due time and actual firing time separately.
 
-Use stored stage rows to judge failures. No run may end with an unnamed failure. A thrown call may not be recorded as a quality verdict. Record the stored evidence that supports each judgment.
+| Walk | Shape | Trigger | Scheduled due |
+|---:|---|---|---|
+| 1 | Jakarta | Manual | — |
+| 2 | Apia | Scheduled | First due time after walk 1 |
+| 3 | Bengaluru | Manual | — |
+| 4 | Jakarta | Scheduled | Next due time |
+| 5 | Apia | Manual | — |
+| 6 | Bengaluru | Scheduled | Next due time |
+| 7 | Jakarta | Manual | — |
+| 8 | Apia | Scheduled | Next due time |
+| 9 | Bengaluru | Manual | — |
+| 10 | Jakarta | Scheduled | Fifth scheduled due time |
+
+The account's cadence is a day interval, not a weekday or time-of-day choice. The code calculates `next_run_at` from `window_start + cadence_days` at `00:00 UTC`. The scheduler selects rows where `next_run_at <= now`. Its interval is 15 minutes by default and can be changed by `SCHEDULER_INTERVAL_MS` in production. Thus midnight UTC is the due time; the actual run may start on the next poll.
+
+Walk 1 must open a new window under the account's current cadence. After walk 1, restore and verify the real profile. Load and verify the Apia shape. Then set `cadenceDays` to 1 in the app settings and verify the returned `nextRunAt` is the next midnight UTC. Do not edit `next_run_at` or `window_start` directly. If settings do not produce the next midnight due time, do not proceed with a scheduled walk; record the condition and wait for a valid due time.
+
+After each scheduled run, the run opens the next one-day window and sets the following midnight UTC due time. Complete the next manual walk between due times. Restore the real profile after every walk. Before each scheduled time, load and verify that row's shape. Record the actual scheduler poll time.
+
+Record the steward account's `monthly_usage` row before and after every walk. Compare every returned field. The expected platform-key fields include `user_id`, `month_start`, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, and `actual_usd`. Use the account's actual returned columns if the schema differs. Do not assume a missing row means zero; record that no row existed.
+
+## Stored evidence for every walk
+
+For each walk:
+
+1. Record the steward account alias, shape, trigger, build head, and execution identifier.
+2. Read and record the stored `run_diagnostics` rows for that execution. Include `stage`, `attempt`, `outcome`, `failure_class`, `error_code`, `http_status`, `error_class`, `finish_reason`, `prompt_tokens`, `completion_tokens`, `calls_used`, `cost_usd`, and `guard`.
+3. Read and record the corresponding `run_candidate_diagnostics` rows. Include candidate index, `judge_status`, `judge_reason`, scores, and pairing. A thrown judge call must have `judge_status = instrument_error`; it must not be stored as `supported:false`. `not_run` is not a verdict.
+4. Record valid cards saved. A set of 8–11 is `partial`; a set of 12 is `ready`. A run below 8 that saves no set has outcome `floor_failure`. Record any other stored outcome exactly.
+5. Calculate per-run cost as the sum of stored `cost_usd` across that run's stage rows. Record the rows used and the calculation. Do not use a screen estimate.
+6. Read and record the single steward account's `monthly_usage` row after the run. Compare it with the before row.
+7. If an admitted run saved nothing because of an instrument or guard fault, provider error, parse failure, or `floor_failure`, verify the #82 refund in `run_count`. The count must return to its before value. A saved `ready` or `partial` set keeps its count. A `RUN_ALLOWANCE_REACHED` refusal was not admitted and causes no increment or refund. Record observed values; do not infer from a message.
+8. Restore and verify the real profile field by field, as described above.
+
+No run may end with an unnamed failure. A thrown call may not be recorded as a quality verdict. Use the stored rows to judge each clause.
 
 ## Cost and acceptance calculation
 
 After walk 10, calculate:
 
-- **Saved-set count:** number of walks that saved at least 8 valid cards.
-- **Save rate:** saved-set count divided by 10, as a percentage.
-- **Average cost:** sum of the ten recorded run costs divided by 10, including runs that saved nothing.
-- **Highest run cost:** largest of the ten recorded run costs.
-- **Trigger coverage:** confirm that at least one manual and one real scheduled trigger completed, and compare stored path evidence. The #81 same-path proof checks that both trigger kinds enter `runForUser` and reach stages B, C, D, and E through one `runStagedGeneration` entry. Record its result for this build. A screen alone does not prove one path.
+- **Saved-set count:** walks that saved at least 8 valid cards.
+- **Save rate:** saved-set count divided by 10.
+- **Average cost:** total of the ten stored run costs divided by 10, including runs that saved nothing.
+- **Highest run cost:** largest stored run cost.
+- **Trigger coverage:** confirm that both manual and scheduled triggers completed. Compare stored path evidence. The #81 same-path proof checks that both trigger kinds enter `runForUser` and reach stages B, C, D, and E through one `runStagedGeneration` entry. Record its result for this build. A screen alone does not prove one path.
+- **Account restore:** confirm each temporary shape was restored to the private snapshot after its walk. At the end, restore the original cadence setting and verify it. Record the resulting `nextRunAt` returned by settings.
 
-Mark each clause passed only when its stored evidence supports the clause. If a clause cannot be tested, record **indeterminate**, not passed. Record failures as failures, with the evidence and next step.
+Mark each clause passed only when stored evidence supports it. If a clause cannot be tested, record **indeterminate**, never passed. Record failures and the evidence.
 
 ## Proof-script evidence
 
-Proof scripts are unstable across runs. Record proof-script results only as a same-session comparison: run the baseline and the branch or build in one session, then record both results and the same-session difference. A count from another session is not evidence. Do not combine counts from different sessions or compare them as if they were one run.
+Proof scripts are unstable across runs. Record results only as a same-session comparison: baseline and branch or build in one session. A cross-session count is not evidence. Do not combine counts from separate sessions.
 
 ## Form 2 flip rule
 
-A **round** is one complete set of 10 consecutive walks recorded in the results file. If the pass line is missed on two rounds and each round has a save rate below 62%, record in the results file that **Form 2 takes over as a one-stage change**. Include both round identifiers, each saved-set count, and each save rate. Do not invoke the flip rule from one round or from a rate of 62% or higher.
+A **round** is one complete set of 10 consecutive walks in the results file. If two rounds miss the pass line and each has a save rate below 62%, record: **“Form 2 takes over as a one-stage change.”** Include both round identifiers, saved-set counts, and rates. One round alone does not trigger the rule.
 
 ## BYOK section — held until issue #88 closes
 
-This section is executable only after issue #88 is merged and closed. Until then, leave its result slot empty. The owner names the provider and performs the key action (X5 and X6). Never enter or repeat the key in the protocol or results file.
+This section is executable only after issue #88 is merged and closed. Leave its result slot empty until then. The owner names the provider and performs X5 and X6. Never enter or repeat a key.
 
-For one Apia-shape run on the owner's real key, record provider, run time, build head, stored outcome, cards saved, stored stage evidence, and platform `monthly_usage` rows immediately before and after. The platform usage rows must not change except for `byok_runs`. Record all observed fields. If the field is not available after #88, record the result as **indeterminate** and name the missing evidence. Never record key material.
+For one Apia-shape run on the owner's real key, record provider, time, build head, stored outcome, saved cards, stage evidence, and the steward account's platform `monthly_usage` row before and after. Platform usage must not change except for `byok_runs`. If that field is unavailable after #88, record **indeterminate** and name the missing evidence. Never record key material or profile text.
 
 ## Indeterminate cases
 
-Record a result as **indeterminate** when it cannot be tested. Known traps are:
+Record **indeterminate** when a result cannot be tested. Known cases are:
 
-- The walk ran against a build that was not published.
-- The cap read came from the workspace environment instead of the active production deployment.
-- The shape account or its profile state cannot be verified.
+- The walk ran against an unpublished or different build.
+- The cap was not confirmed from the active production deployment at the sitting.
+- The signed-in steward account could not be verified against `TEST_RUN_EXEMPT_ACCOUNTS`.
+- The private profile snapshot, a shape load, or a field-by-field restore could not be verified.
+- A scheduled run did not fire at its due time. Record the due and actual time and gather it on the next valid due date; do not count a manual run as scheduled.
+- Production evidence or usage rows were unavailable.
 
-Add other test limits when they occur. An empty result slot means the sitting has not recorded a result. It does not mean passed or failed.
+An empty slot means no result is recorded. It does not mean pass or fail.
