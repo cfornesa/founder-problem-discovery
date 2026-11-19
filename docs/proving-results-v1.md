@@ -6,43 +6,43 @@ Do not put profile text, profile-derived text, tool names, email addresses, acco
 
 ## Sitting and publish
 
-- Round identifier:
-- Owner / Founder User:
-- Published commit (must be `c3960ef50350886fda54f584e3a9f7a0ad4a7b02`):
-- Publish time and timezone:
-- Production deployment name or safe identifier:
-- X3 publish verified:
-- Notes:
+- Round identifier: `P5-S1-2026-11-19`
+- Owner / Founder User: Owner (steward)
+- Published commit (protocol build): published head `af257df1b3b2342c46fdbd7d1f1951d55468ac0e` (empty Replit publish commit); build commit `c3960ef50350886fda54f584e3a9f7a0ad4a7b02`; publish commit is empty; tree is identical to the pinned build (`git diff` empty).
+- Publish time and timezone: 19 Nov 2026, approximately 01:52 CST (Replit showed Live and published 56 seconds before the 01:53:04 CST status read; minute precision).
+- Production deployment name or safe identifier: `founder-problem-discovery.replit.app` (active production deployment).
+- X3 publish verified: pass — Replit status Live; workspace and GitHub main at `af257df`; build tree is the pinned `c3960ef` tree.
+- Notes: The protocol names `c3960ef` as the published head. The sitting pin update records `af257df` as the empty publication commit on top of that exact build tree. No migration prompt appeared.
 
 ## X1 — production cap
 
 - Last verified production value: `$5`
 - Last verified read: 17 Nov 2026, [issue #31 comment 6963591656](https://github.com/cfornesa/founder-problem-discovery/issues/31#issuecomment-6963591656)
-- Status before sitting: **to be confirmed by the owner's read at the sitting**
-- Current active production environment value or “not present”:
-- Owner read time and timezone:
-- Production deployment/settings source:
+- Status before sitting: confirmed by this sitting's active-deployment read.
+- Current active production environment value or “not present”: `AI_MONTHLY_CAP_USD` — present, masked. `AI_MAX_OUTPUT_TOKENS` — present, masked. `TEST_RUN_EXEMPT_ACCOUNTS` — present, masked. No secret values were revealed or copied.
+- Owner read time and timezone: 19 Nov 2026, approximately 01:54 CST.
+- Production deployment/settings source: Replit Publishing → Adjust settings → Production app secrets (active production deployment).
 - Pinned cost-model §6 stated code default: `$0.20`
-- Published code's effective monthly cap:
-- Code evidence (`src/server.js` at the published commit):
-- Environment value, documented default, and code limit mismatch recorded:
-- X1 complete:
-- Notes:
+- Published code's effective monthly cap: `$1.00`, enforced in code.
+- Code evidence (`src/server.js` at the published commit): `monthlyCostCap = 1.00` at line 34 of build commit `c3960ef`; code does not read `AI_MONTHLY_CAP_USD`.
+- Environment value, documented default, and code limit mismatch recorded: yes. The environment keys were present but masked; the code limit is `$1.00`; the cost-model default states `$0.20`.
+- X1 complete: pass for presence and effective code cap; deployment secret values were masked, so equality with prior expected values is not independently confirmed.
+- Notes: The exemption setting was present. The owner identified the signed-in owner account as the steward account listed in that setting; the masked value prevented a direct string comparison.
 
 ## X2 — steward account and real-profile snapshot
 
 Use one owner account that is listed in the active production `TEST_RUN_EXEMPT_ACCOUNTS`. Do not enter its identifier here.
 
-- Steward account signed-in state verified:
-- Match to production `TEST_RUN_EXEMPT_ACCOUNTS` verified:
-- Verification time and source:
-- Private real-profile snapshot reference (outside this repository):
-- Snapshot time:
-- Snapshot includes all profile fields:
-- Snapshot includes `user_tools` rows:
-- Shape field inventory (field names only):
-- X2 complete:
-- Notes:
+- Steward account signed-in state verified: yes (live production app, Run settings visible).
+- Match to production `TEST_RUN_EXEMPT_ACCOUNTS` verified: owner-attested; setting was present but masked in the active deployment read.
+- Verification time and source: 19 Nov 2026, approximately 01:56 CST; live app session and active production deployment settings.
+- Private real-profile snapshot reference (outside this repository): not created in Session 1; no profile fields or tools were changed. Owner must make the private snapshot before the first shape load in Muse.
+- Snapshot time: not taken in this session.
+- Snapshot includes all profile fields: not assessed; no snapshot was made.
+- Snapshot includes `user_tools` rows: not assessed; no snapshot was made.
+- Shape field inventory (field names only): not assessed; no shape was loaded.
+- X2 complete: partial — signed-in state and owner-stated steward designation recorded; the private snapshot remains required before any account change.
+- Notes: The live app showed the signed-in account. Its identifier is intentionally omitted. The deployment exemption value was masked.
 
 ### Field-by-field restore matrix
 
@@ -68,27 +68,27 @@ Record whether each shape load matched its definition. Do not copy the loaded va
 
 Record the one current-month row for the steward account. Include every returned column in the private evidence source. Do not copy account identifiers here. If no row exists, say so.
 
-- Month start:
-- Row existed / no row existed:
-- `run_count`:
-- `run_calls`:
-- `profile_calls`:
-- `reserved_usd`:
-- `actual_usd`:
-- Other returned fields (redact `user_id` as “steward account”):
-- Read time:
+- Month start: `2026-11-01T00:00:00.000Z`
+- Row existed / no row existed: row existed (one matched production row).
+- `run_count`: 6
+- `run_calls`: 41
+- `profile_calls`: 0
+- `reserved_usd`: `0.000000`
+- `actual_usd`: `0.030929`
+- Other returned fields (redact `user_id` as “steward account”): none returned by the selected query; account identifier omitted.
+- Read time: 19 Nov 2026, approximately 01:59 CST.
 
 ### Schedule state
 
-- Original `cadenceDays`:
-- Original `window_start`:
-- Original `next_run_at`:
-- Walk 1 opens a new window under the current cadence (null window or UTC date reached `window_start + cadence_days`):
-- Evidence / check time:
-- `cadenceDays = 1` set after walk 1 and after Apia profile load:
-- `nextRunAt` verified as next midnight UTC:
-- Settings evidence reference:
-- Production scheduler interval, if verified; otherwise “15-minute code default, production value unverified”:
+- Original `cadenceDays`: 7
+- Original `window_start`: `2026-11-19T00:00:00.000Z`
+- Original `next_run_at`: `2026-11-26T00:00:00.000Z`
+- Walk 1 opens a new window under the current cadence (null window or UTC date reached `window_start + cadence_days`): no on 19 Nov; current UTC date is before `window_start + 7 days` (26 Nov 2026). Wait until an eligible UTC date.
+- Evidence / check time: live Run settings showed cadence 7 and next date 2026-11-26; a unique production `run_settings` row matched those values. Read 19 Nov 2026, approximately 01:59 CST.
+- `cadenceDays = 1` set after walk 1 and after Apia profile load: not set; no walk or settings change in Session 1.
+- `nextRunAt` verified as next midnight UTC: yes, current `next_run_at` is midnight UTC on 26 Nov 2026 for cadence 7. This is not the protocol's later cadence-1 setting.
+- Settings evidence reference: live app Run settings and read-only production database query matched on cadence and next-run date; account identifiers omitted.
+- Production scheduler interval, if verified; otherwise “15-minute code default, production value unverified”: 15-minute code default, production value unverified.
 
 ## Walk records
 
