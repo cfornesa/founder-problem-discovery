@@ -31,7 +31,7 @@ Do not put profile text, profile-derived text, tool names, email addresses, acco
 
 ## X2 — designated test-account form (amendment)
 
-This section supersedes the Session 1 steward-form X2 entry. See the Issue #92 amendment comment dated 19 Nov 2026. The owner's real account is not the walk vehicle. No account was created or changed in this amendment.
+This section supersedes the Session 1 steward-form X2 entry. See the Issue #92 amendment comment dated 19 Nov 2026. The owner's real account is not the walk vehicle. No account was created or changed in this amendment. The Clerk-to-database join below was added in the follow-up dated 19 Nov 2026.
 
 - Account form: three designated test accounts, one each for Jakarta, Apia, and Bengaluru; not ready.
 - Production inventory source: active Replit Production Database, read-only My Data query.
@@ -39,21 +39,23 @@ This section supersedes the Session 1 steward-form X2 entry. See the Issue #92 a
 - Inventory coverage: two distinct app-data account identities found. The query covers every identity with stored app rows. It cannot establish whether an authenticated account with no app-data rows exists.
 - Inventory read time: 19 Nov 2026; exact minute not recorded.
 - Exemption source: active production deployment secret list. `TEST_RUN_EXEMPT_ACCOUNTS` was present but its value was masked. Per-account membership is not verified; owner confirmation is pending.
+- Clerk identity join: both distinct production app-data identities matched IDs in the owner-supplied six-user Clerk list. The owner account matched the user listed as `csfornesa@gmail.com`; the non-owner app-data account with 38 November runs and 90 calls matched the user listed as `cfornesa@outlook.com`. This confirms the Clerk instance used by the list is the one represented by the production app data. The list contains six Clerk users; the database inventory contains two identities with app data. No identifiers or email addresses are recorded here.
+- Proposed designation, pending owner confirmation: the non-owner app-data account is the proven test account from F2 history. It has cadence 1. Its base profile is unmapped because the profile was restored after the last F2 walk. Its assigned shape remains pending owner confirmation. The two remaining shape accounts are proposed as the two contact-role Clerk accounts that have no app data. They will receive their shapes at setup. The two local-proof fixtures are not designated test accounts. No email addresses or identifiers are recorded here.
 
 | Role | Shape label | `cadence_days` | `window_start` | `next_run_at` | Current-month usage row | Exemption listed | Profile verified against ruled shape |
 |---|---|---:|---|---|---|---|---|
 | Owner account (Session 1 match) | Owner real profile; not a walk vehicle | 7 | `2026-11-19` | `2026-11-26T00:00:00Z` | 2026-11: 6 runs; 41 calls; 0 profile calls; $0.000000 reserved; $0.030929 actual | N/A | N/A |
-| Non-owner app-data account; test designation not verified | Unmapped profile; no ruled shape verified | 1 | `2026-11-19` | `2026-11-20T00:00:00Z` | 2026-11: 38 runs; 90 calls; 8 profile calls; $0.116787 reserved; $0.286611 actual | Unknown; deployment value masked, owner confirmation pending | No; no ruled-shape match was verified |
+| Non-owner app-data account; proven F2 test account | Unmapped profile; shape assignment pending owner confirmation | 1 | `2026-11-19` | `2026-11-20T00:00:00Z` | 2026-11: 38 runs; 90 calls; 8 profile calls; $0.116787 reserved; $0.286611 actual | Unknown; deployment value masked, owner confirmation pending | No; no ruled-shape match was verified |
 
-- Account inventory finding: The owner reports several live test-account sessions. The database query found only one non-owner app-data account identity. Its designation and exemption membership remain unverified. No account identifiers or profile text are recorded.
+- Account inventory finding: The owner reports several live test-account sessions. The database query found only one non-owner app-data account identity. The Clerk join proves that identity belongs to the supplied Clerk instance. Its F2 test-account role is proven. Exemption membership remains unverified. No account identifiers or profile text are recorded.
 - Shape mapping: Jakarta — missing/unmapped; Apia — missing/unmapped; Bengaluru — missing/unmapped. Neither stored profile was verified against a ruled shape. The owner account holds the real profile. The non-owner profile remains unmapped.
-- X2 complete: no — the three shapes are not mapped to designated accounts, the non-owner account's test designation is unknown, and exemption membership is not confirmed per account.
+- X2 complete: no — the F2 test account's shape assignment is pending, the two contact-role accounts still need their shapes and cadence set at setup, and exemption membership is not confirmed for each designated account.
 
 ### Owner actions that gate the walks
 
-1. Create a test account for each missing or unmapped shape. The owner names the email and sets the password in the sign-up flow. Muse may enter the email and non-secret fields.
-2. For each designated test account that is not listed in production `TEST_RUN_EXEMPT_ACCOUNTS`, add its email in Replit. Republish if needed for the deployment change to take effect. Confirm membership from the production deployment read-back. Do not record email addresses here.
-3. Confirm that all three shapes map to test accounts and that each test account is listed. Schedule the round from that day.
+1. Owner confirms the mapping of the proven F2 test account to one shape. Owner loads each of the two contact-role accounts with one of the remaining shapes at setup. Owner sets cadence 1 on each of these two accounts. The owner names each email and sets each password in sign-up. Muse may enter the email and non-secret fields.
+2. Owner verifies that each designated account's email is listed in production `TEST_RUN_EXEMPT_ACCOUNTS`. Owner adds any missing email in Replit and republishes if the deployment requires it. Do not record email addresses here.
+3. Owner confirms here that every shape maps to a designated test account and every designated test account is listed. Schedule the round from that day.
 
 ### Per-account profile verification
 
