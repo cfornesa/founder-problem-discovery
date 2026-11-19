@@ -2,12 +2,12 @@
 
 This file is the record for `docs/proving-protocol-v1.md`. Fill it from production reads during the sitting. Leave unmeasured fields empty. Record untestable results as **indeterminate**, never passed.
 
-Do not put profile text, profile-derived text, tool names, email addresses, account identifiers, API keys, or secrets in this file. Keep the steward account's real-profile snapshot and raw production records in the owner's private working record. Record safe evidence references and field-by-field pass/fail results here.
+Do not put profile text, profile-derived text, tool names, email addresses, account identifiers, API keys, or secrets in this file. Keep any fallback snapshot and raw production records in the owner's private working record. Record safe evidence references and field-by-field pass/fail results here.
 
 ## Sitting and publish
 
 - Round identifier: `P5-S1-2026-11-19`
-- Owner / Founder User: Owner (steward)
+- Owner / Founder User: Owner
 - Published commit (protocol build): published head `af257df1b3b2342c46fdbd7d1f1951d55468ac0e` (empty Replit publish commit); build commit `c3960ef50350886fda54f584e3a9f7a0ad4a7b02`; publish commit is empty; tree is identical to the pinned build (`git diff` empty).
 - Publish time and timezone: 19 Nov 2026, approximately 01:52 CST (Replit showed Live and published 56 seconds before the 01:53:04 CST status read; minute precision).
 - Production deployment name or safe identifier: `founder-problem-discovery.replit.app` (active production deployment).
@@ -27,46 +27,49 @@ Do not put profile text, profile-derived text, tool names, email addresses, acco
 - Code evidence (`src/server.js` at the published commit): `monthlyCostCap = 1.00` at line 34 of build commit `c3960ef`; code does not read `AI_MONTHLY_CAP_USD`.
 - Environment value, documented default, and code limit mismatch recorded: yes. The environment keys were present but masked; the code limit is `$1.00`; the cost-model default states `$0.20`.
 - X1 complete: pass for presence and effective code cap; deployment secret values were masked, so equality with prior expected values is not independently confirmed.
-- Notes: The exemption setting was present. The owner identified the signed-in owner account as the steward account listed in that setting; the masked value prevented a direct string comparison.
+- Notes: The exemption setting was present but masked. Session 1 recorded an owner-account attestation under the former steward form. This does not verify membership for the designated test accounts.
 
-## X2 — steward account and real-profile snapshot
+## X2 — designated test-account form (amendment)
 
-Use one owner account that is listed in the active production `TEST_RUN_EXEMPT_ACCOUNTS`. Do not enter its identifier here.
+This section supersedes the Session 1 steward-form X2 entry. See the Issue #92 amendment comment dated 19 Nov 2026. The owner's real account is not the walk vehicle. No account was created or changed in this amendment.
 
-- Steward account signed-in state verified: yes (live production app, Run settings visible).
-- Match to production `TEST_RUN_EXEMPT_ACCOUNTS` verified: owner-attested; setting was present but masked in the active deployment read.
-- Verification time and source: 19 Nov 2026, approximately 01:56 CST; live app session and active production deployment settings.
-- Private real-profile snapshot reference (outside this repository): not created in Session 1; no profile fields or tools were changed. Owner must make the private snapshot before the first shape load in Muse.
-- Snapshot time: not taken in this session.
-- Snapshot includes all profile fields: not assessed; no snapshot was made.
-- Snapshot includes `user_tools` rows: not assessed; no snapshot was made.
-- Shape field inventory (field names only): not assessed; no shape was loaded.
-- X2 complete: partial — signed-in state and owner-stated steward designation recorded; the private snapshot remains required before any account change.
-- Notes: The live app showed the signed-in account. Its identifier is intentionally omitted. The deployment exemption value was masked.
+- Account form: three designated test accounts, one each for Jakarta, Apia, and Bengaluru; not ready.
+- Production inventory source: active Replit Production Database, read-only My Data query.
+- Inventory method: distinct `user_id` values across all 29 public tables with a `user_id` column; values are not recorded here. The public database schema has no auth users/accounts directory table.
+- Inventory coverage: two distinct app-data account identities found. The query covers every identity with stored app rows. It cannot establish whether an authenticated account with no app-data rows exists.
+- Inventory read time: 19 Nov 2026; exact minute not recorded.
+- Exemption source: active production deployment secret list. `TEST_RUN_EXEMPT_ACCOUNTS` was present but its value was masked. Per-account membership is not verified; owner confirmation is pending.
 
-### Field-by-field restore matrix
+| Role | Shape label | `cadence_days` | `window_start` | `next_run_at` | Current-month usage row | Exemption listed | Profile verified against ruled shape |
+|---|---|---:|---|---|---|---|---|
+| Owner account (Session 1 match) | Owner real profile; not a walk vehicle | 7 | `2026-11-19` | `2026-11-26T00:00:00Z` | 2026-11: 6 runs; 41 calls; 0 profile calls; $0.000000 reserved; $0.030929 actual | N/A | N/A |
+| Non-owner app-data account; test designation not verified | Unmapped profile; no ruled shape verified | 1 | `2026-11-19` | `2026-11-20T00:00:00Z` | 2026-11: 38 runs; 90 calls; 8 profile calls; $0.116787 reserved; $0.286611 actual | Unknown; deployment value masked, owner confirmation pending | No; no ruled-shape match was verified |
 
-List every profile field from the private snapshot by field name only. Add a `user_tools` row for each tool record or a single row that confirms the complete set. Mark each walk `pass` only when the restored field matches the private snapshot. Do not record field values.
+- Account inventory finding: The owner reports several live test-account sessions. The database query found only one non-owner app-data account identity. Its designation and exemption membership remain unverified. No account identifiers or profile text are recorded.
+- Shape mapping: Jakarta — missing/unmapped; Apia — missing/unmapped; Bengaluru — missing/unmapped. Neither stored profile was verified against a ruled shape. The owner account holds the real profile. The non-owner profile remains unmapped.
+- X2 complete: no — the three shapes are not mapped to designated accounts, the non-owner account's test designation is unknown, and exemption membership is not confirmed per account.
 
-| Field name or `user_tools` row | Walk 1 | Walk 2 | Walk 3 | Walk 4 | Walk 5 | Walk 6 | Walk 7 | Walk 8 | Walk 9 | Walk 10 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | | |
+### Owner actions that gate the walks
 
-### Shape profile loads
+1. Create a test account for each missing or unmapped shape. The owner names the email and sets the password in the sign-up flow. Muse may enter the email and non-secret fields.
+2. For each designated test account that is not listed in production `TEST_RUN_EXEMPT_ACCOUNTS`, add its email in Replit. Republish if needed for the deployment change to take effect. Confirm membership from the production deployment read-back. Do not record email addresses here.
+3. Confirm that all three shapes map to test accounts and that each test account is listed. Schedule the round from that day.
 
-Record whether each shape load matched its definition. Do not copy the loaded values.
+### Per-account profile verification
 
-| Shape | Employment | Stealth | Lanes | Device/tools | Coding | Founder history | Load check reference |
-|---|---|---|---|---|---|---|---|
-| Jakarta | | | | | | | |
-| Apia | | | | | | | |
-| Bengaluru | | | | | | | |
+At setup, verify each account's profile against its assigned shape once. Verify it again before every walk for that shape. A changed profile is a finding; judge the walk against the profile actually loaded.
 
-## Initial steward state
+| Shape | Account ready | Profile matched at setup | Re-verified before each assigned walk | Safe evidence reference |
+|---|---|---|---|---|
+| Jakarta | no | no | not started | |
+| Apia | no | no | not started | |
+| Bengaluru | no | no | not started | |
 
-### Monthly usage before walk 1
+## Session 1 owner-account state (not the walk vehicle)
 
-Record the one current-month row for the steward account. Include every returned column in the private evidence source. Do not copy account identifiers here. If no row exists, say so.
+### Session 1 monthly usage read
+
+This is the owner account's historical Session 1 row. It is not a test-account baseline for walk 1. Record the one current-month row for the owner account. Include every returned column in the private evidence source. Do not copy account identifiers here. If no row exists, say so.
 
 - Month start: `2026-11-01T00:00:00.000Z`
 - Row existed / no row existed: row existed (one matched production row).
@@ -75,26 +78,33 @@ Record the one current-month row for the steward account. Include every returned
 - `profile_calls`: 0
 - `reserved_usd`: `0.000000`
 - `actual_usd`: `0.030929`
-- Other returned fields (redact `user_id` as “steward account”): none returned by the selected query; account identifier omitted.
+- Other returned fields (redact `user_id` as “owner account”): none returned by the selected query; account identifier omitted.
 - Read time: 19 Nov 2026, approximately 01:59 CST.
 
-### Schedule state
+### Session 1 owner schedule state
+
+This is the owner account's Session 1 read, not a test-account schedule.
 
 - Original `cadenceDays`: 7
 - Original `window_start`: `2026-11-19T00:00:00.000Z`
 - Original `next_run_at`: `2026-11-26T00:00:00.000Z`
-- Walk 1 opens a new window under the current cadence (null window or UTC date reached `window_start + cadence_days`): no on 19 Nov; current UTC date is before `window_start + 7 days` (26 Nov 2026). Wait until an eligible UTC date.
+- Walk eligibility under the former owner-account window: not eligible on 19 Nov. This wait does not bind the designated test accounts.
 - Evidence / check time: live Run settings showed cadence 7 and next date 2026-11-26; a unique production `run_settings` row matched those values. Read 19 Nov 2026, approximately 01:59 CST.
-- `cadenceDays = 1` set after walk 1 and after Apia profile load: not set; no walk or settings change in Session 1.
-- `nextRunAt` verified as next midnight UTC: yes, current `next_run_at` is midnight UTC on 26 Nov 2026 for cadence 7. This is not the protocol's later cadence-1 setting.
+- `cadenceDays = 1` for the test accounts: not set in Session 1; read-only precondition only.
+- Owner `next_run_at`: midnight UTC on 26 Nov 2026 for cadence 7. This is historical owner state and does not set the test-account schedule.
 - Settings evidence reference: live app Run settings and read-only production database query matched on cadence and next-run date; account identifiers omitted.
 - Production scheduler interval, if verified; otherwise “15-minute code default, production value unverified”: 15-minute code default, production value unverified.
+
+
+### Test-account schedule state
+
+No designated test-account schedule is ready. The only non-owner app-data row found has cadence 1, `window_start` 2026-11-19, and `next_run_at` 2026-11-20T00:00:00Z. Its test designation and shape are unverified. Read the schedule for each designated account after setup. Each account starts at cadence 1. The first manual walks run on the day all accounts stand ready. Scheduled dues begin at midnight UTC on the next day.
 
 ## Walk records
 
 The fixed sequence is: 1 Jakarta manual; 2 Apia scheduled; 3 Bengaluru manual; 4 Jakarta scheduled; 5 Apia manual; 6 Bengaluru scheduled; 7 Jakarta manual; 8 Apia scheduled; 9 Bengaluru manual; 10 Jakarta scheduled. Scheduled due times are five successive midnight UTC due times at cadence 1. Record due and actual trigger time separately.
 
-Each walk block must include stored run evidence, one-account usage before and after, refund result, and profile restore verification. For large row sets, record a private evidence reference plus the safe values needed to judge the acceptance line. Do not copy profile text, facts, raw `judge_reason`, or secrets into this file.
+Each walk block must include stored run evidence, that test account's usage before and after, refund result, and profile verification. For large row sets, record a private evidence reference plus the safe values needed to judge the acceptance line. Do not copy profile text, facts, raw `judge_reason`, or secrets into this file.
 
 ### Walk 1
 
@@ -114,9 +124,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Profile shape load verified before trigger:
-- Real-profile restore time:
-- Field-by-field restore result / evidence reference:
+- Account profile matches assigned shape; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -138,8 +146,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Apia load verified before due time:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Apia; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -160,8 +167,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Bengaluru load verified before trigger:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Bengaluru; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -183,8 +189,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Jakarta load verified before due time:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Jakarta; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -205,8 +210,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Apia load verified before trigger:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Apia; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -228,8 +232,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Bengaluru load verified before due time:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Bengaluru; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -250,8 +253,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Jakarta load verified before trigger:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Jakarta; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -273,8 +275,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Apia load verified before due time:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Apia; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -295,8 +296,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Bengaluru load verified before trigger:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Bengaluru; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -318,8 +318,7 @@ Each walk block must include stored run evidence, one-account usage before and a
 - `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
 - After row read time / evidence reference:
 - Refund expected / observed / result:
-- Jakarta load verified before due time:
-- Real-profile restore time and field-by-field result / reference:
+- Account profile matches Jakarta; setup and pre-walk check:
 - Walk result (passed / failed / indeterminate):
 - Notes:
 
@@ -338,19 +337,19 @@ Each walk block must include stored run evidence, one-account usage before and a
 - Five scheduled walks completed at five midnight UTC due times? Due and actual times:
 - Same-path evidence (`runForUser`, stages B/C/D/E, one `runStagedGeneration` entry):
 - Refund checks all passed where required? Evidence:
-- Profile restore passed after all ten walks? Evidence:
+- Each assigned test account retained its shape at setup and before every walk? Evidence:
 - Overall pass-line result (passed / failed / indeterminate):
 - Notes and next step:
 
-## Restore steward settings
+## Test-account schedule after the round
 
-- Original cadence setting:
-- Original `window_start` / `next_run_at` snapshot:
-- Cadence restored through settings:
-- Restored cadence verified:
-- Resulting `nextRunAt`:
-- Verification time and evidence reference:
-- Notes:
+| Shape | Final `cadence_days` | Final `window_start` | Final `next_run_at` | Read time / evidence |
+|---|---:|---|---|---|
+| Jakarta | | | | |
+| Apia | | | | |
+| Bengaluru | | | | |
+
+Cadence is 1 for each account during the round. Do not restore the owner's cadence. Record any account schedule change as a finding.
 
 ## Same-session proof-script record
 
@@ -366,12 +365,12 @@ Cross-session proof counts are not evidence.
 - Provider named by owner:
 - X5 complete:
 - X6 complete:
-- Shape / steward account alias:
+- Shape / designated test account:
 - Build commit and run time:
 - Stored outcome / valid cards:
 - Stage evidence reference:
-- One steward `monthly_usage` row before / time / reference:
-- One steward `monthly_usage` row after / time / reference:
+- Apia account `monthly_usage` row before / time / reference:
+- Apia account `monthly_usage` row after / time / reference:
 - Observed changes, including `byok_runs`:
 - Only `byok_runs` changed? Evidence:
 - Result (passed / failed / indeterminate):
