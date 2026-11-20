@@ -8,11 +8,12 @@ Do not put profile text, profile-derived text, tool names, email addresses, acco
 
 - Round identifier: `P5-S1-2026-11-19`
 - Owner / Founder User: Owner
-- Published commit (protocol build): published head `af257df1b3b2342c46fdbd7d1f1951d55468ac0e` (empty Replit publish commit); build commit `c3960ef50350886fda54f584e3a9f7a0ad4a7b02`; publish commit is empty; tree is identical to the pinned build (`git diff` empty).
-- Publish time and timezone: 19 Nov 2026, approximately 01:52 CST (Replit showed Live and published 56 seconds before the 01:53:04 CST status read; minute precision).
+- Published commit (protocol build): superseded. Round `P5-S1-2026-11-19` now uses main build `23874d046cd43226bcd143b9481cbda6fe13692d` (PR #101, issue #100), published from tree `becfd816fa1cf7fdcc89a095fff5384d268e47db` (two Replit publish-marker commits on the merge). `src/server.js` at the published tree was verified byte-identical to the PR branch.
+- Publish time and timezone: 20 Nov 2026, 01:48 UTC; deployment showed Live.
+- Workspace publish commit: `0eb571b` (Replit exposes only the short form).
 - Production deployment name or safe identifier: `founder-problem-discovery.replit.app` (active production deployment).
-- X3 publish verified: pass — Replit status Live; workspace and GitHub main at `af257df`; build tree is the pinned `c3960ef` tree.
-- Notes: The protocol names `c3960ef` as the published head. The sitting pin update records `af257df` as the empty publication commit on top of that exact build tree. No migration prompt appeared.
+- X3 publish verified: pass — Replit status Live at 20 Nov 2026, 01:48 UTC. The published tree is `becfd816fa1cf7fdcc89a095fff5384d268e47db`; main build is `23874d046cd43226bcd143b9481cbda6fe13692d`.
+- Notes: The `af257df` pin was superseded because Walk 1 found a guard defect in the published build (issue #100). The two Replit publish-marker commits sit on the merged main tree. Workspace publish commit short form: `0eb571b`.
 
 ## X1 — production cap
 
@@ -39,17 +40,18 @@ This section supersedes the Session 1 steward-form X2 entry. See the Issue #92 a
 - Inventory coverage: two distinct app-data account identities found. The query covers every identity with stored app rows. It cannot establish whether an authenticated account with no app-data rows exists.
 - Inventory read time: 19 Nov 2026; exact minute not recorded.
 - Exemption source: active production deployment secret list. `TEST_RUN_EXEMPT_ACCOUNTS` was present but its value was masked. Per-account membership is not verified; owner confirmation is pending.
-- Clerk identity join: both distinct production app-data identities matched IDs in the owner-supplied six-user Clerk list. The owner account matched the user listed as `csfornesa@gmail.com`; the non-owner app-data account with 38 November runs and 90 calls matched the user listed as `cfornesa@outlook.com`. This confirms the Clerk instance used by the list is the one represented by the production app data. The list contains six Clerk users; the database inventory contains two identities with app data. No identifiers or email addresses are recorded here.
-- Proposed designation, pending owner confirmation: the non-owner app-data account is the proven test account from F2 history. It has cadence 1. Its base profile is unmapped because the profile was restored after the last F2 walk. Its assigned shape remains pending owner confirmation. The two remaining shape accounts are proposed as the two contact-role Clerk accounts that have no app data. They will receive their shapes at setup. The two local-proof fixtures are not designated test accounts. No email addresses or identifiers are recorded here.
+- Clerk identity join: the two production app-data roles matched the owner-supplied six-user Clerk list. The list contains six Clerk users; the database inventory contains two identities with app data. This confirms the Clerk instance used by the list is the one represented by the production app data. No account identifiers are recorded here.
+- Account roles and setup: the two app-data account usage and schedule rows in the Session 1 inventory were swapped. The 38-run, 90-call, cadence-1 row belongs to the Owner account. The 6-run, 30-call, cadence-7 row belongs to the designated Test account before the round set its cadence to 1. `profile_versions` showed 109 versions under Owner, with timestamps matching the F2 walks. A read in the Test account's own app session showed cadence 7 before setup and 6 of 30 runs used. The F2 steward walks ran on Owner. The Test account was never the walk vehicle. No account identifiers are recorded here.
 
 | Role | Shape label | `cadence_days` | `window_start` | `next_run_at` | Current-month usage row | Exemption listed | Profile verified against ruled shape |
 |---|---|---:|---|---|---|---|---|
-| Owner account (Session 1 match) | Owner real profile; not a walk vehicle | 7 | `2026-11-19` | `2026-11-26T00:00:00Z` | 2026-11: 6 runs; 41 calls; 0 profile calls; $0.000000 reserved; $0.030929 actual | N/A | N/A |
-| Non-owner app-data account; proven F2 test account | Unmapped profile; shape assignment pending owner confirmation | 1 | `2026-11-19` | `2026-11-20T00:00:00Z` | 2026-11: 38 runs; 90 calls; 8 profile calls; $0.116787 reserved; $0.286611 actual | Unknown; deployment value masked, owner confirmation pending | No; no ruled-shape match was verified |
+| Owner account (F2 walk vehicle) | Owner real profile | 1 | `2026-11-19` | `2026-11-20T00:00:00Z` | 2026-11: 38 runs; 90 calls; 8 profile calls; $0.116787 reserved; $0.286611 actual (Session 1 inventory row) | Unknown; deployment value masked | Owner profile used for F2 walks |
+| Test account (Jakarta) | Jakarta | 7 before round setup; set to 1 on 19 Nov | `2026-11-19` | `2026-11-20T00:00:00Z` after setup | Session 1 inventory: 6 runs; 30 calls (before round setup) | Unknown; deployment value masked | Jakarta profile loaded and checked field by field, account profile Version 2 |
 
-- Account inventory finding: The owner reports several live test-account sessions. The database query found only one non-owner app-data account identity. The Clerk join proves that identity belongs to the supplied Clerk instance. Its F2 test-account role is proven. Exemption membership remains unverified. No account identifiers or profile text are recorded.
-- Shape mapping: Jakarta — missing/unmapped; Apia — missing/unmapped; Bengaluru — missing/unmapped. Neither stored profile was verified against a ruled shape. The owner account holds the real profile. The non-owner profile remains unmapped.
-- X2 complete: no — the F2 test account's shape assignment is pending, the two contact-role accounts still need their shapes and cadence set at setup, and exemption membership is not confirmed for each designated account.
+- Account inventory correction: the Session 1 usage and schedule rows for the Owner and Test app-data accounts were swapped. `profile_versions` showed 109 versions for Owner with timestamps matching the F2 walks. The Test account's own app session showed cadence 7 before setup and 6 of 30 runs used. The F2 steward walks ran on Owner; the Test account was never the walk vehicle.
+- Jakarta setup: Jakarta profile loaded to the designated Test account and verified field by field on 19 Nov 2026 (account profile Version 2). Cadence set to 1 on 19 Nov; `next_run_at` was 2026-11-20 at that time. The restore source is the account's prior Version 1 profile, captured in the private sitting record.
+- Shape mapping: Jakarta — profile verified at setup; Apia and Bengaluru — no setup result recorded here. Exemption membership remains unverified.
+- X2 complete: no — not all designated account setups or exemption checks are recorded.
 
 ### Owner actions that gate the walks
 
@@ -63,7 +65,7 @@ At setup, verify each account's profile against its assigned shape once. Verify 
 
 | Shape | Account ready | Profile matched at setup | Re-verified before each assigned walk | Safe evidence reference |
 |---|---|---|---|---|
-| Jakarta | no | no | not started | |
+| Jakarta | yes | yes (field by field, 19 Nov 2026; account profile Version 2) | verified at setup on 19 Nov 2026 | Private sitting record; prior Version 1 restore source captured |
 | Apia | no | no | not started | |
 | Bengaluru | no | no | not started | |
 
@@ -92,7 +94,7 @@ This is the owner account's Session 1 read, not a test-account schedule.
 - Original `next_run_at`: `2026-11-26T00:00:00.000Z`
 - Walk eligibility under the former owner-account window: not eligible on 19 Nov. This wait does not bind the designated test accounts.
 - Evidence / check time: live Run settings showed cadence 7 and next date 2026-11-26; a unique production `run_settings` row matched those values. Read 19 Nov 2026, approximately 01:59 CST.
-- `cadenceDays = 1` for the test accounts: not set in Session 1; read-only precondition only.
+- Jakarta Test account `cadenceDays = 1`: set on 19 Nov 2026 after Session 1; `next_run_at` was 2026-11-20 at that time.
 - Owner `next_run_at`: midnight UTC on 26 Nov 2026 for cadence 7. This is historical owner state and does not set the test-account schedule.
 - Settings evidence reference: live app Run settings and read-only production database query matched on cadence and next-run date; account identifiers omitted.
 - Production scheduler interval, if verified; otherwise “15-minute code default, production value unverified”: 15-minute code default, production value unverified.
@@ -100,7 +102,7 @@ This is the owner account's Session 1 read, not a test-account schedule.
 
 ### Test-account schedule state
 
-No designated test-account schedule is ready. The only non-owner app-data row found has cadence 1, `window_start` 2026-11-19, and `next_run_at` 2026-11-20T00:00:00Z. Its test designation and shape are unverified. Read the schedule for each designated account after setup. Each account starts at cadence 1. The first manual walks run on the day all accounts stand ready. Scheduled dues begin at midnight UTC on the next day.
+The Session 1 inventory rows were swapped: the 38-run, 90-call, cadence-1 row belongs to Owner; the 6-run, 30-call, cadence-7 row belongs to Test before setup. The Jakarta Test account was then set to cadence 1 on 19 Nov, with `next_run_at` 2026-11-20T00:00:00Z. Apia and Bengaluru setup results are not recorded here. Scheduled dues begin at midnight UTC on the next day after all accounts stand ready.
 
 ## Walk records
 
@@ -111,24 +113,34 @@ Each walk block must include stored run evidence, that test account's usage befo
 ### Walk 1
 
 - Shape / trigger: Jakarta / manual
-- UTC trigger time:
-- Build commit:
-- Run execution ID or safe evidence reference:
-- Stored outcome (exact value):
-- Valid cards saved / set state:
-- Stored stage rows: row reference; stages, outcomes, failure classes, error codes, token counts, calls, guards:
-- Cost (sum of stored stage `cost_usd`) and calculation reference:
-- Candidate evidence: row reference; `judge_status` values; reason present/absent; scores/pairing reference; any thrown-call verdict:
-- Unnamed failure? Evidence:
+- UTC trigger time: 19 Nov 2026; exact time not recorded here
+- Build commit: `af257df` (superseded)
+- Run execution ID or safe evidence reference: private production diagnostic read; identifier omitted
+- Stored outcome (exact value): `RUN_CALL_BUDGET`, candidates stage
+- Valid cards saved / set state: 0 candidates; no set saved
+- Stored stage rows: Stage B cost $0.0026; searches 13 attempted, 0 failed; 80 articles; 4 places. Stored diagnostic reports `calls_used = 1`.
+- Cost (sum of stored stage `cost_usd`) and calculation reference: $0.0026; Stage B stored cost
+- Candidate evidence: 0 candidates
+- Unnamed failure? Evidence: no
 - Same-path evidence:
-- `monthly_usage` before (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
+- `monthly_usage` before (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted): not recorded here
 - Before row read time / evidence reference:
-- `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted):
-- After row read time / evidence reference:
-- Refund expected / observed / result:
-- Account profile matches assigned shape; setup and pre-walk check:
-- Walk result (passed / failed / indeterminate):
-- Notes:
+- `monthly_usage` after (month, `run_count`, `run_calls`, `profile_calls`, `reserved_usd`, `actual_usd`, other returned fields with `user_id` redacted): November actual rose from $0.030929 to $0.033501
+- After row read time / evidence reference: production read; private evidence record
+- Refund expected / observed / result: run allowance not consumed
+- Account profile matches assigned shape; setup and pre-walk check: Jakarta profile loaded and checked field by field on 19 Nov 2026; Version 2
+- Walk result (passed / failed / indeterminate): indeterminate (guard defect)
+- Notes: `estimateUsd` counted input tokens as bytes × 4 (about 16 times too high). `runBudget.reservedUsd` accumulated estimates and did not settle to actual cost. The `$0.03` run budget was spent on estimates, so the guard stopped the run before Stage D. The banner's save claim was false for this outcome. Issue #100 / PR #101 fixed the estimate, reservation settlement, and message.
+
+### Jakarta scheduled firing (non-walk; superseded build)
+
+- Trigger time: 2026-11-20 00:10:13.962 UTC (stored diagnostic time)
+- Build: `af257df` (superseded)
+- Stored outcome: `RUN_CALL_BUDGET`
+- `calls_used`: 1
+- Stored `cost_usd`: `$0.000000`
+- Role match: Jakarta Test account; linked monthly usage row showed 6 runs, 43 calls, and $0.035887 actual after this scheduled firing. This is not Walk 4.
+- Read method: production diagnostics and monthly usage, read-only; private evidence record
 
 ### Walk 2
 
