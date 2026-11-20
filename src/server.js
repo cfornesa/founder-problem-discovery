@@ -198,8 +198,8 @@ async function askModel(system, user, { maxTokens = maxOutputTokens } = {}) {
 }
 
 function estimateUsd(system, user, maxTokens) {
-  // Four tokens per UTF-8 byte is a conservative reservation for these bounded prompts.
-  const inputTokens = Buffer.byteLength(system + user, 'utf8') * 4;
+  // Text uses about four UTF-8 bytes per token, rounded up for the reservation.
+  const inputTokens = Math.ceil(Buffer.byteLength(system + user, 'utf8') / 4);
   return Number(((inputTokens * mistralInputUsdPerMillion + maxTokens * mistralOutputUsdPerMillion) / 1_000_000).toFixed(6));
 }
 
@@ -247,7 +247,7 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
   const monthStart = currentMonthStart();
   const reservation = estimateUsd(system, user, maxTokens);
   if (runBudget && (runBudget.callsUsed >= perRunCallBudget || runBudget.reservedUsd + reservation > perRunMoneyBudget)) {
-    throw Object.assign(new Error('This run used all its AI steps before it finished. We saved what it had. Try again later.'), {
+    throw Object.assign(new Error('This run used all its AI steps before it finished. Nothing was saved. Try again later.'), {
       code: 'RUN_CALL_BUDGET', guard: 'RUN_CALL_BUDGET', status: 200,
     });
   }
@@ -327,6 +327,9 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
         actual_usd = actual_usd + $4::numeric
        WHERE user_id = $1 AND month_start = $2`, [userId, monthStart, reservation, cost ?? 0],
     );
+    if (runBudget) {
+      runBudget.reservedUsd = Number((Math.max(0, runBudget.reservedUsd - reservation) + (cost ?? 0)).toFixed(6));
+    }
     return cost;
   };
   let response;

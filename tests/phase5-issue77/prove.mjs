@@ -15,7 +15,7 @@ const line = {
   RUN_ALLOWANCE_REACHED: 'You have used all 30 runs this month. They start again on the first of next month.',
   MONTH_CALL_LIMIT: "This month's AI steps are used up for your account. They start again on the first of next month.",
   MONTH_MONEY_CAP: "Your account reached its monthly AI spending limit. This is our limit, not a fault in your set. Write to us if you need more.",
-  RUN_CALL_BUDGET: 'This run used all its AI steps before it finished. We saved what it had. Try again later.',
+  RUN_CALL_BUDGET: 'This run used all its AI steps before it finished. Nothing was saved. Try again later.',
 };
 
 const allowanceSource = fn('reserveMonthlyRun', 'callForUser');

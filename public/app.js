@@ -1472,7 +1472,7 @@ async function onRun() {
       new Promise((_, reject) => { runTimer = setTimeout(() => reject(new DOMException('Run timed out.', 'TimeoutError')), 180000); }),
     ]);
     if (result.outcome === 'RUN_CALL_BUDGET' && !result.report) {
-      showNotice(result.error || 'This run used all its AI steps before it finished. We saved what it had. Try again later.');
+      showNotice(result.error || 'This run used all its AI steps before it finished. Nothing was saved. Try again later.');
       elements.run.disabled = false;
       elements.run.textContent = 'Run a new set';
       return;
