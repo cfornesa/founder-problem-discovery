@@ -7,7 +7,7 @@ const [server, app] = await Promise.all([
   readFile(new URL('../../src/server.js', import.meta.url), 'utf8'),
   readFile(new URL('../../public/app.js', import.meta.url), 'utf8'),
 ]);
-const budgetLine = 'This run used all its AI steps before it finished. We saved what it had. Try again later.';
+const budgetLine = 'This run used all its AI steps before it finished. Nothing was saved. Try again later.';
 
 async function runOutcomeBudgetWithoutReportShowsGuardLine() {
   const start = app.indexOf('async function onRun() {');
