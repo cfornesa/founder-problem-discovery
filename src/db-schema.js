@@ -1,3 +1,45 @@
+export const validationRecordsSchema = `
+  CREATE TABLE IF NOT EXISTS validation_records (
+    id text PRIMARY KEY,
+    study text NOT NULL CHECK (study IN ('combined', 'journal')),
+    participant_key text NOT NULL CHECK (participant_key ~* '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+    event_kind text NOT NULL CHECK (event_kind IN ('surface_use', 'price_offer', 'retention_outcome', 'segment4_signup', 'concierge_draft', 'concierge_link_share', 'concierge_day14_pay_intent')),
+    occurred_at timestamptz NOT NULL,
+    surface text CHECK (surface IS NULL OR surface IN ('problem_card', 'journal_entry')),
+    prompted boolean,
+    price_shown_cents integer,
+    price_chosen boolean,
+    trigger_kind text CHECK (trigger_kind IS NULL OR trigger_kind IN ('review_date', 'job_landed', 'problem_chosen')),
+    trigger_at timestamptz,
+    card_active boolean,
+    paid_after_90_days boolean,
+    payer_qualified boolean,
+    has_review_trigger boolean,
+    has_job_search_trigger boolean,
+    has_freelance_trigger boolean,
+    draft_approved boolean,
+    edit_fields text[],
+    shared_with text CHECK (shared_with IS NULL OR shared_with IN ('employer', 'client')),
+    shared_within_14_days boolean,
+    day14_intent boolean,
+    intended_price_cents integer,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (edit_fields IS NULL OR edit_fields <@ ARRAY['wording','order','title','tag','fact','date','link','claim']::text[]),
+    CHECK ((event_kind LIKE 'concierge_%' AND study = 'journal') OR (event_kind NOT LIKE 'concierge_%' AND study = 'combined')),
+    CHECK (
+      (event_kind = 'surface_use' AND surface IS NOT NULL AND prompted IS NOT NULL) OR
+      (event_kind = 'price_offer' AND price_shown_cents IS NOT NULL AND price_shown_cents IN (1200, 1500) AND price_chosen IS NOT NULL) OR
+      (event_kind = 'retention_outcome' AND trigger_kind IS NOT NULL AND trigger_at IS NOT NULL AND card_active IS NOT NULL AND paid_after_90_days IS NOT NULL) OR
+      (event_kind = 'segment4_signup' AND payer_qualified IS NOT NULL AND has_review_trigger IS NOT NULL AND has_job_search_trigger IS NOT NULL AND has_freelance_trigger IS NOT NULL) OR
+      (event_kind = 'concierge_draft' AND draft_approved IS NOT NULL AND edit_fields IS NOT NULL) OR
+      (event_kind = 'concierge_link_share' AND shared_with IS NOT NULL AND shared_within_14_days IS NOT NULL) OR
+      (event_kind = 'concierge_day14_pay_intent' AND day14_intent IS NOT NULL AND intended_price_cents IS NOT NULL AND intended_price_cents = 900)
+    )
+  );
+  CREATE INDEX IF NOT EXISTS validation_records_study_event_idx ON validation_records(study, event_kind, occurred_at);
+  CREATE INDEX IF NOT EXISTS validation_records_participant_idx ON validation_records(study, participant_key, occurred_at);
+`;
+
 async function ensureSchema(pool) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS profiles (
@@ -474,6 +516,7 @@ async function ensureSchema(pool) {
       AND NULLIF(p.lead_article->>'title', '') IS NOT NULL AND NULLIF(p.lead_article->>'link', '') IS NOT NULL
     ON CONFLICT DO NOTHING;
   `);
+  await pool.query(validationRecordsSchema);
   const legacy = await pool.query("SELECT id,user_id,title FROM projects WHERE visibility='public' AND public_slug IS NULL ORDER BY user_id,created_at,id");
   for (const project of legacy.rows) {
     let base = Array.from(String(project.title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')).slice(0, 60).join('').replace(/-+$/g, '') || 'project';
