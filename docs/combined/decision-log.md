@@ -7,6 +7,15 @@ This log is the repo-checkable record for the combined line of work. Prompt A fo
 
 Common basis for C-002 to C-017: the Step 1 coherence map (25 journal FRs and 7 NFRs, each placed once) and the owner's ruling reply of 20 Nov 2026 in the Prompt A conversation, which opened: "Step 1 is accepted. The map is complete: 25 FRs and 7 NFRs, each once." Every entry below stays under C-001: the fold is a TEST CLAIM. No entry proves cross-use, retention, synergy payers, or any combined price. No entry authorises code, a new repo, a host move, or a change to the #92 proving sitting. Owner quotes are exact. Where an entry says "per" another, the owner's words are given in that other entry.
 
+## C-018 — Issue #90 (home page) is held until Prompt B rules the loop shape (20 Nov 2026, owner)
+
+Ruling (owner): "Hold #90 until Prompt B rules the loop shape."
+
+- Meaning: issue #90 (signed-out home page and signed-in landing) is held until Prompt B rules the shape of the combined loop. Issue #89 is not covered by this ruling.
+- Impacts: the hold costs no time, because #90 is also gated on registry items O5 to O9. The page must not show the combined loop while the loop is only a test claim (C-001). Nothing about #92, the proving sitting, or BYOK #83 to #88 changes.
+- Choices: hold #90 until Prompt B rules the loop shape / build #90 now for the current loop and amend it later. Ruling: hold. Building now lost because the O5 to O9 gate already blocks #90, so building now gains no time.
+- What would change it: O5 to O9 being ruled while Prompt B stalls. In that case #90 is built for the current loop and amended later.
+
 ## C-017 — Import of the owner's journal entries (FR-14)
 
 Ruling (owner): "FR-14 note: The import destination is my own account by definition — the 76 entries are my content and I am customer one. The import mechanics are tested first on a designated test account. My real account is not a walk vehicle for proving walks, and no walk runs on it."
