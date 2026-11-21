@@ -1,130 +1,247 @@
-# Business Plan — Your Kind of Change
+# Software Requirements Specification — Your Kind of Change
 
-Status: Draft for the test phase. Date: November 9, 2026.
-Current build note (November 15, 2026): Phase 3 and Phase 4 builds are live. No build work remains in either phase. The plan shape in §5 was ruled on November 13, 2026 (decision D7). Payments and public claims remain behind the launch gate in §10.
-Style rule: ASD-STE100 Simplified Technical English.
-Parent documents: `01-product-brief.md` (why), `02-product-shortlist.md` (what first).
-Note on numbers: Prices and cases in this plan are test proposals, except the plan shape ruled in §5 (decision D7, November 13, 2026). Each number states its basis so the owner can change it in one place.
+Version: 0.1 (test build draft). Date: November 9, 2026.
+Built-state update (November 15, 2026): Phase 4 behavior is recorded in 'Current Phase 4 behavior' in §4. The earlier built-state sections stand as written.
+Style rule: Plain English by default (ASD-STE100). Technical terms are defined in §2.
+Parent documents: `01-product-brief.md`, `02-product-shortlist.md`, `03-business-plan.md`.
+Status note: This SRS specifies the test build. The build proceeds in iterations under the MVP epic (issue #7); the launch gate governs payments and public launch only.
+Current implementation note (November 13, 2026): All Phase 2 builds are live. This dated note and the shipped code govern current behavior where the original draft requirements below conflict. Issue #7 has no outstanding build work; it tracks only the owner's card-quality grading of the November 19 set and Step 4 sightings. Form 2a passed its final acceptance test on the second test account (inactive steering, 0 displaced, 0 surplus); see [the issue record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369). See [systems-overview.md](systems-overview.md) for the current run and read paths.
 
-## 1. The Offer
+## 1. Purpose and Scope
 
-The Product gives one founder a weekly set of problems that fit that founder's specific mix. Each problem comes from the past week's real events. Each problem has a gate line, a lead article, a set of typed sources, and a first move that takes under two hours.
+### 1.1 Purpose
+This document states what the system must do, how well it must do it, and how each point is tested. A builder (human or agent) must be able to build from this document and prove each requirement with a check.
 
-Claim in one line: Problems that need your specific mix, from this week's real events, with a first move.
+### 1.2 Scope
+The system is a weekly web app. It builds a personal fit profile for one founder. It finds problems from the past week's events. It gates each problem against the profile. It learns from the founder's ratings. It keeps a Backlog of untouched problems from the latest set, each decidable in place. Decided and rated problems live in All Ideas and the Interest Gauge. It writes deep dive briefs from typed sources with citations.
 
-## 2. Customer Segments, in Rank Order
+### 1.3 Out of scope for version 1
+Community, founder matching, market size scores, MVP or code generation, fundraising tools, native mobile apps, team accounts, and payment card handling inside the system (payments use a third-party processor only, if added at all in version 1).
 
-Segment 1: Solo founders and indie hackers with skills but no chosen problem. Pain: idea lists feel generic. They need fit and timing, not more ideas.
+## 2. Definitions
 
-Segment 2: Creator founders and artist founders. Pain: trend tools speak only in SaaS terms. This Product also covers art, education, nonprofit, and policy problems.
+- **Problem**: A specific, solvable difficulty or unmet need, stated in one or two sentences, with a named group who has it.
+- **Gate**: The rule that a problem may enter a user's set only if the problem needs that user's specific mix. **Gate line**: The one or two sentences on a card that name the profile facts the problem needs.
+- **Lane**: The origin class of a problem: Novel (new to the user), Interest (builds on shown interest), or Project (tied to the user's active projects).
+- **Week**: One weekly cycle of problems for one user, made by one run.
+- **Lead article**: The most recent significant article from the past 7 days for a problem. It is the card's main link.
+- **Source types**: Reputable news, viral social, scientific paper, whitepaper, policy report, art publication.
+- **Deep dive**: A brief on one problem, written from 4 to 10 sources, with in-text citations and a source list.
+- **Interest Gauge**: The view that infers a user's interest per theme from current and prior weeks' ratings and actions.
+- **Backlog**: Problems from the user's latest set that the user has not touched at all: no current decision, no rating, and no Not me mark. Each can be decided in place. Decided and rated problems live in All Ideas and the Interest Gauge.
+- **BYOK**: Bring your own key. The user supplies an AI provider key. The system uses it for that user's runs.
+- **OpenAI compatible endpoint**: A single endpoint standard that accepts requests in the OpenAI API shape. OpenAI, Mistral, LM Studio, and Ollama can all sit behind this standard.
+- **Plain English**: The ASD-STE100 style. Short sentences. One idea per sentence. Simple words. **Standard English**: Normal prose without the style rule.
 
-Segment 3: Career switchers with deep work history. Pain: their best asset is a rare mix of past roles. The gate line turns that mix into a search rule.
+## 3. User Types
 
-Segment 4 (later): Small venture studios and accelerators. They need problem sets for many founders. This segment raises support load. It comes last, if at all.
+- **Visitor**: A person who has not signed in. Sees the marketing page and a sample week only.
+- **Founder User**: A signed-in user with one profile, one rating history, and one backlog.
+- **Admin**: The owner. Manages trial caps, reviews run health, and reads aggregate counts. The Admin cannot read a user's key value. No screen in the system shows a key value to any person.
 
-## 3. Market
+## 4. Functional Requirements
 
-The direct market is founders who pay for idea and trend tools today. Proof of spend exists. IdeaBrowser sells a Pro plan at $1,499 per year (price checked October 2026; recheck before any public claim). Low cost rivals sell from about $10 to $60 per report or month. A free tier of trend tools also exists.
+Each requirement has an ID, a rule, and acceptance criteria. Criteria name the user type served and what must not break.
 
-The gap is not "no tools." The gap is fit over time. Rival tools give the same list to all users, or a one-time list from a profile. This Product gives a weekly list that learns from ratings and keeps a Backlog of untouched problems from the latest set version (no current decision, rating of any value, or Not me mark), each decidable in place. Decided and rated problems live in All Ideas and the Interest Gauge. That learning loop is the market claim to test.
+### FR-01 Fit profile from pasted text (Founder User)
+The system shall let a user paste a resume, profile text, or bio, extract skills, work history, education, traits, interests, projects, and limits, and show the result for edit before first use. Target time: 10 minutes or less.
+The profile shall include one optional Specific Interests section: a free list of topics, fields, places, or hobbies, in the user's own words. The section may stay empty. An empty section is a valid state. Specific interests feed the Interest lane and the Interest Gauge as a user-stated signal. The gate (FR-02) uses the whole profile, with or without this section.
+Acceptance: (a) A pasted text makes a draft profile in one call. (b) Every field is editable. (c) No weekly run starts before the user saves a profile. (d) Editing a profile does not delete rating history. (e) A saved profile with an empty Specific Interests section runs normally. No required screen or form gates a run. After profile save, the product may offer an optional, skippable first question set. It may also offer weekly follow-up sets when a trigger holds. A skip stores no answer or profile signal and is never read as a negative answer. The run gate remains a saved profile with at least two facts.
 
-Market size is not estimated in this draft. A size claim needs a source and a method. The test phase is small by design, so a size claim would not change the next step.
+### FR-02 Gate line on every problem (Founder User)
+Each problem shall carry a gate line that cites at least two facts from the user's profile. A problem whose gate line cites fewer than two facts shall not be shown.
+Acceptance: (a) 100 percent of shown problems have a gate line. (b) Each gate fact matches text in the saved profile. (c) A test run with a weak gate problem in its pool shows that problem is dropped, not shown.
 
-## 4. Competitors
+### FR-03 Weekly pipeline (System, for Founder User)
+Each manual or scheduled run uses the same `runForUser` path. The run searches an article pool, generates and bills a candidate pool, then selects a variable-sized set. A run that fails on the article pool costs no run and does not advance the window. A failed press is not refunded retroactively. A saved set can be partial; the November 13 test set contains 8 problems and is labelled partial. Acceptance: selection, run accounting, and version rules are covered in [systems-overview.md](systems-overview.md).
 
-| Rival | Does well | Misses |
-|---|---|---|
-| IdeaBrowser | Large curated idea database. Strong brand and content reach. Deep reports. | Same core list for all users. High price ($1,499 per year, checked October 2026). Focus is startup ideas, not problems in art, policy, or nonprofit fields. |
-| Inuvi | Starts from a founder profile. Gives a fit score and fit reasons. Closest match to this Product. | Early stage (Product Hunt, June 2026). One-time generation is its core. No weekly learning loop is shown. |
-| IdeaToLaunch | Finds trending problems from Reddit, X, and other social sources. Adds validation steps. | Source base is social complaints. No founder gate from education, work history, and traits. |
-| Exploding Topics | Strong trend data. Good timing signals. | Shows trends, not problems. A trend is attention, not a paid problem. No founder fit. |
-| BigIdeasDB | Large complaint database with severity scores. | Complaint first, founder second. No weekly current events cycle tied to news, policy, and research sources. |
-| General chatbots (ChatGPT, Claude, others) | Free form idea chat at no extra cost. | No memory of ratings over weeks. No source discipline. No backlog. No scheduled cycle. The user must drive each session by hand. |
+### FR-04 Lead article and dates (Founder User)
+Each problem shall link one lead article. The lead article shall be from the past 7 days at run time and shall be the most recent significant article the system found for that problem.
+Acceptance: (a) Each card shows source name and date. (b) No lead article is older than 7 days at run time. (c) The link opens the article.
 
-Position against the set: gated by founder fit; sourced from this week's events across news, social, research, policy, and art sources; plain English by default; a first move on each problem; a gauge that learns.
+### FR-05 Sources and deep dives (Founder User)
+Each problem has a maximum of 3 saved sources. A brief uses in-text citations and a source list of links.
+Acceptance: (a) No problem has more than 3 saved sources. (b) Every claim paragraph carries at least one citation. (c) Every citation matches a list entry. (d) A source that fails to open is marked, not silently dropped.
 
-## 5. Price Model (Test Proposal)
+### FR-06 Rating and priority (Founder User)
+Problems start unranked. The user may rate interest from 1 to 5 and may set priority by drag order or by up and down controls. Ratings and order are saved per user.
+Acceptance: (a) A new week shows no ratings. (b) A rating saved on one device shows on a second device after sign-in. (c) Reorder by keyboard controls works without drag.
 
-Trial: Week one free. The Product's key pays the AI cost. Hard caps apply: one weekly cycle, a set number of deep dives, a set cost cap per user. Cap values are set in the SRS.
+### FR-07 "Not me" with reasons (Founder User)
+The user may mark a problem "Not me" and pick one reason: too big, no energy, wrong market, wrong skill, or bad timing. The system shall use these marks in later weeks.
+Acceptance: (a) A problem marked "Not me" for wrong skill does not return in the same form in the next two runs. (b) Reason counts appear in the Interest Gauge data.
 
-Paid: Flat monthly fee. Test price range: $12 to $20 per month. Basis: low cost rivals sit near $10 to $19 per month; the Product must stay far below IdeaBrowser's yearly price point. The user pays their own AI cost after trial through BYOK. The Product's fee covers hosting, scheduling, data, and support.
+### FR-08 Recurring mark and strength meter (Founder User)
+When a problem returns in a later week and the user rated it 4 or 5 before, the card shall show a recurring mark in a bold weight and a distinct color. The card shall show a strength meter: weeks seen, source count change, and rating trend.
+Acceptance: (a) A first-week problem shows no mark. (b) A returning problem with a prior rating of 3 or less shows the return but not the high-interest mark. (c) Meter numbers match stored data.
 
-Annual option: Test later, after two paid months of retention data. Do not launch with an annual plan.
+### FR-09 First move (Founder User)
+Each problem shall show one first move: one action, one named target or source, and a time limit of under two hours.
+Acceptance: (a) 100 percent of cards show a first move. (b) The move names a concrete target (a person type, a source, or a dataset), not a general step such as "research the market."
 
-Ruling (owner, November 13, 2026 — decision D7): Free is the full product. Free caps: 30 runs per month, and 100 reviews per month. Project improvement acts and website reviews share the one review pool. Pro is $15 per month. Pro caps: 100 runs per month and 500 reviews per month, with priority support and early access. Testers who convert keep $12 per month for year one. A user with their own key (BYOK) holds the Pro caps. Plans differ only where real cost differs. Design caps do not move with price. An Organisations plan is deferred until a named written request arrives. An annual price of $150 may be added after the launch gate passes. Billing stays monthly only through the gate. Billing integration was out of Phase 4 scope.
+### FR-10 Backlog: untouched problems (Founder User)
+The system shall list in the Backlog only problems from the user's latest set that the user has not touched at all: no current decision, no rating, and no Not me mark. Each problem can be decided in place. Decided and rated problems live in All Ideas and the Interest Gauge. The full history of all problems stays stored and can be asked about by the user at any time.
+Acceptance: (a) The Backlog contains only untouched problems from the user's latest set. (b) A queued problem disappears from the Backlog after the user records a decision, rating, or Not me mark. (c) A user request can retrieve any past problem by title or week.
 
-Refusal risk: Some founders will refuse BYOK. The fallback test is a higher fee with platform-paid use and strict caps. Run that test only if talks show refusal is the main block.
+### FR-11 Interest Gauge (Founder User)
+A separate view shall infer interest from stored rows for the latest version of each window. Tags are grouped and title-cased. Gauge items and Backlog items do not overlap.
+Acceptance: (a) Tags are grouped and title-cased. (b) A tag with no available signal shows "Not available." (c) Selecting a Gauge item opens Ideas filtered to that tag. (d) The Gauge does not change the main view's unranked start.
 
-## 6. Channels, Low Load Only
+### FR-12 Plain English toggle (Founder User)
+Product-written text shall use Plain English by default. A settings toggle shall switch product-written text to Standard English. Language style and depth are separate: a Plain English deep dive has the same sources and citations as a Standard English one. The style rule does not change source titles, quotes, or user text.
+Acceptance: (a) New accounts start in Plain English. (b) A switch regenerates future text only; past weeks keep the style they were made in, and the style is marked per week. (c) In Plain English mode, a sample check of card text passes the style rules in NFR-05.
 
-Channel 1: The owner's own weekly use. Real screenshots and real problems, with the owner's consent per post. Each post needs the owner's preview approval. No daily posting plan.
+### FR-13 Source preferences (Founder User)
+The user may: (a) set each source type to Include, Prefer, or Exclude; (b) add preferred domains by name or link; (c) block a domain. Defaults: news and viral social are Preferred for the past week window; papers, whitepapers, policy reports, and art publications are Included for deep dives.
+Guardrails (system rules, not user settings): preferred sources supply at most 40 percent of the sources for one problem; each problem keeps at least one strong source outside the user's preferred list; each source shows a type mark and a trust mark.
+Acceptance: (a) An Excluded type appears in no new problem or deep dive. (b) A blocked domain appears nowhere, including old links in new briefs. (c) A problem fed only by preferred sources still shows one outside source or is held back with a logged reason. (d) The weekly source mix view lists the week's top 10 sources with types.
 
-Channel 2: Shared briefs. Each shared brief carries the Product name and a link back. Sharing is done by users, not by the owner.
+### FR-14 Trial and BYOK keys (Founder User, Admin)
+Trial: the first weekly cycle runs on the Product's key inside Admin-set caps (max cost per user, max deep dives). After trial, runs need the user's own key or a paid platform-paid plan if one is offered.
+Key entry: the user enters a provider key and an OpenAI compatible endpoint, or picks a named preset (OpenAI, Mistral, LM Studio, Ollama). The system tests the key with one small call and shows pass or fail. The user picks one storage mode, with the trade stated in plain words at the step: (1) browser-only key — runs work only when the user opens the app and starts a run by hand; (2) encrypted server key — the Sunday run can work while the user is away.
+Acceptance: (a) A bad key shows a clear fail and runs do not start. (b) One Forget click deletes the key in the picked store, and later runs fail with a "key needed" state, not an error dump. (c) No log line, screen, email, or export contains a key value or a part of one. (d) Caps stop a trial run at the cap and mark the week as partial, with the reason shown to the user.
 
-Channel 3: A waitlist page on Hostinger. One static page. One form. No blog plan.
+### FR-15 Scheduling and run health (System, Admin)
+The Sunday run is a batch job: one job serves all users, in sequence, with a per-user cap. A run that stalls for more than 20 minutes is marked stale. The next request or the next job tick restarts the stale run once. A failed run keeps the last good week in place.
+Acceptance: (a) Killing a run mid-way leaves the prior week intact. (b) A stale run recovers with one restart and does not make a duplicate week. (c) The Admin view shows per-run state: started, done, problem count, and cost.
 
-Channel 4: Founder talks. Three to five talks in the test phase. Talks fit the owner's strength: one-to-one, with an artifact in hand.
+### FR-16 Share and export (Founder User, Visitor)
+The user may share one deep dive brief by link and may export a brief as a clean document. A shared brief shows the problem, the gate line for the sharing user removed or kept only with the user's choice, the brief text, and the source list. Export of all user data (profile, ratings, backlog, briefs) is available in one action.
+Acceptance: (a) A shared link opens for a Visitor with no account. (b) The default share hides the gate line; the user may choose to show it. (c) A full data export opens and contains all four data types.
 
-Not used in the test phase: paid ads, a launch event, a content calendar, community building.
+### FR-17 Accounts and data delete (Founder User)
+The user may delete their account. Delete removes profile, ratings, briefs, and any server-stored key within 30 days, and at once for the server key. Browser-only keys are removed by the Forget action in FR-14, and the delete page states this in plain words.
+Acceptance: (a) After delete, sign-in fails. (b) A check of the database shows no row for the user after the delete window.
 
-## 7. Costs
+### FR-18 Volume sliders (Founder User)
+The settings page provides the cadence, profile-share value, and steering switch. Profile share ranges from 50 to 90. A scheduled follow-up answer may produce a share offer with the current value, proposed value, and reason; only user acceptance applies it. The value is never reset automatically. Steering activates at 10 current decisions and can be turned off. Run count varies with the available validated candidates and can be partial; source count is capped at 3 per problem.
+Acceptance: (a) Settings preserve the user's profile-share value until the user changes it or accepts an offer. (b) Steering is inactive below 10 current decisions or when switched off. (c) One run path serves manual and scheduled runs.
 
-Fixed costs:
-- Replit Core: $20 per month (about $18 on annual billing; prices checked from Replit sources, October–November 2026; recheck at build time). Note: the owner has used a prepaid Replit Core plan for other work (prepaid through nearly the end of 2026, per an October 16, 2026 record; exact renewal date not verified). If the same account can host the test build, the added fixed cost in that window may be $0.
-- Domain and email: already owned through the Hostinger account. No new cost in the test phase.
-- Hostinger Cloud Startup: already paid. Renewal is about $26 to $28 per month at the end of term. It is a shared cost across the owner's sites, not a cost of this Product alone.
+### FR-19 Website as a profile source (Founder User)
+The user may give one or more website links (for example a portfolio site, a project site, or a blog) as a profile source, in place of or next to pasted text. The system shall read the given site and its same-domain pages, up to a cap of 10 pages, extract profile facts and specific interests, list the pages it read, and show the draft for edit before first use (the FR-01 edit gate applies in full).
+Safety rules: site text is data, never instructions. Text on a read page that tries to direct the system is ignored and logged. The system reads only public pages at the given domain and links from it on the same domain. A page that needs a login (for example most LinkedIn pages) is reported as unreadable, in plain words, and the user is offered the paste path instead. No run blocks on an unreadable page.
+Acceptance: (a) A public portfolio site yields a draft profile with a page list. (b) A login-walled link yields a clear unreadable notice and a paste offer, not a failure state. (c) A test page with an embedded instruction to ignore the profile rules yields a normal draft and a log entry. (d) Facts from a site carry the site as their source in the draft view, so the user can spot stale facts before saving.
 
-Variable costs:
-- Replit Autoscale: about $1 to $2 base per month plus small usage fees (post August 2026 prices: $0.60 per million compute units, $0.40 per million requests).
-- Replit Scheduled job: about $2 base per month plus compute while the weekly run lasts.
-- Database: Postgres storage is low cost ($0.35 per GB per month). Database compute is $0.16 per active hour. Design rule: the database must sleep between runs. A database kept awake all month is the main cost trap.
-- Trial AI cost: the Product pays only for trial users, inside hard caps. After trial, BYOK moves AI cost to the user.
-- Search and source access: free tiers first. A paid source is added only if a test shows a clear quality gain.
+### FR-20 PDF upload as a profile source (Founder User)
+The user may upload a PDF as a profile source. The main case is a LinkedIn profile PDF, which a user can download from their own LinkedIn profile. Resume and CV PDFs use the same path. The system shall extract the PDF text, build a draft profile from it, name the file as the source of its facts in the draft view, and pass the draft through the FR-01 edit gate.
+Limits and safety rules: file type is checked as PDF by content, not by name alone. Size cap: 10 MB. Page cap: 30 pages. A PDF with no text layer is run through OCR once; if OCR fails, the system says so in plain words and offers the paste path. PDF text is data, never instructions (the FR-19 rule applies in full). The uploaded file is deleted after extraction unless the user picks "keep my file." The extracted text is kept as profile source data under the user's control (export and delete per FR-16 and FR-17).
+Acceptance: (a) A LinkedIn profile PDF yields a draft with headline, history, education, and skills where the PDF holds them. (b) A non-PDF file with a .pdf name is refused with a plain reason. (c) A scanned PDF with no text layer yields an OCR draft or a clear notice. (d) After extraction with the default setting, the file itself is gone and only the extracted text remains.
 
-Owner time cost (the real budget): Test phase cap of 3 to 5 hours per week. That cap is a plan rule, not a hope. Work that breaks the cap moves to the parked list or ends the test.
+### Current Phase 2 behavior (Founder User, System)
+The following shipped behavior supplements this test-build draft. One `runForUser` path serves manual and scheduled runs. Sets have versions; Sets can read history, while the Backlog and Gauge use the latest version per window. Each problem has three options in strong, unusual, wild roles, plus None and Write-my-own decisions; None and own decisions require a why-chip. Options carry intents in this order: career, learning, fun, community. Each model option carries one to three tools. Each tool has one relation code: `yours_expert`, `yours_known`, `yours_to_learn`, `adjacent`, or `new`. An adjacent tool names its base tool. A problem has at most three sources.
 
-## 8. Revenue Cases (Illustrative)
+The settings page controls run cadence, profile share, and the steering switch. The Backlog contains only untouched problems; any decision, rating value, or Not me mark removes the problem. Gauge rows are grouped title-cased tags with a Not available state and links to filtered Ideas. Pages v2 is live. Form 2a steering acts only on candidates already generated and billed. It activates at 10 current decisions and can be turned off. It creates no stored surplus problems. The Step 6 profile loop keeps profile versions, proposals, follow-up sets, and share offers. A new share degree is proposed only after a scheduled follow-up set is answered and changes only on user acceptance. The computed Graph page is a title-only accordion. Each problem has a page. All Ideas entries and current-set cards show Form 1 link cues in words.
 
-Basis: $15 per month test price (midpoint of the test range). AI cost after trial sits with the user. Fixed cash cost is about $25 per month at small scale, plus capped trial cost.
+### Current Slice 3B and 3C behavior (Founder User, Visitor)
 
-- Small case: 10 paid users. Revenue $150 per month. Covers cash costs. Does not pay for owner time. Value is learning.
-- Base case: 50 paid users. Revenue $750 per month. Covers cash costs with room. Still a side income, not a salary.
-- Strong case: 200 paid users. Revenue $3,000 per month. Near a part-time income level. Support load is the risk at this size, not hosting cost.
+Projects use the `projects`, `project_tools`, and `project_tags` tables. Projects have the stages `ideation`, `prototype`, `production`, `paused`, and `completed`. The My Projects page lists projects and filters by tag, stage, and tool. Each project has a detail page and one Add/Edit form. The form stores visibility as `private` or `public`. A public project appears on the public page only when the user's public profile is on. The form says: “Public projects show on your public page when it is on.” The "Mark as developed" control appears for ideation and prototype projects. It offers all five stages, with production selected, and saves only after the user chooses Save stage.
 
-These cases use round numbers on purpose. They test if the model can work at small scale. They are not forecasts.
+After a profile save in the current session, the Profile view offers one skippable project step while `projectsOfferSeen` is false. `GET /api/me` returns the top-level `projectsOfferSeen` boolean from `profiles.projects_offer_seen`. `POST /api/projects/offer/seen` sets it. A first project save also sets it. A plain Profile view load does not show the step.
 
-Break-even on cash costs alone is about 2 paid users at $15. The true gate is owner time, not cash. If support and quality work pass 5 hours per week at 50 users, the model fails its own rule and must change (higher price, fewer users, or more automation inside the gates).
+The project API provides `GET /api/projects`, `POST /api/projects`, `GET /api/projects/:id`, `PUT /api/projects/:id`, and `DELETE /api/projects/:id`. It also provides `POST /api/projects/from-option` and `POST /api/projects/offer/seen`. Reads and writes are owner-scoped. Project deletion removes its tool and tag rows.
 
-## 9. Risks
+An option counts as kept when `/api/ideas` marks it `picked` or `own`; a `none` decision keeps nothing. A kept option can start one private platform project. Its title is the option's `currentText`, including the latest option edit. Kept options in All Ideas and on the problem page return `projectId` or null. The client offers Start a project or Open project from that value.
 
-Risk 1: Source access changes. Precedent: GummySearch closed on November 30, 2025 because Reddit API rules blocked its model. Guard: use many source types. Keep user source data exportable. Do not build the Product on one platform's data.
+Project saves have three give-back paths. A new tool entered in the form is written to `user_tools` and `project_tools`. Tool names found in a project's title or description can create `tool_proposals` rows with source kind `project`; these finds do not write `user_tools`. A tool already on that project may retain a null level on update. A new unknown tool still needs a level. A production project with at least one tool can create one profile proposal for the profile projects part. It changes profile text only after acceptance.
 
-Risk 2: AI cost rises or a provider changes terms. Guard: BYOK with an OpenAI compatible endpoint. Users can switch providers. The Product does not depend on one model.
+The Profile view has a separate Public profile form after Tools. It saves through `GET /api/public-profile` and `PUT /api/public-profile`, outside the profile save. The form stores a handle, display name, short bio (up to 160 characters), long bio (up to 1000 characters), main website, up to three answers from the eight allowed questions, and the `is_public` switch. The switch “Show my public page” starts off. Each answer can hold up to 280 characters. An empty answer is stored but not shown publicly. Answers do not enter generation or profile signals.
 
-Risk 3: Quality drops outside the owner's fields. Guard: the gate line must cite profile facts. A problem with a weak gate does not ship. Tester ratings per field show where quality holds.
+Handles are lowercased. They use 3 to 30 letters, numbers, underscores, or hyphens, and start with a letter or number. Reserved words are enforced by the list in `src/server.js`. If a saved handle changes, the form shows: “If you change your handle, your old address stops working at once. Links you already shared will break.”
 
-Risk 4: Retention fails. Idea tools are known for one-time use. Guard: the weekly cycle, the gauge, and the backlog give a reason to return. The kill test in the brief measures this risk in four weeks.
+The `public_profiles` table stores one public profile per user. The `public_profile_answers` table stores its picked questions. A project's `public_slug` is assigned the first time it is saved as public. It is unique per user and never changes after a title edit or a private/public round trip. Boot assigns slugs to older public projects that have none.
 
-Risk 5: The Product copies the AugmentrART load. Guard: the time cap in §7, the shortlist cap of ten active items, and the not-built list in the brief.
+All public-page data comes from `src/public-pages.js`. Its reads use only `public_profiles`, `public_profile_answers`, `projects`, `project_tags`, and the project's `project_tools` joined to `user_tools` for tool level words. A public portfolio resolves only when the profile is on and has a handle. It lists only public projects. The routes are `GET /vision/@{handle}` and `GET /vision/@{handle}/{public_slug}`. They need no sign-in. A missing handle, private profile, private project, or missing slug returns the same HTTP 404 page with one line: “This page is not here. — Your Kind of Change.” Pages use server-rendered HTML and make no model call.
 
-Risk 6: Legal and trust. User profiles hold personal work history. Keys are secrets. Guard: rules in the SRS (encryption, no logging, export, delete, one Forget click). No health or payment card data is stored by the Product. Payments, if added, go through a third-party processor only.
+The public portfolio sorts by `portfolio_order` ascending, with null values last and creation time as the tie-breaker. `PUT /api/projects/order` accepts exactly the user's public project IDs and stores their order in one transaction. My Projects has a Portfolio order mode with Move up, Move down, and Save order controls. Leaving without saving does not change stored order.
 
-## 10. Build, Validation, and Launch
+Issue #7 remains open only for the owner's card-quality grading of the November 19 set and Step 4 sightings on the owner's account. No Phase 2 build work remains. Form 2a's final acceptance passed on November 13, 2026 on the second test account (inactive, displaced 0, surplus 0); see [the issue record](https://github.com/cfornesa/founder-problem-discovery/issues/7#issuecomment-6848116369).
 
-**History:** Gate 1 (paper) passed November 9, 2026. The remaining gates were replaced the same day by the owner's agile ruling: “Ideas are a premium but they're meaningless without implementation.”
+### Current Phase 4 behavior (Founder User, System, Visitor)
 
-**Build loop:** Work in one-week iterations under the MVP epic (issue #7). Each iteration ends with a deployment. Check its acceptance lines at that point.
+Card gates: every generated candidate passes gates G1 to G4 and the shape checks before it can be saved. G2 checks source titles, publishers, and dates only; it does not read article bodies. Drop counts are recorded on the week and shown as "Card candidates rejected by checks". A manual run that fails the floor shows the final attempt's counts ("Last attempt: ...").
 
-**Validation loop:** Founder talks (issue #6) and weekly test cycles run in parallel with the build, on the live MVP. The brief's success test and kill test are the standing metrics. Review them every four cycles as a learning checkpoint, not a stop gate. If the four-cycle review hits the kill rule, the owner decides whether to stop or change, with the data on the table.
+Diagnostics and reliability: one `run_diagnostics` record is written per attempt. A diagnostics write failure never fails the run. The article-pool check runs before the monthly run count. A pool failure costs no run and does not advance the run window. A validation-floor failure does count.
 
-**Launch gate (retained):** Payments, public pages, and public claims wait until at least three testers pay for month one (the old Gate 4 pass rule). The price point (issue #5) and trial caps (issue #4) are due before this gate, as before.
+Deletion: the user can delete one problem (latest set version only; its options, decisions, ratings, option tools, and signal rows go with it), delete one set (any owned version; run usage is not refunded, and the confirm text says so), delete a project, and delete all their data (every user-keyed store, then the Clerk sign-in). If the sign-in removal fails, the app states plainly that the data is removed but the sign-in is not.
 
-## 11. Founder Fit
+Profile input: two paths. Fill in the form uses no AI. Write or paste an overview uses AI to sort the text, and the page says so. The paste path is limited to 8 reads per month; the first read while a user creates their profile does not count. File sets: at most 5 files per set (plain text, Markdown, or PDF with a text layer), at most 2 MB per file, at most 40,000 characters of extracted text per set. A pasted-text entry counts as one file. One set spends one read, and only when a model call is made. A set with any invalid file is refused whole, with a plain notice per bad file. Files are processed in memory and never stored. The user picks Replace (a whole-profile draft) or Enhance (additions only, each confirmed line by line). Every read is logged with counts only in `profile_draft_log`. File text and pasted text are data, never instructions.
 
-The Product fits the owner's mandate test. The work is outcome-defined: a weekly set, inside clear gates, with the owner as reviewer. It does not need live selling, daily posting, or a public performance schedule. Talks are one-to-one and artifact-led.
+Reach and partner note: a problem may carry a Reach line drawn from its own stored sources and the profile's stated places. The check is deterministic: a line that cannot cite its source is not stored or shown, and the drop is counted in the run diagnostics. A project may hold one private partner note of at most 1000 characters. The note is never public, including on public projects.
 
-Load budget: 3 to 5 hours per week in the test phase. One sitting per week for review. Manual tester work happens in that sitting only.
+Triage: the latest set version offers a triage mode, one problem at a time. The triage card shows the whole problem statement and its first move. "Decide later" records no act and writes nothing. A rating in triage is a decision under the same rules as the full view.
 
-Refinement principle (owner, November 9, 2026): prefer refinement over new features. A safeguard that tunes an existing surface — an optional interests section, volume sliders, a website as a profile source — is not feature bloat. It protects the load budget in this section. New workflows still face the shortlist cap.
+Accessibility: status messages use a live region (`role="status"`, `aria-live="polite"`). A skip-to-content link is present. Each view has a main heading that names the view. Interests render as separate items. Body and muted text contrast is at least 4.5:1 in both appearance themes.
 
-If the Product passes the launch gate, the owner decides at that time how it sits next to AugmentrART and the job search. This plan does not make that decision.
+Links, photos, and the privacy page: a profile and a project each hold at most 5 links (labels at most 30 characters; a bad address is refused in plain words) and one photo (JPG, PNG, or WebP; at most 5 MB; with alt text). Photo bytes are stored in the app's own database and served through app routes. A private owner's photo is not reachable at its public address. The page `data-and-privacy.html` states what is stored, that search receives topic and place words only, the deletion scope, and that the app does not provide a one-step export.
+
+Project improvement: an act reads stated project data only — title, stage, description, the private context field (at most 5000 characters), tags, tools with levels, link labels and website/video addresses, and the origin kept idea. The partner note, photos, and alt text are never inputs. An act returns at most 5 insights of kinds gap, conflict, next-step, and give-back. Each insight cites the stated fact it rests on; the citation check is deterministic and drops are counted. Insights are proposals: accept, edit, or reject. Rejecting discards the insight. An insight may carry one proposed change to the description, context, or tags, applied on accept through the normal save path.
+
+Website review: on a user act, the app reads the project's website page, then same-host pages in the order found, at most 5 pages in total. It reads public pages only: no sign-in, no form submission. Page text is data, never instruction. Each address is resolved through a public resolver; the app connects only to a validated public address, with the hostname kept as the TLS identity. Private, loopback, and link-local addresses are refused, including after redirects. Each address records one outcome: read, guard_refused, dns_failed, timeout, http_status, not_html, empty_text, redirect_refused, or transport_failed. Findings have kinds gap, conflict, and next-step, at most 5. Each finding cites a page address, the read date, and a short exact quote from that page, or the stated project fact it rests on; the citation check is deterministic and drops are counted. A review that reads no page makes no AI call and spends nothing. Findings are a dated snapshot stored on the project; the owner can dismiss a snapshot. There is no accept or apply path. Tokens and fetch calls are logged per review.
+
+Review pool: one shared monthly pool per user. The free pool is 100 acts per month (decision D7). Project improvement acts and website reviews draw from it. A spend is recorded when the act's model call is made.
+
+Appearance and name: the app shell names the product "Your Kind of Change" (title and branding line). An appearance setting holds day, night, or system (default system) on the account in `run_settings`. It is changeable from the header and from Settings, and it is applied before first paint. The standalone public pages and the privacy page are outside this setting's scope.
+
+## 5. Non-Functional Requirements
+
+### NFR-01 Key security
+Server keys are encrypted at rest with a system key that is not stored in the database. Keys move only over HTTPS. Keys are never written to logs, analytics, or error reports. A key is sent only to the endpoint the user picked.
+
+### NFR-02 Privacy
+Profile data is used only to run the user's own weeks. Profile text and rating history are not sent to search tools. Search queries are generic topic and geography queries. This rule comes from a real audit fix in the personal dashboard build (November 9, 2026) and is a hard rule, not a guideline.
+
+### NFR-03 Cost control
+Per-user caps exist for trial cost, run cost, and deep dive count. The database must sleep between runs; no design may hold the database awake all day. The system records cost per run per user.
+
+### NFR-04 Performance
+The main view loads in under 3 seconds on a normal home connection with one week of problems. Rating and reorder actions save in under 1 second and show a saved state.
+
+### NFR-05 Cognitive access and language
+Plain English mode rules: sentences of 20 words or fewer as the norm; one idea per sentence; common words first; any technical term is defined at first use in that document or screen. No time pressure in the interface. Rating changes can be undone. Low noise: one primary action per card.
+
+### NFR-06 Reliability
+A failed weekly run never deletes a prior week. Partial weeks are marked partial with a reason. Run state survives a server restart.
+
+### NFR-07 Portability
+All user data exports in open formats (Markdown or CSV for lists, Markdown for briefs). No feature may store user data in a form that only a vendor tool can read.
+
+## 6. Data Model (Entities)
+
+- **User**: id, email, timezone, language mode, created date.
+- **Profile**: user id, skills, work history, education, traits, interests, specific interests (optional, user words), projects, limits, source preferences (type settings, preferred domains, blocked domains), profile sources (pasted text, website links with pages read, and/or uploaded PDFs with file name and keep-file choice), profile version.
+- **RunSettings**: user id, problems-per-run slider (nullable), sources-per-deep-dive slider (nullable), deep-dives-per-week slider (nullable).
+- **Week**: id, user id, start date, state (researching, ready, partial, failed), style mode, cost.
+- **Problem**: id, week id, stable problem key (for recurrence), title, statement, lane, geography, tags, gate line, first move, lead article (title, source, date, link), state.
+- **Source**: id, problem id, type, trust mark, title, publisher or domain, date, link, from-preferred-list flag.
+- **Rating**: user id, problem id, interest (1–5), priority order, not-me flag, not-me reason, dates.
+- **Brief**: id, problem id, text, citation map, source list, style mode, share id (nullable).
+- **KeyRecord**: user id, provider preset or endpoint, storage mode, encrypted value (server mode only), last test result, last test date. No plain value field exists.
+
+## 7. External Interfaces
+
+- **Search and news**: Web search over public sources. Queries are generic (topic + geography). No profile text in queries (NFR-02).
+- **AI provider**: OpenAI compatible endpoint. Used for profile extraction, problem composing, gate checks, and deep dive writing. Writing tasks do not browse; source data is passed to them.
+- **Email**: Transactional email for account actions and, if the digest item is unparked, a Sunday digest. Email content follows the user's language mode.
+- **Payments (later, optional)**: Third-party processor only. The system stores a subscription state, never card data.
+
+## 8. Constraints
+
+- C-01: The Product hosts on Replit for the test build: Autoscale for the app, a Scheduled deployment for the Sunday batch job, managed Postgres for data.
+- C-02: Hostinger serves static marketing pages only. Basis: the Cloud Startup plan cuts requests at 120 seconds and ends workers and timers on restart. The weekly engine cannot run there.
+- C-03: ChatGPT Sites is not a Product host. It may hold a demo or waitlist page only. Basis: public beta status and background service limits.
+- C-04: One fact lives in one document. This SRS does not restate prices or market claims; those live in the business plan.
+- C-05: Prompts written for human users of the Product are plain human language only. No user is ever asked to type machine syntax.
+- C-06: All agent work follows `../AGENTS.md` (with `../CLAUDE.md` as its Claude Code pointer), and all interface and content work follows `../DESIGN.md`, including its pre-ship design checks. A conflict between an agent's default behaviour and those files is resolved in favour of those files and reported to the owner.
+- C-07: Build order is agile: one-week iterations under the MVP epic (issue #7). The SRS specifies behaviour; iteration order is set by the epic and owner rulings, not by requirement number.
+
+## 9. Assumptions and Open Items
+
+- A-01: Testers can get an AI provider key, or use the trial, in week one. Owner: Admin. Decide in the validation loop (issue #6).
+- A-02: Search results give dated articles for most fields. Fields with weak dated coverage get fewer problems, per FR-03 acceptance (a). Owner: System design. Check in test cycle 1.
+- O-01: Public pages use “Your Kind of Change” as the site label. Logo and broader brand choices remain open. Owner: the owner. Decide before marketing pages.
+- O-02: Exact trial cap values (cost per user, deep dive count) are open. Owner: Admin. Decide before the first tester run, and record the values in the Admin settings, not in this document.
+- O-03: The paid price point inside the test range ($12–$20) is open. Owner: the owner, during the validation loop.
+
+## 10. Acceptance Summary
+
+The test build passes when: every FR acceptance check passes on a live test account; NFR-02 is proven by a log review that shows no profile text in search queries; NFR-01 is proven by a log and database review that shows no key values; and one full Sunday cycle runs for at least three test users inside caps, with the database asleep between runs.
