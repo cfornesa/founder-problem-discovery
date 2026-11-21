@@ -34,6 +34,7 @@ async function runCase(stageDFailure, { pairingFailure = false } = {}) {
   ];
   let stageBAttempts = 0;
   let stageDAttempts = 0;
+  const stageDInputCounts = [];
   const repairPayloads = [];
   const failures = [];
   const result = await runStagedGeneration({
@@ -50,6 +51,7 @@ async function runCase(stageDFailure, { pairingFailure = false } = {}) {
       }
       stageDAttempts += 1;
       const payload = JSON.parse(user);
+      stageDInputCounts.push(payload.candidates.length);
       if (payload.repair) repairPayloads.push(payload.repair);
       if (stageDAttempts === 1 && stageDFailure) return { value: stageDFailure(candidates), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 }, finishReason: 'stop' };
       return { value: cardsFor(payload.candidates), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 500 }, finishReason: 'stop' };
@@ -57,7 +59,13 @@ async function runCase(stageDFailure, { pairingFailure = false } = {}) {
     writeStageFailure: async (row) => failures.push(row),
   });
   assert.equal(result.stages.B.candidates.length, STAGE_D_LIMIT);
+  assert.equal(result.stages.C.length, STAGE_D_LIMIT);
+  assert.equal(result.stages.CDiagnostics.candidatesIn, STAGE_D_LIMIT);
+  assert.equal(result.stages.CDiagnostics.eligible, STAGE_D_LIMIT);
+  assert.deepEqual(result.stages.CDiagnostics.dropCounts, {});
+  assert.ok(result.stages.C.every((item) => item.scores.pairing === 1 && item.sendToStageD === true));
   assert.equal(result.stages.D.cards.length, STAGE_D_LIMIT);
+  assert.ok(stageDInputCounts.every((count) => count === STAGE_D_LIMIT));
   assert.equal(result.stages.D.attempts, stageDFailure ? 2 : 1);
   assert.equal(result.candidates.length, STAGE_D_LIMIT);
   assert.ok(result.candidates.every((item) => item.candidate.options.length === 3));
@@ -73,7 +81,7 @@ async function runCase(stageDFailure, { pairingFailure = false } = {}) {
 const coverage = await runCase((items) => ({ cards: cardsFor(items).cards.slice(1) }), { pairingFailure: true });
 assert.match(coverage.repairPayloads.find((text) => text.includes('candidate coverage')), /candidate-1/);
 assert.equal(coverage.failures.length, 2);
-console.log('PASS Stage B pairing repair and Stage D coverage repair: 12 candidates, contract-valid result.');
+console.log('PASS Stage B pairing repair and Stage D coverage repair: 12 Stage B candidates scored and eligible, contract-valid result.');
 
 const roles = await runCase((items) => {
   const reply = cardsFor(items);
@@ -88,3 +96,24 @@ const empty = await runCase(() => ({ cards: [] }));
 assert.match(empty.repairPayloads[0], /candidate-1/);
 assert.equal(empty.failures[0].errorCode, 'STAGE_D_PARSE_CANDIDATE_COVERAGE');
 console.log('PASS empty Stage D reply is rejected and repaired: 12 candidates, contract-valid result.');
+
+const unmatchedCandidates = candidates.map((item) => ({ ...item, pairing: { ...item.pairing,
+  whoWords: ['not-in-any-source'], blockerWords: ['also-not-in-any-source'] } }));
+let unmatchedStageDInput = null;
+const unmatched = await runStagedGeneration({
+  profileShare: 50, payload: { sourceCount: articles.length }, articles,
+  profile: { facts: ['Founder knows clinics', 'Founder builds tools'] },
+  checks: {}, borderline: () => false,
+  callModel: async (system, user) => {
+    if (system.startsWith('Return JSON only: {candidates:')) return { value: { candidates: unmatchedCandidates } };
+    unmatchedStageDInput = JSON.parse(user).candidates.length;
+    return { value: { cards: [] } };
+  },
+  writeStageFailure: async () => assert.fail('valid empty coverage for zero eligible candidates must not record a parse failure'),
+});
+assert.equal(unmatched.stages.CDiagnostics.candidatesIn, STAGE_D_LIMIT);
+assert.equal(unmatched.stages.CDiagnostics.eligible, 0);
+assert.equal(unmatched.stages.CDiagnostics.dropCounts.scoring_ineligible, STAGE_D_LIMIT);
+assert.equal(unmatched.stages.CDiagnostics.dropCounts.no_pairing_source_match, STAGE_D_LIMIT);
+assert.equal(unmatchedStageDInput, 0);
+console.log('PASS scoring exclusion diagnostics: 12 candidates in, zero eligible, named source-match drops.');
