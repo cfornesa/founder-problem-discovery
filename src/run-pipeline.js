@@ -9,7 +9,8 @@ export const STAGE_D_LIMIT = 12;
 export const STAGE_E_BORDERLINE_MIN = 0;
 export const STAGE_E_BORDERLINE_MAX = 0.5;
 
-function stageBRepair(cause) {
+function stageBRepair(cause, missingPairings = []) {
+  if (cause === 'missing_pairing') return `The prior reply omitted pairings for these candidates: ${JSON.stringify(missingPairings)}. Return the complete candidates object and include a complete pairing {leadSource, sources, whoWords, blockerWords} for every candidate. leadSource must be an integer in sources; sources must contain 1–3 valid supplied-source indexes. Check every candidate before returning.`;
   if (cause === 'invalid_pairing') return 'The prior reply failed pairing validation. For every candidate, set pairing.leadSource to an integer index present in pairing.sources; include 1–3 valid source indexes from the supplied sources. Check every candidate before returning the full set.';
   return `The prior reply failed Stage B validation (${cause}). Correct that contract error and return the complete candidates object.`;
 }
@@ -188,10 +189,11 @@ export async function generateStageBCandidates({ profileShare, payload, articles
   const system = stageBPrompt(profileShare, payload?.userSeed);
   const user = JSON.stringify(payload);
   let lastCause = null;
+  let lastMissingPairings = [];
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     let response;
     try {
-      response = await callModel(system, attempt > 1 ? JSON.stringify({ ...payload, repair: stageBRepair(lastCause) }) : user, { maxTokens: STAGE_B_MAX_TOKENS });
+      response = await callModel(system, attempt > 1 ? JSON.stringify({ ...payload, repair: stageBRepair(lastCause, lastMissingPairings) }) : user, { maxTokens: STAGE_B_MAX_TOKENS });
       const candidates = parseStageBReply(response.value, articles);
       return { candidates, response, attempts: attempt };
     } catch (error) {
@@ -199,6 +201,7 @@ export async function generateStageBCandidates({ profileShare, payload, articles
       if (!parseFailure) throw error;
       const cause = error?.code === 'STAGE_B_PARSE' ? error.cause : 'invalid_json';
       lastCause = cause;
+      lastMissingPairings = error?.missingPairings || [];
       const causeCode = String(cause || 'invalid_json').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase().slice(0, 40);
       await writeStageFailure({
         stage: 'candidates', attempt, articles: articles.length, candidates: 0, valid: 0,
@@ -226,6 +229,15 @@ export function stageBPrompt(profileShare, userSeed = null) {
 export function parseStageBReply(value, articles) {
   if (!value || !Array.isArray(value.candidates)) throw stageBParseError('missing_candidates');
   if (new Set(value.candidates.map((candidate) => String(candidate?.id || '').trim())).size !== value.candidates.length) throw stageBParseError('duplicate_candidate_id');
+  const missingPairings = value.candidates.flatMap((candidate, index) =>
+    !candidate?.pairing || typeof candidate.pairing !== 'object' || Array.isArray(candidate.pairing)
+      ? [{ index, id: String(candidate?.id || '').trim() || null }]
+      : []);
+  if (missingPairings.length) {
+    const error = stageBParseError('missing_pairing');
+    error.missingPairings = missingPairings;
+    throw error;
+  }
   const candidates = value.candidates.map((raw) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw stageBParseError('candidate_not_object');
     const pairing = raw.pairing;
