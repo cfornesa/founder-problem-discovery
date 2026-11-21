@@ -1223,17 +1223,21 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       + (generated.stages.E.response?.costUsd || 0);
     progress.callsUsed = runBudget.callsUsed;
     progress.costUsd = totalCostUsd;
-    for (const [stage, detail] of [
-      ['candidates', generated.stages.B.response],
-      ['scoring', null],
-      ['options', generated.stages.D.response],
-      ['support', generated.stages.E.response],
+    for (const { stage, detail, candidates, valid, dropCounts = {} } of [
+      { stage: 'candidates', detail: generated.stages.B.response,
+        candidates: generated.stages.B.candidates.length, valid: generated.stages.B.candidates.length },
+      { stage: 'scoring', detail: null, candidates: generated.stages.CDiagnostics.candidatesIn,
+        valid: generated.stages.CDiagnostics.eligible, dropCounts: generated.stages.CDiagnostics.dropCounts },
+      { stage: 'options', detail: generated.stages.D.response,
+        candidates: generated.stages.D.scoredCandidates.length, valid: generated.stages.D.cards.length,
+        dropCounts: generated.stages.D.dropCounts },
+      { stage: 'support', detail: generated.stages.E.response,
+        candidates: generated.stages.D.cards.length, valid: generated.stages.E.candidates.length },
     ]) {
       const isJudgeFailure = stage === 'support' && generated.stages.E.error;
       await writeRunDiagnostic(pool, {
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: stage === 'candidates' ? generated.stages.B.attempts : stage === 'options' ? generated.stages.D.attempts : 1,
-        articles: articles.length, candidates: stage === 'candidates' ? generated.stages.B.candidates.length : generated.candidates.length,
-        valid: generated.candidates.length, dropCounts: {}, outcome: isJudgeFailure ? 'instrument_error' : 'stage_completed',
+        articles: articles.length, candidates, valid, dropCounts, outcome: isJudgeFailure ? 'instrument_error' : 'stage_completed',
         searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
         replyKeys: detail?.value && typeof detail.value === 'object' ? Object.keys(detail.value) : [], replyChars: detail?.replyChars || 0,
         stage, failureClass: isJudgeFailure ? 'instrument' : 'none', errorClass: isJudgeFailure ? generated.stages.E.error?.name || 'Error' : null,
