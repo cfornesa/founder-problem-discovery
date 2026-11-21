@@ -7,6 +7,54 @@ This log is the repo-checkable record for the combined line of work. Prompt A fo
 
 Common basis for C-002 to C-017: the Step 1 coherence map (25 journal FRs and 7 NFRs, each placed once) and the owner's ruling reply of 20 Nov 2026 in the Prompt A conversation, which opened: "Step 1 is accepted. The map is complete: 25 FRs and 7 NFRs, each once." Every entry below stays under C-001: the fold is a TEST CLAIM. No entry proves cross-use, retention, synergy payers, or any combined price. No entry authorises code, a new repo, a host move, or a change to the #92 proving sitting. Owner quotes are exact. Where an entry says "per" another, the owner's words are given in that other entry.
 
+**Entries C-019 to C-023: Prompt B architecture rulings (20 Nov 2026, owner).** Decision units D-C1 to D-C5, in the order D-C1 = C-019 to D-C5 = C-023. Common basis: the Prompt B plan (decision units D-C1 to D-C5) and the owner's reply, which opened: "The plan is accepted as presented. My rulings:". Each entry stays under C-001: the fold is a TEST CLAIM. No entry proves cross-use, retention, synergy payers, or the $15 price. No entry authorises code, issue creation, a host move, or a change to the #92 proving sitting. The full design is in `architecture-amendment.md`.
+
+## C-023 — D-C5 Host fit boundary: seven seams (20 Nov 2026, owner)
+
+Ruling (owner): "D-C5: Choice 1. The seven seams, proven by the export/import/diff test and the swap-by-config check. Image storage stays a named finding for the fit test and the issue pass; it is not decided here."
+
+- Meaning: the store exports in full and the host stays replaceable. The seams are: export, database, scheduler, MCP, image storage, secrets, and no host-only service in a code path.
+- Impacts: the host ruling, set by a separate graded fit test before the first outside payer, never needs a rebuild. Image storage has no home yet and is not decided.
+- Choices: the seven seams / rely on host export tools only / pick the host now. Ruling: the seven seams. Host export tools lost because they depend on the vendor. Picking the host now lost because it pre-empts the graded fit test.
+- What would change it: the host fit test naming a host that forces a database or transport the seams do not cover.
+
+## C-022 — D-C4 Gated value and free tier: gate at source connection and portfolio switch-on (20 Nov 2026, owner)
+
+Ruling (owner): "D-C4: Choice 1. The gate sits at connecting a source or an assistant, and at switching on the entry portfolio." Sub-ruling: "the free manual-entry trial count is 10. A free user may create up to 10 entries by hand in the review queue, at no model cost. The entry portfolio stays gated, so trial entries cannot be shown on the public surface without the paid act. Cost-model v2 states the nightly pool count and cap values before any build, as recorded in C-009."
+
+- Meaning: the free core stays as ruled in C-013. The paid act is connecting a source or an assistant, or switching on the entry portfolio. A free user can write up to 10 entries by hand with no model call.
+- Impacts: trial entries never reach the public surface without the paid act. The nightly pool is its own pool (C-009), its calls route through `callForUser`, and a BYOK user's nightly calls route to the key (C-014). The nightly count and cap values come from cost-model v2.
+- Choices: gate at source connection and portfolio switch-on, with a free manual trial / gate the whole entry feature / make drafting free and gate only the portfolio. Ruling: the first. Gating the whole feature lost because it hides the value from the retention test. Free drafting lost because it gives away the pool that costs money.
+- What would change it: a failed retention or price test (synthesis §8, tests 2 and 3), or cost-model v2 showing the nightly pool is not material.
+
+## C-021 — D-C3 Public portfolio surface and the loop shape (20 Nov 2026, owner)
+
+Ruling (owner): "D-C3: Choice 1. Extend the existing public surface; the five views map as sections, as tabled. The loop paragraph stands as written — it is the loop shape statement, and it releases the #90 hold on the loop-shape gate; #90 stays gated on O5 to O9. Home-page copy must not state the loop as proven." Sub-ruling: "milestones get their own small table. Entries stay purely dated work."
+
+- Meaning: one public, read-only surface per user, extended from the existing `/vision/@{handle}` page. Feed, Calendar, Milestones, Resume, and Methodology are sections on it. Milestones have their own table.
+- Loop shape (the paragraph the owner ruled; text in `architecture-amendment.md` §1): context in, entries drafted and approved, profile updated by approved diffs, problems out, portfolio surface.
+- Impacts: the hold in C-018 is released on the loop-shape gate only. Issue #90 stays gated on registry items O5 to O9. Home-page copy states the loop as a test claim, never as proven. A stealth user is protected by default-off, the publish gate, and a fixed public read list.
+- Choices: extend the existing surface / build a second public surface / show approved entries with no separate publish step. Ruling: extend. A second surface lost because it doubles the privacy surface. Skipping the publish step lost because it contradicts C-004.
+- What would change it: a leak test on the public read list, or an accessibility finding on the Day default (C-005).
+
+## C-020 — D-C2 Writer classes: one entry door, two faces, three tiers (20 Nov 2026, owner)
+
+Ruling (owner): "D-C2: Choice 1. Two writer classes, one entry door with two faces, tiers enforced in the tool handler. The MCP server mounts in the same app process on the same store; it is not a separate service. If the host fit test shows the host cannot run an MCP transport, that returns as a ruling question, as you stated."
+
+- Meaning: the run engine keeps its writes. Entries are written only through the entry door, whose two faces are the in-app review queue and the MCP server. The restricted, `resume`, and full tiers are checked in the handler.
+- Impacts: no scheduler-held credential can publish or delete. The MCP server adds a route group, not a service. No writer bypasses the store contract.
+- Choices: two classes with one entry door / one door for everything / MCP only. Ruling: the first. One door lost per C-007. MCP only lost per C-008.
+- What would change it: a finding that the two writers corrupt each other's records (C-007), the `resume` tier reaching beyond published entries (C-003), or the host fit test showing no MCP transport (returns as a ruling question).
+
+## C-019 — D-C1 Single store (20 Nov 2026, owner)
+
+Ruling (owner): "D-C1: Choice 1. One store, additive tables, profile proposals as the only bridge from entries to the profile. The tag backfill is one-time and idempotent, as stated."
+
+- Meaning: entries, links, media, resume versions, the tag list, milestones, and nightly-run records live in the existing store as additive tables. Entries change the profile only through a proposal the user accepts (visible old, new, why; undo; version history).
+- Impacts: no second store, no join, no sync job. Existing `project_tags` and problem tags map into the one tag list (C-011) by a one-time, idempotent backfill at the first combined release. Export covers every new table.
+- Choices: one store with proposals as the only bridge / entries write profile facts directly / a separate journal store with a sync job. Ruling: the first. Direct writes lost because they break "no silent profile change" (C-007). A second store lost because it is the ruled-out split.
+- What would change it: entry volume swamping the proposal queue, which would batch proposals into one weekly diff. The store stays single.
+
 ## C-018 — Issue #90 (home page) is held until Prompt B rules the loop shape (20 Nov 2026, owner)
 
 Ruling (owner): "Hold #90 until Prompt B rules the loop shape."
