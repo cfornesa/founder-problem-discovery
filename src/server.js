@@ -351,7 +351,7 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
     try { response = await askModel(system, user, { maxTokens }); }
     catch (error) {
       if (error.responseReceived) {
-        await settleResponse(error.usage);
+        error.costUsd = await settleResponse(error.usage) ?? 0;
       }
       error.callsUsedAtStart = callsUsedAtStart;
       throw error;
@@ -367,7 +367,7 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
     try { response = await askModel(system, user, { maxTokens }); }
     catch (error) {
       if (error.responseReceived) {
-        await settleResponse(error.usage);
+        error.costUsd = await settleResponse(error.usage) ?? 0;
       }
       throw error;
     }
@@ -1179,22 +1179,31 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     if (Buffer.byteLength(JSON.stringify(userPayload), 'utf8') > maxRunInputChars) {
       return await failureResult(413, 'The saved profile and source list are too large for one weekly run. Ask an administrator to review the run size.');
     }
-    const writeStageFailure = async (row) => writeRunDiagnostic(pool, {
-      id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: row.attempt || 1,
-      articles: articles.length, candidates: row.candidates || 0, valid: row.valid || 0,
-      dropCounts: row.dropCounts || {}, outcome: row.outcome || 'invalid_json',
-      searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
-      replyKeys: row.replyKeys || [], replyChars: row.replyChars || 0,
-      stage: row.stage || 'candidates', failureClass: row.failureClass || 'instrument',
-      errorCode: row.errorCode || null, errorClass: row.errorClass || null,
-      finishReason: row.finishReason || null, promptTokens: row.promptTokens ?? null,
-      completionTokens: row.completionTokens ?? null, callsUsed: runBudget.callsUsed, costUsd: row.costUsd || 0,
-    });
+    const writeStageFailure = async (row) => {
+      return writeRunDiagnostic(pool, {
+        id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: row.attempt || 1,
+        articles: articles.length, candidates: row.candidates || 0, valid: row.valid || 0,
+        dropCounts: row.dropCounts || {}, outcome: row.outcome || 'invalid_json',
+        searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
+        replyKeys: row.replyKeys || [], replyChars: row.replyChars || 0,
+        stage: row.stage || 'candidates', failureClass: row.failureClass || 'instrument',
+        errorCode: row.errorCode || null, errorClass: row.errorClass || null,
+        finishReason: row.finishReason || null, promptTokens: row.promptTokens ?? null,
+        completionTokens: row.completionTokens ?? null, callsUsed: runBudget.callsUsed, costUsd: row.costUsd || 0,
+      });
+    };
     const generated = await runStagedGeneration({
       profileShare: settings.profile_share, payload: userPayload, articles, profile,
       callModel: async (system, user, options = {}) => {
-        const response = await callForUser(userId, 'run', system, user, options.maxTokens, { runBudget });
-        return { ...response, callsUsed: runBudget.callsUsed };
+        try {
+          const response = await callForUser(userId, 'run', system, user, options.maxTokens, { runBudget });
+          progress.costUsd = Number((progress.costUsd + (response.costUsd || 0)).toFixed(6));
+          return { ...response, callsUsed: runBudget.callsUsed };
+        } catch (error) {
+          if (error.costUsd) progress.costUsd = Number((progress.costUsd + error.costUsd).toFixed(6));
+          error.runCostRecorded = true;
+          throw error;
+        }
       },
       writeStageFailure,
       checks: {
@@ -1209,8 +1218,9 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         }),
       },
     });
-    const totalCostUsd = [generated.stages.B.response, generated.stages.D.response, generated.stages.E.response]
-      .reduce((sum, response) => sum + (response?.costUsd || 0), 0);
+    const totalCostUsd = (generated.stages.B.response?.costUsd || 0)
+      + (generated.stages.D.costUsd ?? generated.stages.D.response?.costUsd ?? 0)
+      + (generated.stages.E.response?.costUsd || 0);
     progress.callsUsed = runBudget.callsUsed;
     progress.costUsd = totalCostUsd;
     for (const [stage, detail] of [
@@ -1398,6 +1408,9 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       await writeRunCandidateDiagnostics(pool, completed.candidateDiagnostics.map((item) => ({ ...item, runExecutionId, attempt: currentAttempt })));
     }
     progress.callsUsed = runBudget.callsUsed;
+    if (!error.runCostRecorded && error.code !== 'STAGE_D_PARSE_EXHAUSTED') {
+      progress.costUsd = Number((progress.costUsd + (error.costUsd || 0)).toFixed(6));
+    }
     const guard = ['RUN_CALL_BUDGET', 'RUN_ALLOWANCE_REACHED', 'MONTH_CALL_LIMIT', 'MONTH_MONEY_CAP'].includes(error.code);
     const status = error.code === 'RUN_CALL_BUDGET' ? 200 : error.code === '23505' ? 409 : (error.status || 500);
     const message = error.code === '23505' ? 'The set could not be saved. Try the run again later.' : guard ? error.message : 'The run could not finish. Try again later.';
