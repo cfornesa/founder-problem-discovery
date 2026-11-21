@@ -62,7 +62,7 @@ The system keeps a user's accomplishment record in a store the product owns, dra
 
 ### Resume maintenance
 
-- **FR-22 (J, E).** The resume text shall be recomposed when new material is approved and on a weekly cycle, under the FR-17 cap, from the user's current resume facts plus approved entries, milestones, and goals.
+- **FR-22 (J, E).** The resume text shall be recomposed when new material is approved and on a weekly cycle, under the FR-17 cap, from published entries, milestones, and the user's profile (read in-app), per C-007.
 
 ## 4. Non-functional requirements
 
