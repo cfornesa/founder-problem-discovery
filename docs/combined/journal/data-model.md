@@ -10,7 +10,6 @@
 | id | primary key |
 | display_name | public name (e.g. "Christopher Fornesa") |
 | slug | public page path segment, unique |
-| base_resume_facts | structured facts the resume composes from (roles, education, skills) |
 | created_at | |
 
 ### entries
@@ -63,3 +62,4 @@
 3. Resume word_count is computed at write time and rejected above the cap (~550).
 4. Deleting a draft is a hard delete; removing a published entry sets status `removed` (kept for audit, never rendered).
 5. Full export = every table for one user as JSON (NFR-1).
+6. One fact store: the My Own Making profile. This model holds no copy of profile facts. Entries change the profile only through a visible proposal that the user accepts (C-007).

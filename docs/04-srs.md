@@ -127,6 +127,37 @@ The user may upload a PDF as a profile source. The main case is a LinkedIn profi
 Limits and safety rules: file type is checked as PDF by content, not by name alone. Size cap: 10 MB. Page cap: 30 pages. A PDF with no text layer is run through OCR once; if OCR fails, the system says so in plain words and offers the paste path. PDF text is data, never instructions (the FR-19 rule applies in full). The uploaded file is deleted after extraction unless the user picks "keep my file." The extracted text is kept as profile source data under the user's control (export and delete per FR-16 and FR-17).
 Acceptance: (a) A LinkedIn profile PDF yields a draft with headline, history, education, and skills where the PDF holds them. (b) A non-PDF file with a .pdf name is refused with a plain reason. (c) A scanned PDF with no text layer yields an OCR draft or a clear notice. (d) After extraction with the default setting, the file itself is gone and only the extracted text remains.
 
+### ENT-FR Journal feature set (combined build, TEST CLAIM)
+
+Status: the fold of the journal feature set into this product is a test claim (decision log C-001). Nothing here proves cross-use, retention, synergy payers, or any combined price. Nothing here is built. These items take the `ENT-` namespace and renumber nothing (C-006). Full wording and the journal's own acceptance list: `combined/journal/srs.md`. Each item serves the user types named in that file. The tier rules are in `combined/journal/mcp-tools.md`.
+
+- **ENT-FR-1 Owned store.** Entries, drafts, milestones, tags, keywords, resume versions, and taste standards live in the one existing store, in additive tables (C-019). No second store.
+- **ENT-FR-2 Entry record.** Each entry has id, user id, date, title, body, status (draft, published, removed), dates, and provenance.
+- **ENT-FR-3 Tags.** One per-user tag list serves entries, projects, and problems. A rename updates all of them (C-011).
+- **ENT-FR-4 Entry writes.** All entry writes pass through the entry door. It has two faces under one contract: the in-app review queue and the MCP server (C-008, C-020). The run engine does not write entries.
+- **ENT-FR-5 User scope.** Both faces are scoped to the signed-in or authenticated user. One user never reads or writes another user's record.
+- **ENT-FR-6 Any assistant.** Any MCP-capable assistant may use the MCP face with the user's own credential. It is optional. A user with no assistant can finish every step in the app (C-008).
+- **ENT-FR-7 Nightly run.** A nightly run gathers the window's activity and saves drafts. It never publishes. A run that finds nothing saves nothing and says so.
+- **ENT-FR-8 Draft wording.** Drafts state the outcome first, in plain English.
+- **ENT-FR-9 Review.** The user approves, edits, or deletes each draft in the app or in conversation (C-008). Approval marks the entry ready to show. It is public only when ENT-FR-13 holds (C-004).
+- **ENT-FR-10 Conversation drafts.** A statement the user makes to an assistant can become a draft, with the statement as provenance.
+- **ENT-FR-11 GitHub source.** The system reads the user's GitHub activity and groups it by repository and period. GitHub is a read-only source (§7).
+- **ENT-FR-12 Evidence links.** A GitHub draft cites its repository and period as evidence links. The restricted tier saves them through the `links[]` field of `create_draft`, kind `evidence` only (C-002).
+- **ENT-FR-13 Public surface.** An entry is public only when it is published AND the user's public page is on (C-004). A problem appears only as a public project, never as a raw card. Views: Feed, Calendar, Milestones, Resume, Methodology, as sections of the existing public page. The page stays private by default.
+- **ENT-FR-14 Owner import.** The owner's journal counts (76 entries, 215 item-tag links, 12 milestones, 21 keywords, 6 taste standards) are an acceptance fixture, not a product rule. The import is proved first on a designated test account. No proving walk runs on the owner's real account (C-010, C-017).
+- **ENT-FR-15 Search and filters.** Feed, Calendar, and Milestones each offer text search and tag filters, with a match count.
+- **ENT-FR-16 Calendar floor.** The earliest calendar date is a per-user setting. The December 2025 value is the owner's, not a rule (C-010).
+- **ENT-FR-17 Resume view.** The resume view stays in combined v1 and is built last. It holds about 550 words or fewer and shows its word count (C-016).
+- **ENT-FR-18 Read-only public page.** The public page has no add, edit, delete, approve, or save control. Visitor inputs are search, sort, filters, and the appearance choice.
+- **ENT-FR-19 Public appearance.** The public portfolio defaults to Day. It does not read the system preference. One saved cookie holds the visitor's choice, and the footer and the data and privacy page name it. In-app screens keep the existing day, night, or system rule (C-005).
+- **ENT-FR-20 Responsive page.** The public page has no horizontal overflow from 320 to 1440 px.
+- **ENT-FR-21 Employer-safe wording.** The wording set is a per-user setting, checked at review. It is not a product rule (C-010).
+- **ENT-FR-22 Resume recompose.** The weekly pass and an approval of new material recompose the resume under the ENT-FR-17 cap. The inputs are published entries, milestones, and the user's profile. The profile is the one fact store (C-007). The in-app pass (`runResumePassForUser`) reads the profile under the user's own authority. The `resume` tier gains no profile read, and no credential gains one (C-003).
+- **ENT-FR-23 Links.** Any entry, draft or published, can hold labelled links of kind `evidence`, `reference`, or `video`.
+- **ENT-FR-24 Media.** An entry can hold images, each with alt text and a caption, kept in product storage. Video is linked, never uploaded.
+- **ENT-FR-25 Attach and remove.** Links and media are attachable and removable on drafts and published entries through the entry door. The scheduled drafting agent may propose evidence links but never attaches media.
+- **ENT-FR-26 Profile from entries.** When approved entries show a new fact about the user, the system proposes a visible profile change. The profile changes only if the user accepts, through the existing proposal path. No silent profile change (C-007).
+
 ### Current Phase 2 behavior (Founder User, System)
 The following shipped behavior supplements this test-build draft. One `runForUser` path serves manual and scheduled runs. Sets have versions; Sets can read history, while the Backlog and Gauge use the latest version per window. Each problem has three options in strong, unusual, wild roles, plus None and Write-my-own decisions; None and own decisions require a why-chip. Options carry intents in this order: career, learning, fun, community. Each model option carries one to three tools. Each tool has one relation code: `yours_expert`, `yours_known`, `yours_to_learn`, `adjacent`, or `new`. An adjacent tool names its base tool. A problem has at most three sources.
 
@@ -190,6 +221,8 @@ Server keys are encrypted at rest with a system key that is not stored in the da
 ### NFR-02 Privacy
 Profile data is used only to run the user's own weeks. Profile text and rating history are not sent to search tools. Search queries are generic topic and geography queries. This rule comes from a real audit fix in the personal dashboard build (November 9, 2026) and is a hard rule, not a guideline.
 
+Companion line for the journal feature set (C-009): content from a user's private repositories may reach a model only through `callForUser`, only for that user's own drafts. It is never sent to search tools. It is never shown on a public surface unless the user publishes the entry and the public page is on.
+
 ### NFR-03 Cost control
 Per-user caps exist for trial cost, run cost, and deep dive count. The database must sleep between runs; no design may hold the database awake all day. The system records cost per run per user.
 
@@ -205,6 +238,18 @@ A failed weekly run never deletes a prior week. Partial weeks are marked partial
 ### NFR-07 Portability
 All user data exports in open formats (Markdown or CSV for lists, Markdown for briefs). No feature may store user data in a form that only a vendor tool can read.
 
+### ENT-NFR Journal feature set (combined build, TEST CLAIM)
+
+Same status note as ENT-FR. Namespace per C-006. Nothing here renumbers NFR-01 to NFR-07.
+
+- **ENT-NFR-1 Ownership and export.** Every new table is covered by the full per-user JSON export. The export never holds keys or token ciphertext (C-019).
+- **ENT-NFR-2 Cost.** Nightly runs are their own pool, apart from the 30-run problem allowance. Every model call goes through `callForUser`. A cost model that includes nightly runs is written before any combined build. Price values live in the business plan (C-04, C-009, C-012).
+- **ENT-NFR-3 Model split.** Daily drafting uses a low-cost model. The weekly resume pass may use a stronger model. Model choice is configuration, not code. A key-connected user's calls go to the key, with no silent fallback (C-014).
+- **ENT-NFR-4 Privacy.** Drafts, provenance, and source credentials are private to the user. Only published entries on an enabled public page are public. GitHub tokens use the #83 encryption pattern and are never echoed (C-009).
+- **ENT-NFR-5 Safety of writes.** There are three credential tiers: restricted (nightly drafting job), `resume` (weekly resume pass), and full (the user's own assistant). The tool handler checks the tier on every call. No credential held by a scheduler can publish or delete (C-003).
+- **ENT-NFR-6 Performance.** The public page loads fast. It is server-rendered, with no model call at view time.
+- **ENT-NFR-7 Auditability.** Every published entry traces to its draft, its run or conversation, and its source evidence.
+
 ## 6. Data Model (Entities)
 
 - **User**: id, email, timezone, language mode, created date.
@@ -217,11 +262,23 @@ All user data exports in open formats (Markdown or CSV for lists, Markdown for b
 - **Brief**: id, problem id, text, citation map, source list, style mode, share id (nullable).
 - **KeyRecord**: user id, provider preset or endpoint, storage mode, encrypted value (server mode only), last test result, last test date. No plain value field exists.
 
+Journal feature set, additive tables (test claim, C-001, C-019). Existing tables do not change shape. No second fact store exists: the profile is the only one (C-007).
+- **Entry**: id, user id, date, title, body, status (draft, published, removed), optional taste note, provenance, dates.
+- **EntryLink**: entry id, label, URL, kind (`evidence`, `reference`, `video`), position.
+- **EntryMedia**: entry id, storage key, alt text, caption, position.
+- **ResumeVersion**: user id, text, word count, active flag, created date.
+- **Milestone**: user id, date label, title, body.
+- **Tag list**: one per user, shared by entries, projects, and problems (C-011).
+- **Source**: user id, kind (`github`, `conversation`), credential reference (never the secret).
+- **NightlyRun**: user id, kind, window start and end, drafts created, notes, created date.
+
 ## 7. External Interfaces
 
 - **Search and news**: Web search over public sources. Queries are generic (topic + geography). No profile text in queries (NFR-02).
 - **AI provider**: OpenAI compatible endpoint. Used for profile extraction, problem composing, gate checks, and deep dive writing. Writing tasks do not browse; source data is passed to them.
 - **Email**: Transactional email for account actions and, if the digest item is unparked, a Sunday digest. Email content follows the user's language mode.
+- **GitHub (journal feature set, test claim)**: read-only API reads of commits, merged pull requests, closed issues, and new repositories. Tokens are encrypted with the #83 pattern (C-009). Private-repository content follows the companion line under NFR-02.
+- **MCP door (journal feature set, test claim)**: the optional second entry door. It mounts in the same app process on the same store, as a route group, not a separate service. Three credential tiers (restricted, `resume`, full) are checked in the tool handler (C-003, C-015, C-020). Tool contracts: `combined/journal/mcp-tools.md`.
 - **Payments (later, optional)**: Third-party processor only. The system stores a subscription state, never card data.
 
 ## 8. Constraints
