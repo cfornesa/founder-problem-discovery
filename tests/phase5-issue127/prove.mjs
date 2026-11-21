@@ -27,9 +27,10 @@ function cardsFor(items) {
   })) };
 }
 
-async function runCase(stageDFailure, { pairingFailure = false } = {}) {
+async function runCase(stageDFailure, { pairingFailure = false, missingPairing = false } = {}) {
   const stageBReplies = [
-    { candidates: candidates.map((item, index) => pairingFailure && index === 0 ? candidate(index, true) : item) },
+    { candidates: candidates.map((item, index) => pairingFailure && index === 0 ? candidate(index, true)
+      : missingPairing && [1, 4, 8].includes(index) ? { ...item, pairing: undefined } : item) },
     { candidates },
   ];
   let stageBAttempts = 0;
@@ -75,6 +76,11 @@ async function runCase(stageDFailure, { pairingFailure = false } = {}) {
     assert.match(repairPayloads[0], /pairing\.leadSource/);
     assert.equal(failures[0].stage, 'candidates');
   }
+  if (missingPairing) {
+    assert.equal(stageBAttempts, 2);
+    assert.match(repairPayloads[0], /pairing.*1.*candidate-2.*4.*candidate-5.*8.*candidate-9/s);
+    assert.equal(failures[0].errorCode, 'STAGE_B_PARSE_MISSING_PAIRING');
+  }
   return { repairPayloads, failures, stageBAttempts, stageDAttempts };
 }
 
@@ -82,6 +88,10 @@ const coverage = await runCase((items) => ({ cards: cardsFor(items).cards.slice(
 assert.match(coverage.repairPayloads.find((text) => text.includes('candidate coverage')), /candidate-1/);
 assert.equal(coverage.failures.length, 2);
 console.log('PASS Stage B pairing repair and Stage D coverage repair: 12 Stage B candidates scored and eligible, contract-valid result.');
+
+const missingPairing = await runCase(null, { missingPairing: true });
+assert.equal(missingPairing.failures.length, 1);
+console.log('PASS Stage B rejects and repairs three missing pairings: retry restores 12 eligible candidates before Stage D.');
 
 const roles = await runCase((items) => {
   const reply = cardsFor(items);
