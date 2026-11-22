@@ -27,7 +27,7 @@ function cardsFor(items) {
   })) };
 }
 
-async function runCase(stageDFailure, { pairingFailure = false, missingPairing = false } = {}) {
+async function runCase(stageDFailure, { pairingFailure = false, missingPairing = false, trailingNullExtra = false } = {}) {
   const stageBReplies = [
     { candidates: candidates.map((item, index) => pairingFailure && index === 0 ? candidate(index, true)
       : missingPairing && [1, 4, 8].includes(index) ? { ...item, pairing: undefined } : item) },
@@ -37,11 +37,12 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
   let stageDAttempts = 0;
   const stageDInputCounts = [];
   const repairPayloads = [];
+  let stageDSystem = '';
   const failures = [];
   const diagnostics = [];
   const candidateRows = new Map();
   const result = await runStagedGeneration({
-    profileShare: 50, payload: { sourceCount: articles.length }, articles,
+    profileShare: 50, payload: { sourceCount: articles.length, stageDInstructions: 'Return exactly three option objects per card. Do not add a fourth object. The only roles are strong, unusual, wild; no unlabelled options.' }, articles,
     profile: { facts: ['Founder knows clinics', 'Founder builds tools'] },
     checks: {}, borderline: () => false,
     writePreStageD: async ({ stageB, scored, scoringDiagnostics }) => {
@@ -58,11 +59,14 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
         return { value: stageBReplies.shift(), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 500 }, finishReason: 'stop' };
       }
       stageDAttempts += 1;
+      stageDSystem = system;
       const payload = JSON.parse(user);
       stageDInputCounts.push(payload.candidates.length);
       if (payload.repair) repairPayloads.push(payload.repair);
       if (stageDAttempts === 1 && stageDFailure) return { value: stageDFailure(candidates), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 }, finishReason: 'stop' };
-      return { value: cardsFor(payload.candidates), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 500 }, finishReason: 'stop' };
+      const reply = cardsFor(payload.candidates);
+      if (trailingNullExtra) for (const card of reply.cards) card.options.push({ role: null });
+      return { value: reply, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 500 }, finishReason: 'stop' };
     },
     writeStageFailure: async (row) => failures.push(row),
   });
@@ -91,7 +95,7 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
     assert.match(repairPayloads[0], /pairing.*1.*candidate-2.*4.*candidate-5.*8.*candidate-9/s);
     assert.equal(failures[0].errorCode, 'STAGE_B_PARSE_MISSING_PAIRING');
   }
-  return { repairPayloads, failures, stageBAttempts, stageDAttempts };
+  return { repairPayloads, failures, stageBAttempts, stageDAttempts, stageDSystem, result };
 }
 
 const coverage = await runCase((items) => ({ cards: cardsFor(items).cards.slice(1) }), { pairingFailure: true });
@@ -113,6 +117,29 @@ assert.match(roles.repairPayloads[0], /candidate-1.*wild.*unusual.*wild/);
 assert.equal(roles.failures[0].errorCode, 'STAGE_D_PARSE_OPTION_ROLES');
 assert.deepEqual(roles.failures[0].dropCounts.option_roles, [{ candidateId: 'candidate-1', receivedRoles: ['wild', 'unusual', 'wild'] }]);
 console.log('PASS Stage D role repair: 12 candidates, contract-valid result.');
+
+const nullExtra = await runCase(null, { trailingNullExtra: true });
+assert.equal(nullExtra.stageDAttempts, 1);
+assert.equal(nullExtra.result.stages.D.attempts, 1);
+assert.equal(nullExtra.result.stages.D.dropCounts.stripped_null_role_extra, STAGE_D_LIMIT);
+assert.ok(nullExtra.result.candidates.every((item) => item.candidate.options.map((option) => option.role).join(',') === 'strong,unusual,wild'));
+assert.match(nullExtra.stageDSystem, /Return exactly three option objects per card\. Do not add a fourth object\. The only roles are strong, unusual, wild; no unlabelled options\./);
+console.log('PASS trailing null-role fourth option: stripped on first attempt, counted, and prompt contract captured.');
+
+for (const [label, mutate] of [
+  ['real-role fourth option', (options) => options.push({ ...options[2], role: 'other' })],
+  ['non-trailing null role', (options) => { options[1].role = null; options.push({ role: 'wild' }); }],
+  ['two extra options', (options) => { options.push({ role: null }, { role: null }); }],
+]) {
+  const invalid = await runCase((items) => {
+    const reply = cardsFor(items);
+    mutate(reply.cards[0].options);
+    return reply;
+  });
+  assert.equal(invalid.failures[0].cause, 'option_roles', label);
+}
+console.log('PASS genuine role and count errors remain fatal: non-null fourth, non-trailing null, and two extras.');
+
 
 const exhaustedDiagnostics = [];
 const exhaustedCandidateRows = new Map();
@@ -168,3 +195,15 @@ assert.equal(unmatched.stages.CDiagnostics.dropCounts.scoring_ineligible, STAGE_
 assert.equal(unmatched.stages.CDiagnostics.dropCounts.no_pairing_source_match, STAGE_D_LIMIT);
 assert.equal(unmatchedStageDInput, 0);
 console.log('PASS scoring exclusion diagnostics: 12 candidates in, zero eligible, named source-match drops.');
+
+const reusedLeadCandidates = candidates.map((item) => ({ ...item, pairing: { ...item.pairing, leadSource: 0, sources: [0] } }));
+const reusedLead = await runStagedGeneration({
+  profileShare: 50, payload: {}, articles, profile: { facts: ['Founder knows clinics'] }, checks: {}, borderline: () => false,
+  callModel: async (system, user) => system.startsWith('Return JSON only: {candidates:')
+    ? { value: { candidates: reusedLeadCandidates } } : { value: cardsFor(JSON.parse(user).candidates) },
+  writeStageFailure: async () => assert.fail('valid Stage D fixture must not record a parse failure'),
+});
+assert.equal(reusedLead.stages.CDiagnostics.dropCounts.lead_reuse_pairing_removed, 10);
+assert.equal(reusedLead.stages.CDiagnostics.dropCounts.missing_pairing, undefined);
+assert.ok(reusedLead.stages.C.slice(2).every((item) => item.sendToStageD === false && item.candidate.pairing === null && item.scores.pairing === 0));
+console.log('PASS lead reuse removals use their own count and remain ineligible.');

@@ -1173,7 +1173,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
 
     const supportedShapes = supportedOptionShapePatterns(profile);
     const { dimensionInstruction, shapeInstruction, factInstruction, firstMoveInstruction } = composeGenerationGateInstructions(supportedShapes);
-    const stageDInstructions = `${dimensionInstruction} ${shapeInstruction} ${factInstruction} ${firstMoveInstruction}`;
+    const stageDInstructions = `${dimensionInstruction} ${shapeInstruction} ${factInstruction} ${firstMoveInstruction} Return exactly three option objects per card. Do not add a fourth object. The only roles are strong, unusual, wild; no unlabelled options.`;
     const userPayload = {
       profile: {
         summary: profile.summary, skills: profile.skills, workHistory: profile.workHistory,
