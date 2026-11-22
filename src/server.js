@@ -1332,23 +1332,25 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       completionTokens: generated.stages.B.response.completionTokens ?? generated.stages.B.response.usage?.completion_tokens ?? null,
     }];
     Object.assign(progress, { candidates: attemptReports[0].candidates, valid: problemsFromStages.length, dropCounts: {} });
+    const selection = selectWeekWithSteering([...merged.values()], settings.profile_share, steeringActive, strongTags, placeFloor);
+    const problems = selection.problems;
+    const selectedGeographies = [...new Set(problems.map((problem) => problem.geography))];
     await writeRunDiagnostic(pool, {
       id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1, articles: articles.length,
-      candidates: attemptReports[0].candidates, valid: problemsFromStages.length, dropCounts: {}, outcome: 'floor_passed',
+      candidates: attemptReports[0].candidates, valid: problemsFromStages.length,
+      dropCounts: { validCardCount: problemsFromStages.length, coveredPlacesCount: coveredGeos.length, selectedCount: problems.length, selectedGeographies, placeFloor }, outcome: 'floor_passed',
       searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
       stage: generated.stages.E.error ? 'support' : 'select', failureClass: generated.stages.E.error ? 'instrument' : 'none',
       errorClass: generated.stages.E.error?.name || null, callsUsed: runBudget.callsUsed, costUsd: totalCostUsd,
       finishReason: generated.stages.B.response.finishReason, promptTokens: generated.stages.B.response.usage?.prompt_tokens,
       completionTokens: generated.stages.B.response.completionTokens ?? generated.stages.B.response.usage?.completion_tokens,
     });
-    const selection = selectWeekWithSteering([...merged.values()], settings.profile_share, steeringActive, strongTags, placeFloor);
-    const problems = selection.problems;
     if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < placeFloor) {
       const lastAttempt = attemptReports.at(-1);
       await writeRunDiagnostic(pool, {
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
         articles: articles.length, candidates: lastAttempt?.candidates || 0, valid: problems.length,
-        dropCounts: {}, outcome: 'floor_failure', searchesAttempted: searchTasks.length,
+        dropCounts: { selectedCount: problems.length, selectedGeographies, placeFloor }, outcome: 'floor_failure', searchesAttempted: searchTasks.length,
         searchesFailed: failedQueries, placesFound: coveredGeos.length, stage: 'select',
         failureClass: 'quality', callsUsed: runBudget.callsUsed, costUsd: totalCostUsd,
       });
