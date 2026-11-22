@@ -982,13 +982,19 @@ async function writeRunDiagnostic(db, record) {
 async function writeRunCandidateDiagnostics(db, records) {
   try {
     for (const record of records) {
+      const values = [record.runExecutionId, record.attempt, record.candidateIndex,
+        record.firstMoveAction, record.firstMoveTarget, JSON.stringify(record.firstMoveMinutes ?? null),
+        JSON.stringify(record.factRefs), JSON.stringify(record.failedChecks), JSON.stringify(record.optionDetails || []),
+        record.candidateGeography || '', record.articleGeography || '', JSON.stringify(record.factTexts || []), record.failedFactPredicate || null, JSON.stringify(record.dimensionDetails || {}), record.g2Evidence ? JSON.stringify(record.g2Evidence) : null, record.judgeStatus || 'not_run', record.judgeReason || '', JSON.stringify(record.scores || {}), JSON.stringify(record.pairing || {})];
+      const updated = await db.query(
+        `UPDATE run_candidate_diagnostics SET first_move_action=$4, first_move_target=$5, first_move_minutes=$6::jsonb, fact_refs=$7::jsonb, failed_checks=$8::jsonb, option_details=$9::jsonb, candidate_geography=$10, article_geography=$11, fact_texts=$12::jsonb, failed_fact_predicate=$13, dimension_details=$14::jsonb, g2_evidence=$15::jsonb, judge_status=$16, judge_reason=$17, scores=$18::jsonb, pairing=$19::jsonb
+         WHERE run_execution_id=$1 AND attempt=$2 AND candidate_index=$3`, values,
+      );
+      if (updated.rowCount) continue;
       await db.query(
         `INSERT INTO run_candidate_diagnostics (id, run_execution_id, attempt, candidate_index, first_move_action, first_move_target, first_move_minutes, fact_refs, failed_checks, option_details, candidate_geography, article_geography, fact_texts, failed_fact_predicate, dimension_details, g2_evidence, judge_status, judge_reason, scores, pairing)
          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11, $12, $13::jsonb, $14, $15::jsonb, $16::jsonb, $17, $18, $19::jsonb, $20::jsonb)`,
-        [crypto.randomUUID(), record.runExecutionId, record.attempt, record.candidateIndex,
-          record.firstMoveAction, record.firstMoveTarget, JSON.stringify(record.firstMoveMinutes ?? null),
-          JSON.stringify(record.factRefs), JSON.stringify(record.failedChecks), JSON.stringify(record.optionDetails || []),
-          record.candidateGeography || '', record.articleGeography || '', JSON.stringify(record.factTexts || []), record.failedFactPredicate || null, JSON.stringify(record.dimensionDetails || {}), record.g2Evidence ? JSON.stringify(record.g2Evidence) : null, record.judgeStatus || 'not_run', record.judgeReason || '', JSON.stringify(record.scores || {}), JSON.stringify(record.pairing || {})],
+        [crypto.randomUUID(), ...values],
       );
     }
   } catch {
@@ -1210,6 +1216,33 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         }
       },
       writeStageFailure,
+      writePreStageD: async ({ stageB, scored, scoringDiagnostics }) => {
+        const base = { userId, runExecutionId, trigger, articles: articles.length,
+          searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length };
+        await writeRunDiagnostic(pool, { ...base, id: crypto.randomUUID(), attempt: stageB.attempts,
+          candidates: stageB.candidates.length, valid: stageB.candidates.length, dropCounts: {}, outcome: 'stage_completed',
+          replyKeys: Object.keys(stageB.response?.value || {}), replyChars: stageB.response?.replyChars || 0,
+          stage: 'candidates', failureClass: 'none', finishReason: stageB.response?.finishReason || null,
+          promptTokens: stageB.response?.usage?.prompt_tokens ?? null,
+          completionTokens: stageB.response?.completionTokens ?? stageB.response?.usage?.completion_tokens ?? null,
+          callsUsed: runBudget.callsUsed, costUsd: stageB.response?.costUsd || 0 });
+        await writeRunDiagnostic(pool, { ...base, id: crypto.randomUUID(), attempt: 1,
+          candidates: scoringDiagnostics.candidatesIn, valid: scoringDiagnostics.eligible,
+          dropCounts: scoringDiagnostics.dropCounts, outcome: 'stage_completed', stage: 'scoring', failureClass: 'none',
+          callsUsed: runBudget.callsUsed, costUsd: 0 });
+        const partialRows = scored.map((item, candidateIndex) => ({ item, candidateIndex }))
+          .filter(({ item }) => item.sendToStageD !== false)
+          .sort((a, b) => b.item.total - a.item.total)
+          .slice(0, 12)
+          .map(({ item, candidateIndex }) => ({ candidateIndex,
+          firstMoveAction: '', firstMoveTarget: '', firstMoveMinutes: null,
+          factRefs: item.candidate?.factRefs || [], failedChecks: item.hardChecks || [], optionDetails: [],
+          candidateGeography: item.candidate?.geography || '',
+          articleGeography: articles[item.candidate?.pairing?.leadSource]?.geography || '',
+          factTexts: (item.candidate?.factRefs || []).map((ref) => profile.facts[ref.charCodeAt(0) - 65]).filter(Boolean),
+          judgeStatus: 'not_run', judgeReason: '', scores: item.scores, pairing: item.candidate?.pairing || {} }));
+        await writeRunCandidateDiagnostics(pool, partialRows.map((item) => ({ ...item, runExecutionId, attempt: 1 })));
+      },
       checks: {
         validProblemShape, passesProblemGate, passesGateFact, passesFirstMoveGate, passesShapeGate, validDirection,
         userToolRows: userTools,
@@ -1228,10 +1261,6 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     progress.callsUsed = runBudget.callsUsed;
     progress.costUsd = totalCostUsd;
     for (const { stage, detail, candidates, valid, dropCounts = {} } of [
-      { stage: 'candidates', detail: generated.stages.B.response,
-        candidates: generated.stages.B.candidates.length, valid: generated.stages.B.candidates.length },
-      { stage: 'scoring', detail: null, candidates: generated.stages.CDiagnostics.candidatesIn,
-        valid: generated.stages.CDiagnostics.eligible, dropCounts: generated.stages.CDiagnostics.dropCounts },
       { stage: 'options', detail: generated.stages.D.response,
         candidates: generated.stages.D.scoredCandidates.length, valid: generated.stages.D.cards.length,
         dropCounts: generated.stages.D.dropCounts },
@@ -1255,8 +1284,9 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       });
     }
     const selectedCandidates = generated.candidates.filter((item) => item.hardChecks.length === 0 && item.candidate?.options?.length === 3);
-    const candidateDiagnostics = generated.candidates.map((item, candidateIndex) => ({
-      candidateIndex, firstMoveAction: item.candidate?.firstMove?.action || '',
+    const candidateDiagnostics = generated.candidates.map((item) => ({
+      candidateIndex: generated.stages.C.findIndex((scoredItem) => scoredItem.candidate.id === item.candidate.id),
+      firstMoveAction: item.candidate?.firstMove?.action || '',
       firstMoveTarget: item.candidate?.firstMove?.target || '', firstMoveMinutes: item.candidate?.firstMove?.minutes ?? null,
       factRefs: item.candidate?.factRefs || [], failedChecks: item.hardChecks,
       optionDetails: [], candidateGeography: item.candidate?.geography || '',

@@ -23,7 +23,7 @@ function stageDRepair(cause, candidates, value) {
     const extra = [...returned].filter((id) => !ids.includes(id));
     return `The prior reply failed candidate coverage. Return exactly one card for every supplied candidate id. Missing ids: ${JSON.stringify(missing)}. Extra ids: ${JSON.stringify(extra)}.`;
   }
-  if (cause === 'option_roles') return 'The prior reply failed option roles. Every card must contain exactly three options, in this exact order: strong, unusual, wild. Keep one card for every supplied candidate id.';
+  if (cause === 'option_roles') return `The prior reply failed option roles. Every card must contain exactly three options, in this exact order: strong, unusual, wild. Keep one card for every supplied candidate id. Offending cards and received roles: ${JSON.stringify(value?.roleDetails || [])}.`;
   return `The prior reply failed Stage D validation (${cause}). Return one complete card for every supplied candidate id (${JSON.stringify(ids)}), with three options in strong, unusual, wild order and a complete first move.`;
 }
 
@@ -53,8 +53,9 @@ export async function generateStageDOptions(scoredCandidates, { callModel, write
       const cause = error?.code === 'STAGE_D_PARSE' ? error.cause : 'invalid_json';
       lastCause = cause;
       lastValue = response?.value || null;
+      if (cause === 'option_roles' && lastValue && typeof lastValue === 'object') lastValue.roleDetails = error.roleDetails || [];
       await writeStageFailure({ stage: 'options', attempt, candidates: candidates.length, valid: 0,
-        dropCounts: { stage_d_parse: 1 }, outcome: 'invalid_json', failureClass: 'instrument',
+        dropCounts: { stage_d_parse: 1, ...(cause === 'option_roles' ? { option_roles: error.roleDetails || [] } : {}) }, outcome: 'invalid_json', failureClass: 'instrument',
         errorCode: `STAGE_D_PARSE_${String(cause || 'invalid_json').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase().slice(0, 40)}`,
         errorClass: error?.name || 'Error', cause: typeof cause === 'string' ? cause : 'invalid_json',
         finishReason: response?.finishReason ?? error?.finishReason ?? null,
@@ -72,10 +73,14 @@ export function parseStageDReply(value, candidates) {
   if (!value || !Array.isArray(value.cards)) throw stageDParseError('missing_cards');
   const byId = new Map(value.cards.map((card) => [String(card?.id || ''), card]));
   if (value.cards.length !== candidates.length || candidates.some((candidate) => !byId.has(candidate.id))) throw stageDParseError('candidate_coverage');
-  return candidates.map((candidate) => {
+  const roleDetails = [];
+  const parsed = candidates.map((candidate) => {
     const card = byId.get(candidate.id);
     const roles = ['strong', 'unusual', 'wild'];
-    if (!Array.isArray(card.options) || card.options.length !== 3 || card.options.some((option, index) => option?.role !== roles[index])) throw stageDParseError('option_roles');
+    if (!Array.isArray(card.options) || card.options.length !== 3 || card.options.some((option, index) => option?.role !== roles[index])) {
+      roleDetails.push({ candidateId: candidate.id, receivedRoles: Array.isArray(card.options) ? card.options.map((option) => option?.role ?? null) : [] });
+      return null;
+    }
     if (card.options.some((option) => typeof option.text !== 'string' || !option.text.trim() || option.text.length > 200
       || typeof option.differenceLabel !== 'string' || !option.differenceLabel.trim()
       || typeof option.mechanismTag !== 'string' || !option.mechanismTag.trim()
@@ -91,6 +96,8 @@ export function parseStageDReply(value, candidates) {
       || !Number.isInteger(card.firstMove.minutes) || card.firstMove.minutes < 1 || card.firstMove.minutes >= 120) throw stageDParseError('first_move');
     return { id: candidate.id, options: card.options, firstMove: card.firstMove };
   });
+  if (roleDetails.length) throw Object.assign(stageDParseError('option_roles'), { roleDetails });
+  return parsed;
 }
 
 export function codeSourceSupport(candidate, articles) {
@@ -145,10 +152,11 @@ export function parseStageEReply(value, candidates) {
   });
 }
 
-export async function runStagedGeneration({ profileShare, payload, articles, profile, checks, callModel, writeStageFailure, borderline }) {
+export async function runStagedGeneration({ profileShare, payload, articles, profile, checks, callModel, writeStageFailure, writePreStageD, borderline }) {
   const stageB = await generateStageBCandidates({ profileShare, payload, articles, callModel, writeStageFailure });
   const scored = stageB.candidates.map((candidate) => scoreCandidate(candidate, articles, profile, checks));
   const scoringDiagnostics = summarizeScoring(scored);
+  await writePreStageD?.({ stageB, scored, scoringDiagnostics });
   const stageD = await generateStageDOptions(scored, { payload: { ...payload, sources: articles.map(({ title }) => title) }, callModel, writeStageFailure });
   const cards = new Map(stageD.cards.map((card) => [card.id, card]));
   const optioned = stageD.scoredCandidates.map((score) => {
