@@ -1099,6 +1099,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const searchQueries = searchTasks.map(({ topic, geography }) => `${topic} ${geography.query} when:7d`);
     if (!hasNoProfileText(searchQueries, profile)) return await failureResult(500, 'The search check did not pass. No search was sent. Try again later.', { failureClass: 'guard', errorCode: 'PROFILE_PRIVACY_GUARD', guard: 'profile_privacy', stage: 'pool' });
     let failedQueries = 0;
+    let firstSearchError = null;
     const searchTask = async ({ topic, geography }) => {
       try {
         return await searchArticles(topic, geography.query);
@@ -1109,6 +1110,8 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
           return await searchArticles(topic, geography.query);
         } catch (error) {
           logSearchFailure(runExecutionId, 'retry', error);
+          const detail = searchErrorDetail(error);
+          if (!firstSearchError) firstSearchError = detail;
           failedQueries += 1;
           return [];
         }
@@ -1135,14 +1138,15 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       console.log(`Run pool short: articles=${articles.length} geographies=${coveredGeos.length} failedQueries=${failedQueries}`);
       await writeRunDiagnostic(pool, {
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
-        articles: articles.length, candidates: 0, valid: 0, dropCounts: {}, outcome: 'pool_failure',
+        articles: articles.length, candidates: 0, valid: 0, dropCounts: searchErrorDropCounts(firstSearchError, failedQueries), outcome: 'pool_failure',
         searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
         stage: 'pool', failureClass: 'pool', errorCode: 'SOURCE_POOL_TOO_SMALL', guard: null,
       });
       const error = coveredGeos.length < 3
         ? `We found sources in ${coveredGeos.length} of the 3 places a set needs.`
         : 'There were not enough recent articles for a set.';
-      return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: 0, valid: 0, dropCounts: {} } } };
+      const dropCounts = searchErrorDropCounts(firstSearchError, failedQueries);
+      return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: 0, valid: 0, dropCounts } } };
     }
     const activation = await client.query('SELECT graph_weight_enabled FROM run_settings WHERE user_id = $1', [userId]);
     const decisionCount = await currentDecisionCount(client, userId);
@@ -1551,7 +1555,24 @@ function logSearchFailure(executionId, attempt, error) {
   const errorClass = String(error?.name || error?.constructor?.name || 'Error').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80) || 'Error';
   const rawStatus = error?.status ?? error?.response?.status;
   const status = Number.isInteger(Number(rawStatus)) && Number(rawStatus) >= 100 && Number(rawStatus) <= 599 ? Number(rawStatus) : null;
-  console.error(`Search failed: ${JSON.stringify({ executionId, attempt, errorClass, status })}`);
+  const detail = searchErrorDetail(error);
+  console.error(`Search failed: ${JSON.stringify({ executionId, attempt, errorClass, status, name: detail.name, message: detail.message, cause: detail.cause })}`);
+}
+
+function searchErrorDetail(error) {
+  const name = String(error?.name || error?.constructor?.name || 'Error').slice(0, 80);
+  const message = String(error?.message || '').slice(0, 300);
+  const cause = error?.cause?.code ?? error?.cause?.message ?? error?.code ?? '';
+  return { name, message, cause: String(cause).slice(0, 300) };
+}
+
+function searchErrorDropCounts(firstError, count) {
+  return firstError ? {
+    search_error_name: firstError.name,
+    search_error_cause: firstError.cause,
+    search_error_message: firstError.message,
+    search_error_detail_count: count,
+  } : {};
 }
 
 function rawDiagnosticValue(value) {
