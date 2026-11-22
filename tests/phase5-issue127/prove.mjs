@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { runStagedGeneration, STAGE_D_LIMIT } from '../../src/run-pipeline.js';
+import { runStagedGeneration, STAGE_D_LIMIT, STAGE_D_MAX_TOKENS } from '../../src/run-pipeline.js';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 
 const articles = Array.from({ length: STAGE_D_LIMIT }, (_, index) => ({
   title: `Clinic forms ${index + 1} intake teams`, geography: 'Jakarta', publishedAt: '2026-11-20',
@@ -118,6 +120,22 @@ assert.equal(roles.failures[0].errorCode, 'STAGE_D_PARSE_OPTION_ROLES');
 assert.deepEqual(roles.failures[0].dropCounts.option_roles, [{ candidateId: 'candidate-1', receivedRoles: ['wild', 'unusual', 'wild'] }]);
 console.log('PASS Stage D role repair: 12 candidates, contract-valid result.');
 
+const mechanisms = await runCase((items) => {
+  const reply = cardsFor(items);
+  reply.cards[3].options[0].mechanismTag = '  Repeat MECHANISM ';
+  reply.cards[3].options[1].mechanismTag = 'repeat mechanism';
+  reply.cards[7].options[0].mechanismTag = 'same path';
+  reply.cards[7].options[2].mechanismTag = ' SAME PATH ';
+  return reply;
+});
+assert.equal(mechanisms.failures[0].errorCode, 'STAGE_D_PARSE_OPTION_MECHANISMS');
+assert.deepEqual(mechanisms.failures[0].dropCounts.option_mechanisms,
+  [{ candidateId: 'candidate-4', repeatedTags: ['repeat mechanism'] }, { candidateId: 'candidate-8', repeatedTags: ['same path'] }]);
+assert.match(mechanisms.repairPayloads[0], /candidate-4.*repeat mechanism.*candidate-8.*same path.*three distinct mechanism tags per card/);
+assert.equal(mechanisms.result.stages.D.attempts, 2);
+assert.equal(mechanisms.result.stages.D.cards.length, STAGE_D_LIMIT);
+console.log('PASS Stage D mechanism repair: attempt 1 records the card and repeated normalized tag; corrected attempt 2 completes.');
+
 const nullExtra = await runCase(null, { trailingNullExtra: true });
 assert.equal(nullExtra.stageDAttempts, 1);
 assert.equal(nullExtra.result.stages.D.attempts, 1);
@@ -207,3 +225,21 @@ assert.equal(reusedLead.stages.CDiagnostics.dropCounts.lead_reuse_pairing_remove
 assert.equal(reusedLead.stages.CDiagnostics.dropCounts.missing_pairing, undefined);
 assert.ok(reusedLead.stages.C.slice(2).every((item) => item.sendToStageD === false && item.candidate.pairing === null && item.scores.pairing === 0));
 console.log('PASS lead reuse removals use their own count and remain ineligible.');
+
+const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
+const estimatorStart = server.indexOf('function estimateUsd(');
+const estimatorEnd = server.indexOf('\nfunction actualUsd(', estimatorStart);
+assert.ok(estimatorStart >= 0 && estimatorEnd > estimatorStart, 'the run guard estimator exists');
+const estimator = vm.createContext({ Buffer, mistralInputUsdPerMillion: 0.15, mistralOutputUsdPerMillion: 0.60 });
+vm.runInContext(`${server.slice(estimatorStart, estimatorEnd)}\nglobalThis.estimateUsd = estimateUsd;`, estimator);
+const boundedInput = 'x'.repeat(50000);
+const reservation = (stageDTokens) => [3500, 3500, stageDTokens, stageDTokens, 1200]
+  .reduce((sum, tokens) => sum + estimator.estimateUsd('', boundedInput, tokens), 0);
+let largestAffordable = 7000;
+while (reservation(largestAffordable + 1) <= 0.03) largestAffordable += 1;
+assert.equal(reservation(7000), 0.022695, 'the #125 recorded Stage D reservation is reproduced');
+assert.equal(largestAffordable, 13087);
+assert.equal(STAGE_D_MAX_TOKENS, largestAffordable);
+assert.ok(reservation(STAGE_D_MAX_TOKENS) <= 0.03);
+assert.ok(reservation(STAGE_D_MAX_TOKENS + 1) > 0.03, 'the next token exceeds the run budget');
+console.log(`PASS Stage D ceiling: $${reservation(7000).toFixed(6)} at 7,000; $${reservation(largestAffordable).toFixed(6)} at ${largestAffordable}; $${(0.03 - reservation(largestAffordable)).toFixed(6)} headroom; ${largestAffordable + 1} exceeds budget.`);

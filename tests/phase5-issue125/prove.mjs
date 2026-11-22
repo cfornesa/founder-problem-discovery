@@ -40,7 +40,7 @@ const result = await generateStageDOptions(candidates.map((candidate, index) => 
   },
   writeStageFailure: async () => assert.fail('valid fixture must not record a Stage D failure'),
 });
-assert.equal(request.maxTokens, 7000);
+assert.equal(request.maxTokens, STAGE_D_MAX_TOKENS);
 assert.equal(request.payload.candidates.length, 12);
 assert.equal(result.cards.length, 12);
 console.log(`PASS Stage D request: 12 cards, ${replyBytes} reply bytes, ${replyTokens} estimated tokens, max_tokens=${request.maxTokens}.`);
