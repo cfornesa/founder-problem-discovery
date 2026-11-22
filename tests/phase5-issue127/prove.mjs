@@ -38,10 +38,17 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
   const stageDInputCounts = [];
   const repairPayloads = [];
   const failures = [];
+  const diagnostics = [];
+  const candidateRows = new Map();
   const result = await runStagedGeneration({
     profileShare: 50, payload: { sourceCount: articles.length }, articles,
     profile: { facts: ['Founder knows clinics', 'Founder builds tools'] },
     checks: {}, borderline: () => false,
+    writePreStageD: async ({ stageB, scored, scoringDiagnostics }) => {
+      diagnostics.push({ stage: 'candidates', candidates: stageB.candidates.length });
+      diagnostics.push({ stage: 'scoring', candidates: scoringDiagnostics.candidatesIn });
+      scored.forEach((item, candidateIndex) => candidateRows.set(candidateIndex, { scores: item.scores, pairing: item.candidate.pairing }));
+    },
     callModel: async (system, user, options) => {
       assert.ok(options.maxTokens > 0);
       if (system.startsWith('Return JSON only: {candidates:')) {
@@ -70,6 +77,9 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
   assert.equal(result.stages.D.attempts, stageDFailure ? 2 : 1);
   assert.equal(result.candidates.length, STAGE_D_LIMIT);
   assert.ok(result.candidates.every((item) => item.candidate.options.length === 3));
+  assert.equal(diagnostics.filter((row) => row.stage === 'candidates').length, 1);
+  assert.equal(diagnostics.filter((row) => row.stage === 'scoring').length, 1);
+  assert.equal(candidateRows.size, STAGE_D_LIMIT);
   if (stageDFailure) assert.ok(failures.some((row) => row.stage === 'options'));
   if (pairingFailure) {
     assert.equal(stageBAttempts, 2);
@@ -99,8 +109,39 @@ const roles = await runCase((items) => {
   return reply;
 });
 assert.match(roles.repairPayloads[0], /strong, unusual, wild/);
+assert.match(roles.repairPayloads[0], /candidate-1.*wild.*unusual.*wild/);
 assert.equal(roles.failures[0].errorCode, 'STAGE_D_PARSE_OPTION_ROLES');
+assert.deepEqual(roles.failures[0].dropCounts.option_roles, [{ candidateId: 'candidate-1', receivedRoles: ['wild', 'unusual', 'wild'] }]);
 console.log('PASS Stage D role repair: 12 candidates, contract-valid result.');
+
+const exhaustedDiagnostics = [];
+const exhaustedCandidateRows = new Map();
+const exhaustedFailures = [];
+let exhaustedAttempts = 0;
+await assert.rejects(runStagedGeneration({
+  profileShare: 50, payload: { sourceCount: articles.length }, articles,
+  profile: { facts: ['Founder knows clinics', 'Founder builds tools'] }, checks: {}, borderline: () => false,
+  writePreStageD: async ({ stageB, scored, scoringDiagnostics }) => {
+    exhaustedDiagnostics.push({ stage: 'candidates', candidates: stageB.candidates.length });
+    exhaustedDiagnostics.push({ stage: 'scoring', candidates: scoringDiagnostics.candidatesIn });
+    scored.forEach((item, candidateIndex) => exhaustedCandidateRows.set(candidateIndex, item.scores));
+  },
+  callModel: async (system, user) => {
+    if (system.startsWith('Return JSON only: {candidates:')) return { value: { candidates } };
+    exhaustedAttempts += 1;
+    const reply = cardsFor(JSON.parse(user).candidates);
+    reply.cards[0].options[0].role = 'wild';
+    return { value: reply };
+  },
+  writeStageFailure: async (row) => exhaustedFailures.push(row),
+}), (error) => error.code === 'STAGE_D_PARSE_EXHAUSTED');
+assert.equal(exhaustedAttempts, 2);
+assert.equal(exhaustedDiagnostics.filter((row) => row.stage === 'candidates').length, 1);
+assert.equal(exhaustedDiagnostics.filter((row) => row.stage === 'scoring').length, 1);
+assert.equal(exhaustedCandidateRows.size, STAGE_D_LIMIT);
+assert.equal(exhaustedFailures.length, 2);
+assert.deepEqual(exhaustedFailures[1].dropCounts.option_roles, [{ candidateId: 'candidate-1', receivedRoles: ['wild', 'unusual', 'wild'] }]);
+console.log('PASS persistent Stage D role failure: exhaustion keeps candidates, scoring, per-candidate rows, and role detail.');
 
 const empty = await runCase(() => ({ cards: [] }));
 assert.match(empty.repairPayloads[0], /candidate-1/);
