@@ -3,7 +3,7 @@ const types = new Set(['Digital', 'Physical', 'In-person', 'Hybrid']);
 const scales = new Set(['habits', 'work', 'community', 'world']);
 
 export const STAGE_B_MAX_TOKENS = 3500;
-export const STAGE_D_MAX_TOKENS = 7000;
+export const STAGE_D_MAX_TOKENS = 13087;
 export const STAGE_E_MAX_TOKENS = 1200;
 export const STAGE_D_LIMIT = 12;
 export const STAGE_E_BORDERLINE_MIN = 0;
@@ -24,6 +24,7 @@ function stageDRepair(cause, candidates, value) {
     return `The prior reply failed candidate coverage. Return exactly one card for every supplied candidate id. Missing ids: ${JSON.stringify(missing)}. Extra ids: ${JSON.stringify(extra)}.`;
   }
   if (cause === 'option_roles') return `The prior reply failed option roles. Every card must contain exactly three options, in this exact order: strong, unusual, wild. Keep one card for every supplied candidate id. Offending cards and received roles: ${JSON.stringify(value?.roleDetails || [])}.`;
+  if (cause === 'option_mechanisms') return `The prior reply failed mechanism validation. Each card must have three distinct mechanism tags. Offending cards and repeated normalized mechanism tags: ${JSON.stringify(value?.mechanismDetails || [])}. Use three distinct mechanism tags per card.`;
   return `The prior reply failed Stage D validation (${cause}). Return one complete card for every supplied candidate id (${JSON.stringify(ids)}), with three options in strong, unusual, wild order and a complete first move.`;
 }
 
@@ -56,8 +57,9 @@ export async function generateStageDOptions(scoredCandidates, { callModel, write
       lastCause = cause;
       lastValue = response?.value || null;
       if (cause === 'option_roles' && lastValue && typeof lastValue === 'object') lastValue.roleDetails = error.roleDetails || [];
+      if (cause === 'option_mechanisms' && lastValue && typeof lastValue === 'object') lastValue.mechanismDetails = error.mechanismDetails || [];
       await writeStageFailure({ stage: 'options', attempt, candidates: candidates.length, valid: 0,
-        dropCounts: { stage_d_parse: 1, ...(stripped.nullRoleExtraOptions ? { stripped_null_role_extra: stripped.nullRoleExtraOptions } : {}), ...(cause === 'option_roles' ? { option_roles: error.roleDetails || [] } : {}) }, outcome: 'invalid_json', failureClass: 'instrument',
+        dropCounts: { stage_d_parse: 1, ...(stripped.nullRoleExtraOptions ? { stripped_null_role_extra: stripped.nullRoleExtraOptions } : {}), ...(cause === 'option_roles' ? { option_roles: error.roleDetails || [] } : {}), ...(cause === 'option_mechanisms' ? { option_mechanisms: error.mechanismDetails || [] } : {}) }, outcome: 'invalid_json', failureClass: 'instrument',
         errorCode: `STAGE_D_PARSE_${String(cause || 'invalid_json').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase().slice(0, 40)}`,
         errorClass: error?.name || 'Error', cause: typeof cause === 'string' ? cause : 'invalid_json',
         finishReason: response?.finishReason ?? error?.finishReason ?? null,
@@ -97,7 +99,18 @@ export function parseStageDReply(value, candidates, diagnostics = {}) {
       || !Array.isArray(option.tools) || option.tools.length < 1 || option.tools.length > 3
       || option.tools.some((tool) => typeof tool?.name !== 'string' || !tool.name.trim()
         || !['yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new'].includes(tool.relation)))) throw stageDParseError('option_shape');
-    if (new Set(options.map((option) => option.mechanismTag.toLowerCase().trim())).size !== 3) throw stageDParseError('option_mechanisms');
+    const normalizedMechanisms = options.map((option) => option.mechanismTag.toLowerCase().trim());
+    if (new Set(normalizedMechanisms).size !== 3) {
+      const mechanismDetails = candidates.flatMap((item) => {
+        const otherOptions = byId.get(item.id)?.options;
+        if (!Array.isArray(otherOptions) || otherOptions.length !== 3
+          || otherOptions.some((option) => typeof option?.mechanismTag !== 'string' || !option.mechanismTag.trim())) return [];
+        const tags = otherOptions.map((option) => option.mechanismTag.toLowerCase().trim());
+        const repeatedTags = [...new Set(tags.filter((tag, index) => tags.indexOf(tag) !== index))];
+        return repeatedTags.length ? [{ candidateId: item.id, repeatedTags }] : [];
+      });
+      throw Object.assign(stageDParseError('option_mechanisms'), { mechanismDetails });
+    }
     if (!card.firstMove || typeof card.firstMove.action !== 'string' || !card.firstMove.action.trim()
       || typeof card.firstMove.target !== 'string' || !card.firstMove.target.trim()
       || !Number.isInteger(card.firstMove.minutes) || card.firstMove.minutes < 1 || card.firstMove.minutes >= 120) throw stageDParseError('first_move');
