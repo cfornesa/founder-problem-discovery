@@ -9,3 +9,8 @@ externalPort = 80
 [deployment]
 run = ["npm", "start"]
 deploymentTarget = "autoscale"
+
+[userenv]
+
+[userenv.production]
+PUBLIC_SHOWCASE_HANDLE = "cfornesa"
