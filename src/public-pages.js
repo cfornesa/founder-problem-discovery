@@ -18,9 +18,13 @@ const sourceTypes = { news_article: 'News article', research_paper: 'Research pa
 const trustNotes = { press_release: 'Publisher statement', white_paper: 'Publisher research', preprint: 'Not peer reviewed' };
 
 export async function readPublicShowcase(db, handle = process.env.PUBLIC_SHOWCASE_HANDLE || 'cfornesa') {
-  const resolved = await db.query('SELECT user_id FROM public_profiles WHERE handle=$1', [String(handle).toLowerCase()]);
-  if (!resolved.rowCount) return null;
-  const userId = resolved.rows[0].user_id;
+  const configuredUserId = String(process.env.PUBLIC_SHOWCASE_USER_ID || '').trim();
+  let userId = configuredUserId;
+  if (!userId) {
+    const resolved = await db.query('SELECT user_id FROM public_profiles WHERE handle=$1', [String(handle).toLowerCase()]);
+    if (!resolved.rowCount) return null;
+    userId = resolved.rows[0].user_id;
+  }
   const weeks = await db.query("SELECT id,week_start FROM weeks WHERE user_id=$1 AND state IN ('ready','partial') ORDER BY created_at DESC,week_start DESC,id DESC", [userId]);
   for (const week of weeks.rows) {
     const result = await db.query(`SELECT p.id,p.title,p.who_has_it,p.statement,p.direction,p.deliverable,p.first_move,p.gate_facts,
