@@ -28,7 +28,7 @@ const maxProfileChars = Number(process.env.AI_MAX_PROFILE_CHARS || 15000);
 const maxOutputTokens = Number(process.env.AI_MAX_OUTPUT_TOKENS || 10000);
 const maxRunInputChars = 30000;
 const monthlyRunAllowance = 30;
-const perRunCallBudget = 5;
+const perRunCallBudget = 9;
 const perRunMoneyBudget = 0.03;
 const monthlyRunCallLimit = monthlyRunAllowance * perRunCallBudget;
 const monthlyCostCap = 1.00;
@@ -1024,11 +1024,24 @@ async function runForUser(userId, trigger, userSeed = null) {
   let admitted = false;
   let exempt = false;
   let admittedMonthStart = null;
-  const result = await runForUserPipeline(userId, trigger, userSeed, (wasExempt, monthStart) => {
-    admitted = true;
-    exempt = wasExempt;
-    admittedMonthStart = monthStart;
-  });
+  let result;
+  try {
+    result = await runForUserPipeline(userId, trigger, userSeed, (wasExempt, monthStart) => {
+      admitted = true;
+      exempt = wasExempt;
+      admittedMonthStart = monthStart;
+    });
+  } catch (error) {
+    const executionId = crypto.randomUUID();
+    await writeRunDiagnostic(pool, {
+      id: crypto.randomUUID(), userId, runExecutionId: executionId, trigger, attempt: 1,
+      articles: 0, candidates: 0, valid: 0, dropCounts: {}, outcome: 'request_failure',
+      stage: 'pool', failureClass: 'instrument', errorCode: 'RUN_PIPELINE_UNHANDLED',
+      httpStatus: error?.httpStatus ?? error?.status ?? 500,
+      errorClass: error?.name || 'Error', callsUsed: 0, costUsd: 0,
+    });
+    return { status: 500, body: { outcome: 'request_failure', executionId, error: 'The run could not finish. Try again later.' } };
+  }
   await refundRunAllowance(pool, userId, admittedMonthStart, result.body?.executionId, admitted, exempt, result.body?.outcome);
   return result;
 }
@@ -1217,6 +1230,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       },
       writeStageFailure,
       writePreStageD: async ({ stageB, scored, scoringDiagnostics }) => {
+        currentStage = 'options';
         const base = { userId, runExecutionId, trigger, articles: articles.length,
           searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length };
         await writeRunDiagnostic(pool, { ...base, id: crypto.randomUUID(), attempt: stageB.attempts,
@@ -1324,7 +1338,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const attemptReports = [{
       attempt: 1, articles: articles.length, candidates: generated.stages.B.candidates.length,
       valid: problemsFromStages.length, dropped: generated.stages.B.candidates.length - problemsFromStages.length,
-      drops: {}, qualityDrops: emptyQualityDrops(), checkCalls: generated.stages.E.callCount, badRefs: [], merged: merged.size,
+      drops: { ...generated.stages.D.dropCounts }, qualityDrops: emptyQualityDrops(), checkCalls: generated.stages.E.callCount, badRefs: [], merged: merged.size,
       lanes: validLanes, lanePass: withinTargetMix(validLanes, problemsFromStages.length, settings.profile_share),
       geographyCount: new Set(problemsFromStages.map((item) => item.geography)).size,
       replyKeys: [], replyChars: generated.stages.B.response.replyChars || 0,
@@ -1494,7 +1508,15 @@ app.post('/api/run', sameOrigin, requireDb, requireUser, async (req, res, next) 
     const result = await runForUser(req.userId, 'manual', userSeed);
     res.status(result.status).json(result.body);
   }
-  catch (error) { next(error); }
+  catch (error) {
+    await writeRunDiagnostic(pool, {
+      id: crypto.randomUUID(), userId: req.userId, runExecutionId: crypto.randomUUID(), trigger: 'manual', attempt: 1,
+      articles: 0, candidates: 0, valid: 0, dropCounts: {}, outcome: 'request_failure',
+      stage: 'pool', failureClass: 'instrument', errorCode: 'MANUAL_RUN_UNHANDLED',
+      httpStatus: error?.httpStatus ?? error?.status ?? 500, errorClass: error?.name || 'Error',
+    });
+    next(error);
+  }
 });
 
 const qualityStopWords = new Set(['a','an','and','are','as','at','by','for','from','has','have','in','is','of','on','or','the','their','to','who','with']);
