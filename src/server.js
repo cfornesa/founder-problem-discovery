@@ -1359,7 +1359,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       finishReason: generated.stages.B.response.finishReason, promptTokens: generated.stages.B.response.usage?.prompt_tokens,
       completionTokens: generated.stages.B.response.completionTokens ?? generated.stages.B.response.usage?.completion_tokens,
     });
-    if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < placeFloor) {
+    if (problems.length < 4 || new Set(problems.map((problem) => problem.geography)).size < placeFloor) {
       const lastAttempt = attemptReports.at(-1);
       await writeRunDiagnostic(pool, {
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
@@ -1368,7 +1368,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         searchesFailed: failedQueries, placesFound: coveredGeos.length, stage: 'select',
         failureClass: 'quality', callsUsed: runBudget.callsUsed, costUsd: totalCostUsd,
       });
-      return { status: 502, body: { outcome: 'floor_failure', executionId: runExecutionId, error: `The run did not reach 8 valid problems across ${placeFloor} places. Try again later.`, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: lastAttempt?.candidates || 0, valid: lastAttempt?.valid || 0, dropCounts: { ...(lastAttempt?.drops || {}), ...(lastAttempt?.qualityDrops || {}) } }, attempts: attemptReports,
+      return { status: 502, body: { outcome: 'floor_failure', executionId: runExecutionId, error: `The run did not reach 4 valid problems across ${placeFloor} places. Try again later.`, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: lastAttempt?.candidates || 0, valid: lastAttempt?.valid || 0, dropCounts: { ...(lastAttempt?.drops || {}), ...(lastAttempt?.qualityDrops || {}) } }, attempts: attemptReports,
         lastAttempt: lastAttempt ? { candidates: lastAttempt.candidates, valid: lastAttempt.valid, dropCounts: { ...lastAttempt.drops, ...lastAttempt.qualityDrops } } : null } };
     }
     const lanes = Object.fromEntries(laneNames.map((lane) => [lane, problems.filter((item) => item.lane === lane).length]));
@@ -1904,7 +1904,7 @@ function targetLaneQuotas(count, profileShare) {
 
 function selectWeek(poolItems, profileShare = 60, placeFloor = 3) {
   const items = [...poolItems].sort((a, b) => new Date(articlesDate(b)).valueOf() - new Date(articlesDate(a)).valueOf());
-  for (let count = Math.min(12, items.length); count >= 8; count -= 1) {
+  for (let count = Math.min(12, items.length); count >= 4; count -= 1) {
     const targets = targetLaneQuotas(count, profileShare);
     const quotas = [];
     for (let novel = Math.max(0, targets.Novel - 1); novel <= targets.Novel + 1; novel += 1) {
@@ -2525,7 +2525,7 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
       report: {
         weekId: req.params.id,
         count: all.length,
-        countPass: all.length >= 8 && all.length <= 24,
+        countPass: all.length >= 4 && all.length <= 24,
         lanes,
         ...counts,
         lanePass: withinTargetMix(lanes, all.length, profileShare),

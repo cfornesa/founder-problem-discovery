@@ -8,7 +8,7 @@ The scheduler tick and the Run button both call `runForUser`. It checks the save
 
 The run sends articles and profile facts to generation. Each AI call reserves money against the monthly money cap. Actual spend is added when usage is returned. Generation may retry with repair instructions. Spend covers every generated candidate, including candidates later dropped or not selected. Once the article pool passes, the run counts against the 30-run allowance and can advance the window; a later failed press is not refunded.
 
-The system validates and combines candidates. Selection chooses a variable set, normally up to 12 and at least 8, that meets lane and geography rules. When steering is active, it reorders selection within the existing candidate pool. It does not create or bill surplus problems. The selected problems, their three role options, and up to three problem-level sources are saved as a version of that week's set. A set can be partial.
+The system validates and combines candidates. Selection chooses a variable set, normally up to 12 and at least 4, that meets lane and geography rules. When steering is active, it reorders selection within the existing candidate pool. It does not create or bill surplus problems. The selected problems, their three role options, and up to three problem-level sources are saved as a version of that week's set. A set can be partial.
 
 ## State and learning
 

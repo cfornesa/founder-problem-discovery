@@ -57,7 +57,7 @@ const floorBlock = server.slice(server.indexOf('const problems = selection.probl
 const weekSave = server.indexOf("'INSERT INTO weeks (id, user_id, week_start");
 assert.ok(weekSave > server.indexOf('const problems = selection.problems;'));
 assert.match(server, /INSERT INTO weeks \(id, user_id, week_start, version, state, cost_usd, search_queries, reason, steering_facts\)/);
-assert.match(floorBlock, /if \(problems\.length < 8 \|\| new Set\(problems\.map\(\(problem\) => problem\.geography\)\)\.size < 3\)/);
+assert.match(floorBlock, /if \(problems\.length < 4 \|\| new Set\(problems\.map\(\(problem\) => problem\.geography\)\)\.size < 3\)/);
 console.log('P2 PASS: passing fixture attempt is recorded as floor_passed; the existing week-save path remains after the unchanged floor guard.');
 
 const warnings = [];
@@ -73,7 +73,7 @@ await writerContext.writeRunDiagnostic({ async query() { throw new Error('fixtur
 assert.deepEqual(warnings, ['Run diagnostic write failed.']);
 console.log('P3 PASS: diagnostic insert failure is caught and does not reject the run-side helper.');
 
-const failedResponse = server.slice(server.indexOf("if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < 3)"), server.indexOf('const lanes = Object.fromEntries', server.indexOf("if (problems.length < 8 || new Set(problems.map((problem) => problem.geography)).size < 3)")));
+const failedResponse = server.slice(server.indexOf("if (problems.length < 4 || new Set(problems.map((problem) => problem.geography)).size < 3)"), server.indexOf('const lanes = Object.fromEntries', server.indexOf("if (problems.length < 4 || new Set(problems.map((problem) => problem.geography)).size < 3)")));
 assert.match(failedResponse, /lastAttempt: lastAttempt \? \{ candidates: lastAttempt\.candidates, valid: lastAttempt\.valid, dropCounts:/);
 const noticeStart = app.indexOf('function showLastAttemptNotice');
 const noticeEnd = app.indexOf('\nfunction showView', noticeStart);
