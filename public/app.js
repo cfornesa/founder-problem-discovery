@@ -1595,6 +1595,13 @@ async function setup() {
     elements.signIn.hidden = true;
     elements.publicHome.hidden = true;
     elements.appHeader.hidden = false;
+    if (!$('#app-tagline')) {
+      const tagline = document.createElement('p');
+      tagline.id = 'app-tagline';
+      tagline.className = 'eyebrow';
+      tagline.textContent = 'Your Kind of Change';
+      elements.appHeader.querySelector('.eyebrow').after(tagline);
+    }
     elements.app.hidden = false;
     const accountChanged = clerk.user.id !== loadedUserId;
     if (accountChanged) {

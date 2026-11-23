@@ -12,7 +12,7 @@ const levelWords = { want_to_learn: 'Wants to learn', understands: 'Understands'
 const stageWords = { ideation: 'Ideation', prototype: 'Prototype', production: 'Production', paused: 'Paused', completed: 'Completed' };
 const esc = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const href = (value) => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
-const notFound = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Your Kind of Change</title></head><body><p>This page is not here. — Your Kind of Change</p></body></html>';
+const notFound = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>My Own Making</title></head><body><p>This page is not here. — My Own Making</p></body></html>';
 
 const sourceTypes = { news_article: 'News article', research_paper: 'Research paper', journal_article: 'Journal article', press_release: 'Press release', white_paper: 'White paper', policy_report: 'Policy report', art_publication: 'Art publication', social_post: 'Social post', preprint: 'Preprint' };
 const trustNotes = { press_release: 'Publisher statement', white_paper: 'Publisher research', preprint: 'Not peer reviewed' };
@@ -111,7 +111,7 @@ function projectMarkup(project, handle, full = false) {
 function page(profile, title, content) {
   const name = profile.display_name || profile.handle;
   const description = [name, profile.short_bio].filter(Boolean).join(' — ');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}"><style>body{font:16px/1.6 system-ui,sans-serif;max-width:800px;margin:2rem auto;padding:0 1rem;color:#20251f}a{color:#245c48}article{border:1px solid #d7ddd5;border-radius:12px;padding:1rem;margin:1rem 0}.tag{display:inline-block;margin:.2rem .4rem .2rem 0}.video{aspect-ratio:16/9}.video iframe{width:100%;height:100%;border:0}footer{margin-top:3rem;color:#667}</style></head><body>${content}<footer>Your Kind of Change</footer></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}"><style>body{font:16px/1.6 system-ui,sans-serif;max-width:800px;margin:2rem auto;padding:0 1rem;color:#20251f}a{color:#245c48}article{border:1px solid #d7ddd5;border-radius:12px;padding:1rem;margin:1rem 0}.tag{display:inline-block;margin:.2rem .4rem .2rem 0}.video{aspect-ratio:16/9}.video iframe{width:100%;height:100%;border:0}footer{margin-top:3rem;color:#667}</style></head><body>${content}<footer>My Own Making</footer></body></html>`;
 }
 export function renderNotFound() { return notFound; }
 export function renderPortfolio(profile, tag = '') {
@@ -123,6 +123,6 @@ export function renderPortfolio(profile, tag = '') {
   if (answers.length) content.push(`<section><h2>A little more</h2>${answers.map(a => `<p><strong>${esc(questionBank[a.question_code])}</strong><br>${esc(a.answer_text)}</p>`).join('')}</section>`);
   if (tag) { projects = projects.filter(p => p.tags.includes(tag)); content.push(`<p>Showing projects tagged “${esc(tag)}”. <a href="/vision/@${encodeURIComponent(profile.handle)}">Clear filter</a></p>`); }
   content.push(`<section><h2>Projects</h2>${projects.map(p => projectMarkup(p, profile.handle)).join('')||'<p>No public projects yet.</p>'}</section>`);
-  return page(profile, `${name} — Your Kind of Change`, content.join(''));
+  return page(profile, `${name} — My Own Making`, content.join(''));
 }
 export function renderPublicProject(profile, project) { return page(profile, `${project.title} — ${profile.display_name || profile.handle}`, projectMarkup(project, profile.handle, true)); }

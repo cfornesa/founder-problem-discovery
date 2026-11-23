@@ -159,7 +159,8 @@ body:has(.public-home:not([hidden])), body[data-public-page="showcase"] { backgr
 .public-home { margin:0 0 36px; }
 .public-header, .permission-note, .showcase-card { border:3px solid #111; background:#fff; padding:20px; }
 .public-header { display:grid; gap:12px; }
-.public-header > p:first-child { margin:0; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.public-header > p:first-child { margin:0; font-weight:800; letter-spacing:.08em; }
+.public-header .public-tagline { color:#52605b; font-size:14px; }
 .public-header h1 { font-size:clamp(36px,9vw,64px); }
 .public-header p { margin:0; font-size:18px; }
 .public-sign-in, .example-link { display:inline-flex; align-items:center; min-height:48px; border:3px solid #111; padding:8px 14px; color:#111; font-weight:750; text-decoration:none; }
