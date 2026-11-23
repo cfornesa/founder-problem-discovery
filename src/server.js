@@ -15,7 +15,7 @@ import { toolLevels, toolNameKey, validateToolFinds, proposeProfileTools, readUs
 import { listProjects, getProject, saveProject, deleteProject, optionIsKept, startProjectFromOption } from './projects.js';
 import { MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt, assembleProjectInput, normalizeInsights, saveInsights, reserveReviewAct, listProjectInsights, rejectProjectInsight } from './project-improvement.js';
 import { WEBSITE_REVIEW_PAGE_LIMIT, performWebsiteReview, listWebsiteReviews } from './website-review.js';
-import { readPublicPortfolio, readPublicProject, renderPortfolio, renderPublicProject, renderNotFound } from './public-pages.js';
+import { readPublicPortfolio, readPublicProject, readPublicShowcase, renderPortfolio, renderPublicProject, renderShowcase, renderNotFound } from './public-pages.js';
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
 import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
 
@@ -2523,6 +2523,9 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
 });
 
 app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
+app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"); return res.type('html').send(renderShowcase(showcase)); } catch(error) { next(error); } });
+app.get('/showcase/home', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(''); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(''); return res.type('html').send(renderShowcase(showcase,true)); } catch(error) { next(error); } });
+app.get('/showcase/*path', (_req,res) => res.status(404).type('html').send(renderNotFound()));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'That action is not available.' }));
 app.use(express.static(path.join(root, 'public'), { index: 'index.html', maxAge: 0 }));
 
