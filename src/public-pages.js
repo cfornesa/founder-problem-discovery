@@ -12,7 +12,42 @@ const levelWords = { want_to_learn: 'Wants to learn', understands: 'Understands'
 const stageWords = { ideation: 'Ideation', prototype: 'Prototype', production: 'Production', paused: 'Paused', completed: 'Completed' };
 const esc = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const href = (value) => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
-const notFound = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Your Kind of Change</title></head><body><p>This page is not here. — Your Kind of Change</p></body></html>';
+const notFound = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>My Own Making</title></head><body><p>This page is not here. — My Own Making</p></body></html>';
+
+const sourceTypes = { news_article: 'News article', research_paper: 'Research paper', journal_article: 'Journal article', press_release: 'Press release', white_paper: 'White paper', policy_report: 'Policy report', art_publication: 'Art publication', social_post: 'Social post', preprint: 'Preprint' };
+const trustNotes = { press_release: 'Publisher statement', white_paper: 'Publisher research', preprint: 'Not peer reviewed' };
+
+export async function readPublicShowcase(db, handle = process.env.PUBLIC_SHOWCASE_HANDLE || 'cfornesa') {
+  const resolved = await db.query('SELECT user_id FROM public_profiles WHERE handle=$1', [String(handle).toLowerCase()]);
+  if (!resolved.rowCount) return null;
+  const userId = resolved.rows[0].user_id;
+  const weeks = await db.query("SELECT id,week_start FROM weeks WHERE user_id=$1 AND state IN ('ready','partial') ORDER BY created_at DESC,week_start DESC,id DESC", [userId]);
+  for (const week of weeks.rows) {
+    const result = await db.query(`SELECT p.id,p.title,p.who_has_it,p.statement,p.direction,p.deliverable,p.first_move,p.gate_facts,
+      (SELECT json_agg(json_build_object('title',s.title,'type',s.type,'publisher',s.publisher,'date',s.source_date,'link',s.link,'paywall',s.paywall) ORDER BY s.is_lead DESC,s.source_date DESC NULLS LAST,s.created_at) FROM problem_sources s WHERE s.problem_id=p.id AND s.user_id=p.user_id) AS sources,
+      (SELECT json_agg(json_build_object('role',o.role,'text',COALESCE((SELECT e.after_text FROM option_edits e JOIN decisions d ON d.id=e.decision_id WHERE d.problem_id=p.id AND d.user_id=p.user_id AND d.is_current=true AND d.kind='pick' AND d.option_id=o.id ORDER BY e.created_at DESC LIMIT 1),o.text),'picked',EXISTS(SELECT 1 FROM decisions d WHERE d.problem_id=p.id AND d.user_id=p.user_id AND d.is_current=true AND d.kind='pick' AND d.option_id=o.id)) ORDER BY CASE o.role WHEN 'strong' THEN 1 WHEN 'unusual' THEN 2 WHEN 'wild' THEN 3 END) FROM options o WHERE o.problem_id=p.id AND o.user_id=p.user_id AND o.origin='model') AS options
+      FROM problems p WHERE p.week_id=$1 AND p.user_id=$2 ORDER BY p.created_at,p.id`, [week.id,userId]);
+    const cards = result.rows.filter(card => card.title && card.who_has_it && card.statement && card.direction && card.deliverable && card.first_move && Array.isArray(card.gate_facts) && card.gate_facts.length && Array.isArray(card.sources) && card.sources.some(source => source.title && href(source.link)) && Array.isArray(card.options) && card.options.length === 3 && card.options.every(option => option.text?.trim()) && ['strong','unusual','wild'].every(role => card.options.some(option => option.role === role)));
+    if (cards.length >= 4) return { date: week.week_start instanceof Date ? week.week_start.toISOString().slice(0,10) : String(week.week_start).slice(0,10), cards: cards.map(card => ({
+      title: card.title, problem: `${card.who_has_it} — ${card.statement}`, gate: `This needs ${card.gate_facts.join(' and ')}.`, direction: card.direction, deliverable: card.deliverable, firstMove: card.first_move,
+      sources: card.sources.map(source => ({ title: source.title, type: sourceTypes[source.type] || source.type, publisher: source.publisher || 'Publisher unknown', date: source.date, link: href(source.link), trust: source.paywall ? 'Paywall' : (trustNotes[source.type] || '') })).filter(source => source.link),
+      options: card.options.sort((a,b) => ['strong','unusual','wild'].indexOf(a.role)-['strong','unusual','wild'].indexOf(b.role)).map(option => ({ role: option.role, text: option.text, picked: option.picked })),
+    })) };
+  }
+  return null;
+}
+
+function showcaseCards(showcase, limit = Infinity) {
+  if (!showcase) return '';
+  return showcase.cards.slice(0,limit).map(card => `<article class="showcase-card"><header class="shape-label"><span class="shape circle" aria-hidden="true"></span><strong>Problem</strong></header><h2>${esc(card.title)}</h2><p>${esc(card.problem)}</p><p class="gate-line">Why you: ${esc(card.gate.replace(/^This needs /,''))}</p><p><strong>Direction</strong><br>${esc(card.direction)}</p><div class="shape-label"><span class="shape square" aria-hidden="true"></span><strong>Deliverable</strong></div><p><strong>You would make:</strong> ${esc(card.deliverable)}</p><p>${esc(card.firstMove)}</p><section><h3>Sources</h3><ul>${card.sources.map(source=>`<li><a rel="nofollow noopener" href="${esc(source.link)}">${esc(source.title)}</a> · ${esc(source.type)} · ${esc(source.publisher)} · ${esc(source.date || 'Date unknown')}${source.trust?` · ${esc(source.trust)}`:''}</li>`).join('')}</ul></section><div class="shape-label"><span class="shape triangle" aria-hidden="true"></span><strong>Options</strong></div><div class="showcase-options">${card.options.map(option=>`<p class="role ${esc(option.role)}"><strong>${esc(option.role[0].toUpperCase()+option.role.slice(1))}</strong>: ${esc(option.text)}${option.picked?' <b>Picked</b>':''}</p>`).join('')}</div></article>`).join('');
+}
+
+export function renderShowcase(showcase, home = false) {
+  if (!showcase) return renderNotFound();
+  const cards = showcaseCards(showcase, home ? 2 : Infinity);
+  if (home) return `<div class="cards">${cards}</div>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Own Making — Your Kind of Problem.</title><link rel="stylesheet" href="/styles.css?v=showcase-1"></head><body data-public-page="showcase"><main class="public-page"><header class="public-header"><p>My Own Making</p><h1>Your Kind of Problem.</h1><p>Set date: ${esc(new Date(`${showcase.date}T12:00:00Z`).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}))}</p></header><p class="permission-note">A real set from the founder's account, shown with his permission. Other users' sets are private.</p><section class="cards">${cards}</section></main></body></html>`;
+}
 
 export async function readPublicPortfolio(db, handle) {
   const profile = await db.query('SELECT user_id,handle,display_name,short_bio,long_bio,website_url,is_public FROM public_profiles WHERE handle=$1 AND is_public=true AND handle IS NOT NULL', [String(handle).toLowerCase()]);
@@ -76,7 +111,7 @@ function projectMarkup(project, handle, full = false) {
 function page(profile, title, content) {
   const name = profile.display_name || profile.handle;
   const description = [name, profile.short_bio].filter(Boolean).join(' — ');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}"><style>body{font:16px/1.6 system-ui,sans-serif;max-width:800px;margin:2rem auto;padding:0 1rem;color:#20251f}a{color:#245c48}article{border:1px solid #d7ddd5;border-radius:12px;padding:1rem;margin:1rem 0}.tag{display:inline-block;margin:.2rem .4rem .2rem 0}.video{aspect-ratio:16/9}.video iframe{width:100%;height:100%;border:0}footer{margin-top:3rem;color:#667}</style></head><body>${content}<footer>Your Kind of Change</footer></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}"><style>body{font:16px/1.6 system-ui,sans-serif;max-width:800px;margin:2rem auto;padding:0 1rem;color:#20251f}a{color:#245c48}article{border:1px solid #d7ddd5;border-radius:12px;padding:1rem;margin:1rem 0}.tag{display:inline-block;margin:.2rem .4rem .2rem 0}.video{aspect-ratio:16/9}.video iframe{width:100%;height:100%;border:0}footer{margin-top:3rem;color:#667}</style></head><body>${content}<footer>My Own Making</footer></body></html>`;
 }
 export function renderNotFound() { return notFound; }
 export function renderPortfolio(profile, tag = '') {
@@ -88,6 +123,6 @@ export function renderPortfolio(profile, tag = '') {
   if (answers.length) content.push(`<section><h2>A little more</h2>${answers.map(a => `<p><strong>${esc(questionBank[a.question_code])}</strong><br>${esc(a.answer_text)}</p>`).join('')}</section>`);
   if (tag) { projects = projects.filter(p => p.tags.includes(tag)); content.push(`<p>Showing projects tagged “${esc(tag)}”. <a href="/vision/@${encodeURIComponent(profile.handle)}">Clear filter</a></p>`); }
   content.push(`<section><h2>Projects</h2>${projects.map(p => projectMarkup(p, profile.handle)).join('')||'<p>No public projects yet.</p>'}</section>`);
-  return page(profile, `${name} — Your Kind of Change`, content.join(''));
+  return page(profile, `${name} — My Own Making`, content.join(''));
 }
 export function renderPublicProject(profile, project) { return page(profile, `${project.title} — ${profile.display_name || profile.handle}`, projectMarkup(project, profile.handle, true)); }
