@@ -7,14 +7,14 @@ const articles = Array.from({ length: STAGE_D_LIMIT }, (_, index) => ({
   title: `Clinic forms ${index + 1} intake teams`, geography: 'Jakarta', publishedAt: '2026-11-20',
 }));
 
-function candidate(index, invalidPairing = false) {
+function candidate(index, invalidPairing = false, sourceIndex = index) {
   return {
     id: `candidate-${index + 1}`, title: `Clinic intake ${index + 1}`,
     whoHasIt: 'Clinic intake teams', statement: 'Clinic intake teams repeat form entry.',
     direction: 'Test one shared review of repeat forms.', deliverable: 'A tested form review',
     lane: 'Interest', geography: 'Jakarta', type: 'Digital', scale: 'work', durability: 3,
-    factRefs: ['A', 'B'], pairing: { leadSource: invalidPairing ? 99 : index,
-      sources: [invalidPairing ? 99 : index], whoWords: ['clinic'], blockerWords: ['forms'] },
+    factRefs: ['A', 'B'], pairing: { leadSource: invalidPairing ? 99 : sourceIndex,
+      sources: [invalidPairing ? 99 : sourceIndex], whoWords: ['clinic'], blockerWords: ['forms'] },
   };
 }
 
@@ -30,11 +30,6 @@ function cardsFor(items) {
 }
 
 async function runCase(stageDFailure, { pairingFailure = false, missingPairing = false, trailingNullExtra = false } = {}) {
-  const stageBReplies = [
-    { candidates: candidates.map((item, index) => pairingFailure && index === 0 ? candidate(index, true)
-      : missingPairing && [1, 4, 8].includes(index) ? { ...item, pairing: undefined } : item) },
-    { candidates },
-  ];
   let stageBAttempts = 0;
   let stageDAttempts = 0;
   const stageDInputCounts = [];
@@ -58,7 +53,13 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
         stageBAttempts += 1;
         const payload = JSON.parse(user);
         if (payload.repair) repairPayloads.push(payload.repair);
-        return { value: stageBReplies.shift(), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 500 }, finishReason: 'stop' };
+        const batchOffset = (stageBAttempts - 1) * 4;
+        const batchCandidates = payload.articles.map((_, localIndex) => {
+          const index = batchOffset + localIndex;
+          const item = candidate(index, pairingFailure && index === 0, localIndex);
+          return missingPairing && [1, 4, 8].includes(index) ? { ...item, pairing: undefined } : item;
+        });
+        return { value: { candidates: batchCandidates }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 500 }, finishReason: 'stop' };
       }
       stageDAttempts += 1;
       stageDSystem = system;
@@ -89,13 +90,13 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
   assert.equal(candidateRows.size, expectedCandidateCount);
   if (stageDFailure) assert.ok(failures.some((row) => row.stage === 'options'));
   if (pairingFailure) {
-    assert.equal(stageBAttempts, 1);
+    assert.equal(stageBAttempts, 3);
     assert.equal(failures[0].errorCode, 'STAGE_B_PARSE_INVALID_PAIRING');
   }
   if (missingPairing) {
-    assert.equal(stageBAttempts, 1);
+    assert.equal(stageBAttempts, 3);
     assert.equal(failures[0].errorCode, 'STAGE_B_PARSE_MISSING_PAIRING');
-    assert.equal(failures[0].dropCounts.stage_b_parse.missing_pairing, 3);
+    assert.equal(failures.reduce((sum, row) => sum + (row.dropCounts?.stage_b_parse?.missing_pairing || 0), 0), 3);
   }
   return { repairPayloads, failures, stageBAttempts, stageDAttempts, stageDSystem, result };
 }
@@ -110,7 +111,7 @@ assert.equal(invalidPairing.failures.length, 1);
 console.log('PASS Stage B invalid pairing drops one candidate; the other 11 proceed through scoring and Stage D.');
 
 const missingPairing = await runCase(null, { missingPairing: true });
-assert.equal(missingPairing.failures.length, 1);
+assert.equal(missingPairing.failures.length, 3);
 console.log('PASS Stage B drops three missing pairings by class; the other nine proceed through scoring and Stage D.');
 
 const roles = await runCase((items) => {
@@ -174,6 +175,7 @@ const exhaustedDiagnostics = [];
 const exhaustedCandidateRows = new Map();
 const exhaustedFailures = [];
 let exhaustedAttempts = 0;
+let exhaustedStageBBatches = 0;
 await assert.rejects(runStagedGeneration({
   profileShare: 50, payload: { sourceCount: articles.length }, articles,
   profile: { facts: ['Founder knows clinics', 'Founder builds tools'] }, checks: {}, borderline: () => false,
@@ -183,7 +185,11 @@ await assert.rejects(runStagedGeneration({
     scored.forEach((item, candidateIndex) => exhaustedCandidateRows.set(candidateIndex, item.scores));
   },
   callModel: async (system, user) => {
-    if (system.startsWith('Return JSON only: {candidates:')) return { value: { candidates } };
+    if (system.startsWith('Return JSON only: {candidates:')) {
+      const request = JSON.parse(user);
+      const offset = exhaustedStageBBatches++ * 4;
+      return { value: { candidates: request.articles.map((_, localIndex) => candidate(offset + localIndex, false, localIndex)) } };
+    }
     exhaustedAttempts += 1;
     const reply = cardsFor(JSON.parse(user).candidates);
     reply.cards[0].options[0].role = 'wild';
@@ -207,12 +213,20 @@ console.log('PASS empty Stage D reply is rejected and repaired: 12 candidates, c
 const unmatchedCandidates = candidates.map((item) => ({ ...item, pairing: { ...item.pairing,
   whoWords: ['not-in-any-source'], blockerWords: ['also-not-in-any-source'] } }));
 let unmatchedStageDInput = null;
+let unmatchedBatchCalls = 0;
 const unmatched = await runStagedGeneration({
   profileShare: 50, payload: { sourceCount: articles.length }, articles,
   profile: { facts: ['Founder knows clinics', 'Founder builds tools'] },
   checks: {}, borderline: () => false,
   callModel: async (system, user) => {
-    if (system.startsWith('Return JSON only: {candidates:')) return { value: { candidates: unmatchedCandidates } };
+    if (system.startsWith('Return JSON only: {candidates:')) {
+      const request = JSON.parse(user);
+      const offset = unmatchedBatchCalls++ * 4;
+      return { value: { candidates: request.articles.map((_, localIndex) => ({
+        ...unmatchedCandidates[offset + localIndex], pairing: { ...unmatchedCandidates[offset + localIndex].pairing,
+          leadSource: localIndex, sources: [localIndex] },
+      })) } };
+    }
     unmatchedStageDInput = JSON.parse(user).candidates.length;
     return { value: { cards: [] } };
   },
@@ -226,15 +240,25 @@ assert.equal(unmatchedStageDInput, null, 'no Stage D call is made when no candid
 console.log('PASS scoring exclusion diagnostics: 12 candidates in, zero eligible, named source-match drops.');
 
 const reusedLeadCandidates = candidates.map((item) => ({ ...item, pairing: { ...item.pairing, leadSource: 0, sources: [0] } }));
+let reusedLeadBatchCalls = 0;
 const reusedLead = await runStagedGeneration({
   profileShare: 50, payload: {}, articles, profile: { facts: ['Founder knows clinics'] }, checks: {}, borderline: () => false,
-  callModel: async (system, user) => system.startsWith('Return JSON only: {candidates:')
-    ? { value: { candidates: reusedLeadCandidates } } : { value: cardsFor(JSON.parse(user).candidates) },
+  callModel: async (system, user) => {
+    if (!system.startsWith('Return JSON only: {candidates:')) return { value: cardsFor(JSON.parse(user).candidates) };
+    const request = JSON.parse(user);
+    const offset = reusedLeadBatchCalls++ * 4;
+    return { value: { candidates: request.articles.map((_, localIndex) => ({
+      ...reusedLeadCandidates[offset + localIndex], pairing: { ...reusedLeadCandidates[offset + localIndex].pairing,
+        leadSource: 0, sources: [0] },
+    })) } };
+  },
   writeStageFailure: async () => assert.fail('valid Stage D fixture must not record a parse failure'),
 });
-assert.equal(reusedLead.stages.CDiagnostics.dropCounts.lead_reuse_pairing_removed, 10);
+assert.equal(reusedLead.stages.CDiagnostics.dropCounts.lead_reuse_pairing_removed, 6);
 assert.equal(reusedLead.stages.CDiagnostics.dropCounts.missing_pairing, undefined);
-assert.ok(reusedLead.stages.C.slice(2).every((item) => item.sendToStageD === false && item.candidate.pairing === null && item.scores.pairing === 0));
+const reusedLeadIneligible = reusedLead.stages.C.filter((item) => item.sendToStageD === false);
+assert.equal(reusedLeadIneligible.length, 6);
+assert.ok(reusedLeadIneligible.every((item) => item.candidate.pairing === null && item.scores.pairing === 0));
 console.log('PASS lead reuse removals use their own count and remain ineligible.');
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
