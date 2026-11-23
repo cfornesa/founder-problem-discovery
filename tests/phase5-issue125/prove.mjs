@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { generateStageDOptions, STAGE_D_MAX_TOKENS, STAGE_D_LIMIT } from '../../src/run-pipeline.js';
+import { generateStageDOptions, STAGE_D_BATCH_MAX_TOKENS, STAGE_D_LIMIT } from '../../src/run-pipeline.js';
 
 const candidates = Array.from({ length: STAGE_D_LIMIT }, (_, index) => ({
   id: `candidate-${index + 1}`,
@@ -29,21 +29,22 @@ const reply = { cards: candidates.map(({ id }) => ({
 const replyBytes = Buffer.byteLength(JSON.stringify(reply), 'utf8');
 const replyTokens = Math.ceil(replyBytes / 4);
 assert.equal(candidates.length, 12);
-assert.ok(replyTokens <= STAGE_D_MAX_TOKENS, `${replyTokens} response tokens fit the Stage D ceiling`);
+assert.ok(Math.ceil(replyTokens / 3) <= STAGE_D_BATCH_MAX_TOKENS, `${Math.ceil(replyTokens / 3)} estimated tokens fit each four-card batch`);
 
-let request;
+const requests = [];
 const result = await generateStageDOptions(candidates.map((candidate, index) => ({ candidate, total: 1 - index / 100 })), {
   payload: { stageDInstructions: 'Fixture instructions' },
   callModel: async (_system, user, options) => {
-    request = { payload: JSON.parse(user), maxTokens: options.maxTokens };
-    return { value: reply, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: replyTokens }, finishReason: 'stop' };
+    const payload = JSON.parse(user);
+    requests.push({ payload, maxTokens: options.maxTokens });
+    return { value: { cards: payload.candidates.map((candidate) => reply.cards.find((card) => card.id === candidate.id)) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: Math.ceil(replyBytes / 12) }, finishReason: 'stop' };
   },
   writeStageFailure: async () => assert.fail('valid fixture must not record a Stage D failure'),
 });
-assert.equal(request.maxTokens, STAGE_D_MAX_TOKENS);
-assert.equal(request.payload.candidates.length, 12);
+assert.equal(requests.length, 3);
+assert.ok(requests.every(({ maxTokens, payload }) => maxTokens === STAGE_D_BATCH_MAX_TOKENS && payload.candidates.length <= 4));
 assert.equal(result.cards.length, 12);
-console.log(`PASS Stage D request: 12 cards, ${replyBytes} reply bytes, ${replyTokens} estimated tokens, max_tokens=${request.maxTokens}.`);
+console.log(`PASS Stage D requests: 12 cards in ${requests.length} batches of at most four; fixture reply is ${replyBytes} bytes.`);
 
 const failedRows = [];
 let failedCalls = 0;
@@ -58,10 +59,10 @@ await assert.rejects(generateStageDOptions(candidates.map((candidate, index) => 
   },
   writeStageFailure: async (row) => failedRows.push(row),
 }), (error) => error.code === 'STAGE_D_PARSE_EXHAUSTED');
-assert.equal(failedRows.length, 2);
-assert.deepEqual(failedRows.map(({ costUsd }) => costUsd), [0.003, 0.003]);
-assert.deepEqual(failedRows.map(({ callsUsed }) => callsUsed), [1, 2]);
-console.log('PASS failed Stage D attempts: both diagnostic rows retain the provider cost and call count.');
+assert.equal(failedRows.length, 6);
+assert.ok(failedRows.every(({ costUsd }) => costUsd === 0.003));
+assert.deepEqual(failedRows.map(({ callsUsed }) => callsUsed), [1, 2, 3, 4, 5, 6]);
+console.log('PASS failed Stage D attempts: all six bounded batch attempts retain provider cost and call counts.');
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const start = server.indexOf('function estimateUsd(');
@@ -71,10 +72,9 @@ const estimator = vm.createContext({ Buffer, mistralInputUsdPerMillion: 0.15, mi
 vm.runInContext(`${server.slice(start, end)}\nglobalThis.estimateUsd = estimateUsd;`, estimator);
 const boundedInput = 'x'.repeat(50000);
 const oldWorstCalls = [3500, 3500, 3500, 3500, 1200];
-const newWorstCalls = [3500, 3500, 7000, 7000, 1200];
+const newWorstCalls = [3500, 3500, ...Array(6).fill(STAGE_D_BATCH_MAX_TOKENS), 1200];
 const before = oldWorstCalls.reduce((sum, tokens) => sum + estimator.estimateUsd('', boundedInput, tokens), 0);
 const after = newWorstCalls.reduce((sum, tokens) => sum + estimator.estimateUsd('', boundedInput, tokens), 0);
 assert.equal(before, 0.018495);
-assert.equal(after, 0.022695);
-assert.ok(after < 0.03, 'worst five-call reservation remains below the per-run money cap');
-console.log(`PASS #100 estimator: old Stage D ceiling reserves $${before.toFixed(6)}; new ceiling reserves $${after.toFixed(6)} under the $0.030000 guard.`);
+assert.ok(after < 0.03, `worst bounded-retry reservation ${after.toFixed(6)} remains below the per-run money cap`);
+console.log(`PASS run estimator: old flow reserves $${before.toFixed(6)}; bounded batch retries reserve $${after.toFixed(6)} under the $0.030000 guard.`);

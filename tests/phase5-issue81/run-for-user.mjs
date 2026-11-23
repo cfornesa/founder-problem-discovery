@@ -5,8 +5,9 @@ import { runStagedGeneration } from '../../src/run-pipeline.js';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const start = server.indexOf('async function runForUser(');
-const end = server.indexOf('\nasync function ', start + 1);
-assert.ok(start >= 0 && end > start, 'runForUser source is present');
+const pipelineStart = server.indexOf('async function runForUserPipeline(', start + 1);
+const end = server.indexOf('\nasync function ', pipelineStart + 1);
+assert.ok(start >= 0 && pipelineStart > start && end > pipelineStart, 'runForUser and its pipeline source are present');
 const ids = (() => { let value = 0; return () => `id-${++value}`; })();
 const ctx = vm.createContext({
   Buffer, Date, Math, Map, Set, Object, String, Number, Array, JSON, Promise, Error, RegExp, structuredClone,
@@ -20,6 +21,7 @@ const ctx = vm.createContext({
   readStrongTags: async () => [], isTestRunExempt: async () => false, reserveMonthlyRun: async () => true,
   currentMonthStart: () => '2026-11-01', addDays: (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10),
   writeRunDiagnostic: async (_db, row) => { ctx.diagRows.push(row); }, writeRunCandidateDiagnostics: async () => {},
+  refundRunAllowance: async () => false,
   emptyQualityDrops: () => ({ g1: 0, g2: 0, g3: 0, g4: 0, shape: 0 }),
   validProblemShape: () => true, passesProblemGate: () => true, passesGateFact: () => true,
   passesFirstMoveGate: () => true, passesShapeGate: () => true, validDirection: () => true,
@@ -32,6 +34,7 @@ const ctx = vm.createContext({
   normalizeForm: (s) => String(s || '').toLowerCase().trim(), supportedOptionShapePatterns: () => [],
   toolNameKey: (s) => String(s || '').toLowerCase(),
   factLabel: (i) => String.fromCharCode(65 + i), runCallCount: 0, diagRows: [], selections: [], candidateLimit: 12, writeCount: 0,
+  failStageDBatches: false,
 });
 ctx.pool = {
   connect: async () => ({ release() {}, async query(sql) {
@@ -50,7 +53,10 @@ ctx.callForUser = async (_userId, _purpose, system, user, _maxTokens, options = 
   options.runBudget.callsUsed += 1; ctx.runCallCount += 1;
   const input = JSON.parse(user);
     if (system.includes('{candidates:')) return { value: { candidates: input.articles.slice(0, ctx.candidateLimit).map((article, i) => ({ id: `c${i}`, title: `Clinic forms ${i}`, whoHasIt: 'Clinic staff', statement: 'Clinic staff cannot use repeat forms, so a shared review will reduce duplicate entry.', direction: 'Compare forms and map repeated fields for a simple review.', deliverable: 'A repeat-field map', lane: ['Novel', 'Interest', 'Project'][i % 3], geography: article.geography, type: 'Digital', scale: 'work', durability: 3, factRefs: ['A', 'B'], pairing: { leadSource: i, sources: [i], whoWords: ['clinic', 'staff'], blockerWords: ['forms', 'repeat', 'access'] } })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
-  if (system.includes('{cards:')) return { value: { cards: input.candidates.map((candidate) => ({ id: candidate.id, options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: `${role} option`, differenceLabel: role, mechanismTag: role, audienceTag: 'clinics', intent: 'career', type: 'Digital', scale: 'work', tools: [{ name: 'paper', relation: 'yours_known' }] })), firstMove: { action: 'Test three forms; record repeats; stop if none repeat.', target: 'three clinic staff', minutes: 45 } })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
+  if (system.includes('{cards:')) {
+    if (ctx.failStageDBatches === 'all' || (ctx.failStageDBatches && input.candidates.length && input.candidates[0].id === 'c0')) return { value: { cards: [] }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
+    return { value: { cards: input.candidates.map((candidate) => ({ id: candidate.id, options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: `${role} option`, differenceLabel: role, mechanismTag: role, audienceTag: 'clinics', intent: 'career', type: 'Digital', scale: 'work', tools: [{ name: 'paper', relation: 'yours_known' }] })), firstMove: { action: 'Test three forms; record repeats; stop if none repeat.', target: 'three clinic staff', minutes: 45 } })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
+  }
   return { value: { verdicts: input.candidates.map(({ id }) => ({ id, supported: true, reason: 'Clinic forms names the source problem.' })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
 };
 const body = server.slice(start, end).replace('cause?.name || cause?.constructor?.name || null', 'cause?.message || cause?.name || cause?.constructor?.name || null');
@@ -59,7 +65,7 @@ const result = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(result.status, 201, `${JSON.stringify(result)} diagnostics=${JSON.stringify(ctx.diagRows)}`);
 assert.equal(result.body.report.count, 12);
 assert.equal(result.body.report.state, 'ready');
-assert.equal(ctx.runCallCount, 3, 'forced replies make B, D, and one batched E call');
+assert.equal(ctx.runCallCount, 5, 'forced replies make B, three four-candidate D calls, and one E call');
 assert.ok(result.body.report.problems.every((problem) => problem.options.length === 3 && problem.firstMove));
 assert.ok(['candidates', 'scoring', 'options', 'support'].every((stage) => ctx.diagRows.some((row) => row.stage === stage)));
 assert.equal(ctx.searchCount, 13);
@@ -94,7 +100,7 @@ const scheduled = await ctx.runForUser('fixture-user', 'scheduled');
 const manual = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(scheduled.body.report.count, 12);
 assert.equal(manual.body.report.count, 12);
-assert.equal(ctx.runCallCount - stagedCallsBeforeTriggers, 6, 'each trigger enters B, D, and E once; a second path would change staged-call counts');
+assert.equal(ctx.runCallCount - stagedCallsBeforeTriggers, 10, 'each trigger enters B, three D batches, and E');
 for (const trigger of ['scheduled', 'manual']) {
   assert.ok(['candidates', 'scoring', 'options', 'support'].every((stage) => ctx.diagRows.some((row) => row.trigger === trigger && row.stage === stage)), `${trigger} trigger reaches each staged stage`);
 }
@@ -107,4 +113,32 @@ const callsBeforePrivacyBlock = ctx.searchCount;
 const blockedRun = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(blockedRun.status, 500);
 assert.equal(ctx.searchCount, callsBeforePrivacyBlock, 'privacy failure stops before the first search request');
-console.log('runForUser wiring proof passed: forced B, D, and one E batch saved 12 cards in three calls; a failed privacy check sent no search.');
+ctx.hasNoProfileText = () => true;
+ctx.failStageDBatches = true;
+const savedBeforeCoverageFailure = ctx.writeCount;
+const coverageRun = await ctx.runForUser('fixture-user', 'manual');
+assert.equal(coverageRun.status, 201, 'one failed Stage D batch does not fail the run');
+assert.equal(coverageRun.body.report.count, 8, 'passing batches save eight complete cards');
+assert.equal(coverageRun.body.report.state, 'partial');
+assert.ok(coverageRun.body.report.problems.every((problem) => problem.options.length === 3 && problem.firstMove));
+assert.equal(coverageRun.body.counts.dropCounts.stage_d_parse, 4, 'the failed batch candidates are counted');
+assert.equal(ctx.writeCount, savedBeforeCoverageFailure + 1, 'the partial set is saved');
+const failedBatchRows = ctx.diagRows.filter((row) => row.runExecutionId === coverageRun.body.executionId && row.stage === 'options' && row.outcome === 'invalid_json');
+assert.equal(failedBatchRows.length, 2, 'both bounded attempts are diagnosed');
+assert.ok(failedBatchRows.every((row) => row.trigger === 'manual' && row.dropCounts.stage_d_parse === 4));
+console.log('D1 PASS: failed coverage batch retries twice; eight passing cards save as a partial set with four stage_d_parse drops.');
+
+ctx.failStageDBatches = 'all';
+const savedBeforeExhaustion = ctx.writeCount;
+const exhaustedRun = await ctx.runForUser('fixture-user', 'manual');
+assert.equal(exhaustedRun.status, 500);
+assert.equal(exhaustedRun.body.outcome, 'request_failure');
+assert.equal(ctx.writeCount, savedBeforeExhaustion, 'no set saves when every batch fails');
+assert.ok(ctx.diagRows.some((row) => row.runExecutionId === exhaustedRun.body.executionId && row.stage === 'options' && row.errorCode === 'STAGE_D_PARSE_EXHAUSTED'));
+console.log('D2 PASS: every Stage D batch fails; no set saves and STAGE_D_PARSE_EXHAUSTED is recorded.');
+for (const stage of ['candidates', 'scoring', 'options']) {
+  assert.ok(ctx.diagRows.some((row) => row.runExecutionId === exhaustedRun.body.executionId && row.trigger === 'manual' && row.stage === stage), `manual failed run records ${stage}`);
+}
+assert.ok(ctx.diagRows.some((row) => row.runExecutionId === exhaustedRun.body.executionId && row.trigger === 'manual' && row.errorCode?.startsWith('STAGE_D_PARSE_')));
+console.log('D3 PASS: manual run writes stage rows and a failure row with trigger_kind manual.');
+console.log('runForUser wiring proof passed: manual and scheduled triggers share the staged pipeline and diagnostics writer.');

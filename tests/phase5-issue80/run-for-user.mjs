@@ -5,7 +5,8 @@ import { runStagedGeneration } from '../../src/run-pipeline.js';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const start = server.indexOf('async function runForUser(');
-const end = server.indexOf('\nasync function ', start + 1);
+const pipelineStart = server.indexOf('async function runForUserPipeline(', start + 1);
+const end = server.indexOf('\nasync function ', pipelineStart + 1);
 assert.ok(start >= 0 && end > start, 'runForUser source is present');
 const ids = (() => { let value = 0; return () => `id-${++value}`; })();
 const ctx = vm.createContext({
@@ -20,6 +21,7 @@ const ctx = vm.createContext({
   readStrongTags: async () => [], isTestRunExempt: async () => false, reserveMonthlyRun: async () => true,
   currentMonthStart: () => '2026-11-01', addDays: (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10),
   writeRunDiagnostic: async (_db, row) => { ctx.diagRows.push(row); }, writeRunCandidateDiagnostics: async () => {},
+  refundRunAllowance: async () => false,
   emptyQualityDrops: () => ({ g1: 0, g2: 0, g3: 0, g4: 0, shape: 0 }),
   validProblemShape: () => true, passesProblemGate: () => true, passesGateFact: () => true,
   passesFirstMoveGate: () => true, passesShapeGate: () => true, validDirection: () => true,
@@ -54,7 +56,7 @@ vm.runInContext(`${body}\nglobalThis.runForUser = runForUser;`, ctx);
 const result = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(result.status, 201, `${JSON.stringify(result)} diagnostics=${JSON.stringify(ctx.diagRows)}`);
 assert.equal(result.body.report.count, 12);
-assert.equal(ctx.runCallCount, 3, 'forced replies make B, D, and one batched E call');
+assert.equal(ctx.runCallCount, 5, 'forced replies make B, three D batches, and one E call');
 assert.ok(result.body.report.problems.every((problem) => problem.options.length === 3 && problem.firstMove));
 assert.ok(['candidates', 'scoring', 'options', 'support'].every((stage) => ctx.diagRows.some((row) => row.stage === stage)));
 assert.equal(ctx.searchCount, 13);
@@ -63,4 +65,4 @@ const callsBeforePrivacyBlock = ctx.searchCount;
 const blockedRun = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(blockedRun.status, 500);
 assert.equal(ctx.searchCount, callsBeforePrivacyBlock, 'privacy failure stops before the first search request');
-console.log('runForUser wiring proof passed: forced B, D, and one E batch saved 12 cards in three calls; a failed privacy check sent no search.');
+console.log('runForUser wiring proof passed: B, three D batches, and E saved 12 cards in five calls; a failed privacy check sent no search.');

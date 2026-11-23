@@ -4,8 +4,8 @@ import { generateStageDOptions, judgeStageESupport, codeSourceSupport, runStaged
 const candidates = Array.from({ length: 14 }, (_, index) => ({ id: `c${index}`, total: 1 - index / 20, sendToStageD: true, candidate: { id: `c${index}`, pairing: { sources: [index % 3], whoWords: ['clinic', 'staff'], blockerWords: ['repeat', 'forms'] } } }));
 const cardFor = (candidate) => ({ id: candidate.id, options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: `${role} option`, differenceLabel: role, mechanismTag: role, audienceTag: 'clinics', intent: 'career', type: 'Digital', scale: 'work', tools: [{ name: 'paper', relation: 'yours_known' }] })), firstMove: { action: 'Test three forms; record repeats; stop if none repeat.', target: 'three clinic staff', minutes: 45 } });
 let dCalls = 0;
-const stageD = await generateStageDOptions(candidates, { payload: {}, callModel: async () => { dCalls += 1; return { value: { cards: candidates.slice(0, 12).map((item) => cardFor(item.candidate)) } }; }, writeStageFailure: async () => assert.fail('normal Stage D must not record a failure') });
-assert.equal(dCalls, 1);
+const stageD = await generateStageDOptions(candidates, { payload: {}, callModel: async (_system, user) => { dCalls += 1; return { value: { cards: JSON.parse(user).candidates.map(cardFor) } }; }, writeStageFailure: async () => assert.fail('normal Stage D must not record a failure') });
+assert.equal(dCalls, 3);
 assert.equal(stageD.cards.length, 12);
 assert.deepEqual(stageD.cards.map((item) => item.id), candidates.slice(0, 12).map((item) => item.id));
 assert.ok(stageD.cards.every((item) => item.options.length === 3 && item.firstMove.action));
@@ -70,7 +70,7 @@ const full = await runStagedGeneration({
     return { value: { verdicts: judged.map(({ id }) => ({ id, supported: true, reason: 'The title names the clinic form problem.' })) }, costUsd: 0.001 };
   },
 });
-assert.equal(totalCalls, 3, 'normal full staged path uses B, D, and one E batch');
+assert.equal(totalCalls, 5, 'normal full staged path uses B, three D batches, and one E batch');
 assert.equal(full.stages.D.cards.length, 12);
 assert.equal(full.stages.E.judgedIds.length, 12, 'Stage E judges only the top 12 D survivors in one batch');
 assert.equal(full.candidates.length, 12);
@@ -88,7 +88,7 @@ const repairedRun = await runStagedGeneration({
     return { value: { verdicts: input.candidates.map(({ id }) => ({ id, supported: true, reason: 'Fixture reason.' })) } };
   },
 });
-assert.equal(repairCalls, 5, 'B-repair and D-repair plus E reach the five-call cap exactly');
+assert.equal(repairCalls, 7, 'B-repair and one D-batch repair fit within the bounded call cap');
 assert.equal(repairedRun.candidates.length, 12);
 assert.equal(stages.filter((row) => row.failureClass === 'instrument').length, 2);
 
@@ -104,7 +104,7 @@ const afterJudgeFailure = await runStagedGeneration({
     throw new Error('forced batched judge failure');
   },
 });
-assert.equal(instrumentCalls, 3);
+assert.equal(instrumentCalls, 5);
 assert.equal(afterJudgeFailure.candidates.length, 12, 'judge instrument failure does not stop the staged run');
 assert.ok(afterJudgeFailure.candidates.every((item) => item.judgeStatus === 'instrument_error' && item.supported === null));
 
@@ -119,4 +119,4 @@ assert.match(runBody, /selectWeekWithSteering/);
 assert.match(runBody, /INSERT INTO weeks/);
 assert.match(serverSource, /async function askModel[\s\S]*?parseJsonContent/);
 assert.doesNotMatch(runBody, /judgeCandidateSupport|validateProblems/);
-console.log('Issue #80 stage proofs passed: top-12 D, role shape, code-first support, one batch, scoring-only judge, instrument error, and D parse repair evidence.');
+console.log('Issue #80 stage proofs passed: top-12 D, four-card batches, role shape, code-first support, scoring-only judge, instrument error, and D parse repair evidence.');

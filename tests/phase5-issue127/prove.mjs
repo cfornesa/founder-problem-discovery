@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { runStagedGeneration, STAGE_D_LIMIT, STAGE_D_MAX_TOKENS } from '../../src/run-pipeline.js';
+import { runStagedGeneration, STAGE_D_LIMIT, STAGE_D_BATCH_MAX_TOKENS } from '../../src/run-pipeline.js';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
@@ -65,7 +65,7 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
       const payload = JSON.parse(user);
       stageDInputCounts.push(payload.candidates.length);
       if (payload.repair) repairPayloads.push(payload.repair);
-      if (stageDAttempts === 1 && stageDFailure) return { value: stageDFailure(candidates), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 }, finishReason: 'stop' };
+      if (stageDFailure && !payload.repair) return { value: stageDFailure(payload.candidates), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 }, finishReason: 'stop' };
       const reply = cardsFor(payload.candidates);
       if (trailingNullExtra) for (const card of reply.cards) card.options.push({ role: null });
       return { value: reply, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 500 }, finishReason: 'stop' };
@@ -79,7 +79,7 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
   assert.deepEqual(result.stages.CDiagnostics.dropCounts, {});
   assert.ok(result.stages.C.every((item) => item.scores.pairing === 1 && item.sendToStageD === true));
   assert.equal(result.stages.D.cards.length, STAGE_D_LIMIT);
-  assert.ok(stageDInputCounts.every((count) => count === STAGE_D_LIMIT));
+  assert.ok(stageDInputCounts.every((count) => count <= 4));
   assert.equal(result.stages.D.attempts, stageDFailure ? 2 : 1);
   assert.equal(result.candidates.length, STAGE_D_LIMIT);
   assert.ok(result.candidates.every((item) => item.candidate.options.length === 3));
@@ -102,7 +102,7 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
 
 const coverage = await runCase((items) => ({ cards: cardsFor(items).cards.slice(1) }), { pairingFailure: true });
 assert.match(coverage.repairPayloads.find((text) => text.includes('candidate coverage')), /candidate-1/);
-assert.equal(coverage.failures.length, 2);
+assert.equal(coverage.failures.length, 4);
 console.log('PASS Stage B pairing repair and Stage D coverage repair: 12 Stage B candidates scored and eligible, contract-valid result.');
 
 const missingPairing = await runCase(null, { missingPairing: true });
@@ -122,22 +122,29 @@ console.log('PASS Stage D role repair: 12 candidates, contract-valid result.');
 
 const mechanisms = await runCase((items) => {
   const reply = cardsFor(items);
-  reply.cards[3].options[0].mechanismTag = '  Repeat MECHANISM ';
-  reply.cards[3].options[1].mechanismTag = 'repeat mechanism';
-  reply.cards[7].options[0].mechanismTag = 'same path';
-  reply.cards[7].options[2].mechanismTag = ' SAME PATH ';
+  const fourth = reply.cards.find((card) => card.id === 'candidate-4');
+  const eighth = reply.cards.find((card) => card.id === 'candidate-8');
+  if (fourth) {
+    fourth.options[0].mechanismTag = '  Repeat MECHANISM ';
+    fourth.options[1].mechanismTag = 'repeat mechanism';
+  }
+  if (eighth) {
+    eighth.options[0].mechanismTag = 'same path';
+    eighth.options[2].mechanismTag = ' SAME PATH ';
+  }
   return reply;
 });
-assert.equal(mechanisms.failures[0].errorCode, 'STAGE_D_PARSE_OPTION_MECHANISMS');
-assert.deepEqual(mechanisms.failures[0].dropCounts.option_mechanisms,
+assert.ok(mechanisms.failures.every((row) => row.errorCode === 'STAGE_D_PARSE_OPTION_MECHANISMS'));
+assert.deepEqual(mechanisms.failures.map((row) => row.dropCounts.option_mechanisms[0]),
   [{ candidateId: 'candidate-4', repeatedTags: ['repeat mechanism'] }, { candidateId: 'candidate-8', repeatedTags: ['same path'] }]);
-assert.match(mechanisms.repairPayloads[0], /candidate-4.*repeat mechanism.*candidate-8.*same path.*three distinct mechanism tags per card/);
+assert.ok(mechanisms.repairPayloads.some((repair) => /candidate-4.*repeat mechanism/.test(repair)));
+assert.ok(mechanisms.repairPayloads.some((repair) => /candidate-8.*same path/.test(repair)));
 assert.equal(mechanisms.result.stages.D.attempts, 2);
 assert.equal(mechanisms.result.stages.D.cards.length, STAGE_D_LIMIT);
 console.log('PASS Stage D mechanism repair: attempt 1 records the card and repeated normalized tag; corrected attempt 2 completes.');
 
 const nullExtra = await runCase(null, { trailingNullExtra: true });
-assert.equal(nullExtra.stageDAttempts, 1);
+assert.equal(nullExtra.stageDAttempts, 3);
 assert.equal(nullExtra.result.stages.D.attempts, 1);
 assert.equal(nullExtra.result.stages.D.dropCounts.stripped_null_role_extra, STAGE_D_LIMIT);
 assert.ok(nullExtra.result.candidates.every((item) => item.candidate.options.map((option) => option.role).join(',') === 'strong,unusual,wild'));
@@ -180,11 +187,11 @@ await assert.rejects(runStagedGeneration({
   },
   writeStageFailure: async (row) => exhaustedFailures.push(row),
 }), (error) => error.code === 'STAGE_D_PARSE_EXHAUSTED');
-assert.equal(exhaustedAttempts, 2);
+assert.equal(exhaustedAttempts, 6);
 assert.equal(exhaustedDiagnostics.filter((row) => row.stage === 'candidates').length, 1);
 assert.equal(exhaustedDiagnostics.filter((row) => row.stage === 'scoring').length, 1);
 assert.equal(exhaustedCandidateRows.size, STAGE_D_LIMIT);
-assert.equal(exhaustedFailures.length, 2);
+assert.equal(exhaustedFailures.length, 6);
 assert.deepEqual(exhaustedFailures[1].dropCounts.option_roles, [{ candidateId: 'candidate-1', receivedRoles: ['wild', 'unusual', 'wild'] }]);
 console.log('PASS persistent Stage D role failure: exhaustion keeps candidates, scoring, per-candidate rows, and role detail.');
 
@@ -211,7 +218,7 @@ assert.equal(unmatched.stages.CDiagnostics.candidatesIn, STAGE_D_LIMIT);
 assert.equal(unmatched.stages.CDiagnostics.eligible, 0);
 assert.equal(unmatched.stages.CDiagnostics.dropCounts.scoring_ineligible, STAGE_D_LIMIT);
 assert.equal(unmatched.stages.CDiagnostics.dropCounts.no_pairing_source_match, STAGE_D_LIMIT);
-assert.equal(unmatchedStageDInput, 0);
+assert.equal(unmatchedStageDInput, null, 'no Stage D call is made when no candidate is eligible');
 console.log('PASS scoring exclusion diagnostics: 12 candidates in, zero eligible, named source-match drops.');
 
 const reusedLeadCandidates = candidates.map((item) => ({ ...item, pairing: { ...item.pairing, leadSource: 0, sources: [0] } }));
@@ -233,13 +240,8 @@ assert.ok(estimatorStart >= 0 && estimatorEnd > estimatorStart, 'the run guard e
 const estimator = vm.createContext({ Buffer, mistralInputUsdPerMillion: 0.15, mistralOutputUsdPerMillion: 0.60 });
 vm.runInContext(`${server.slice(estimatorStart, estimatorEnd)}\nglobalThis.estimateUsd = estimateUsd;`, estimator);
 const boundedInput = 'x'.repeat(50000);
-const reservation = (stageDTokens) => [3500, 3500, stageDTokens, stageDTokens, 1200]
+const reservation = (stageDTokens) => [3500, 3500, ...Array(6).fill(stageDTokens), 1200]
   .reduce((sum, tokens) => sum + estimator.estimateUsd('', boundedInput, tokens), 0);
-let largestAffordable = 7000;
-while (reservation(largestAffordable + 1) <= 0.03) largestAffordable += 1;
-assert.equal(reservation(7000), 0.022695, 'the #125 recorded Stage D reservation is reproduced');
-assert.equal(largestAffordable, 13087);
-assert.equal(STAGE_D_MAX_TOKENS, largestAffordable);
-assert.ok(reservation(STAGE_D_MAX_TOKENS) <= 0.03);
-assert.ok(reservation(STAGE_D_MAX_TOKENS + 1) > 0.03, 'the next token exceeds the run budget');
-console.log(`PASS Stage D ceiling: $${reservation(7000).toFixed(6)} at 7,000; $${reservation(largestAffordable).toFixed(6)} at ${largestAffordable}; $${(0.03 - reservation(largestAffordable)).toFixed(6)} headroom; ${largestAffordable + 1} exceeds budget.`);
+assert.equal(Number(reservation(STAGE_D_BATCH_MAX_TOKENS).toFixed(6)), 0.029715);
+assert.ok(reservation(STAGE_D_BATCH_MAX_TOKENS) < 0.03, 'all stage retries fit the per-run money cap');
+console.log(`PASS Stage D retry ceiling: nine calls reserve $${reservation(STAGE_D_BATCH_MAX_TOKENS).toFixed(6)} under the $0.030000 guard.`);
