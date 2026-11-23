@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { runStagedGeneration } from '../../src/run-pipeline.js';
+import { mapWithConcurrency } from '../../src/search-retry.js';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const start = server.indexOf('async function runForUser(');
@@ -15,8 +16,8 @@ const ctx = vm.createContext({
   topicSeeds: Array.from({ length: 13 }, (_, i) => `topic-${i}`), dayMs: 86400000, monthlyRunAllowance: 30,
   maxRunInputChars: 30000, pool: null,
   geographies: () => [{ query: 'City', label: 'city' }, { query: 'Region', label: 'region' }, { query: 'Country', label: 'national' }, { query: 'global', label: 'global' }],
-  searchCount: 0,
-  searchArticles: async (_topic, geography) => { ctx.searchCount += 1; return [{ title: 'Clinic forms', publisher: 'Fixture', date: '2026-11-18', publishedAt: '2026-11-18', link: `https://fixture.test/${geography}/${ids()}`, geography, query: geography }]; },
+  searchCount: 0, forceSearch429: false, mapWithConcurrency, logSearchFailure: () => {}, searchErrorDetail: (error) => ({ name: error.name, message: error.message, cause: '' }), searchErrorDropCounts: () => ({}),
+  searchArticles: async (_topic, geography) => { ctx.searchCount += 1; if (ctx.forceSearch429) throw Object.assign(new Error('News search returned HTTP 429'), { status: 429 }); return [{ title: 'Clinic forms', publisher: 'Fixture', date: '2026-11-18', publishedAt: '2026-11-18', link: `https://fixture.test/${geography}/${ids()}`, geography, query: geography }]; },
   hasNoProfileText: () => true, configReady: () => true, currentDecisionCount: async () => 0,
   readStrongTags: async () => [], isTestRunExempt: async () => false, reserveMonthlyRun: async () => true,
   currentMonthStart: () => '2026-11-01', addDays: (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10),
@@ -70,6 +71,16 @@ assert.ok(result.body.report.problems.every((problem) => problem.options.length 
 assert.ok(['candidates', 'scoring', 'options', 'support'].every((stage) => ctx.diagRows.some((row) => row.stage === stage)));
 assert.equal(ctx.searchCount, 13);
 assert.ok(ctx.selections.at(-1).items.every((kind) => kind === 'staged'), 'the existing selector receives staged scored candidates');
+ctx.forceSearch429 = true;
+const failedSearchRun = await ctx.runForUser('fixture-user', 'manual');
+assert.equal(failedSearchRun.status, 503);
+assert.equal(failedSearchRun.body.outcome, 'pool_failure');
+assert.equal(failedSearchRun.body.counts.searchesAttempted, 13);
+assert.equal(failedSearchRun.body.counts.searchesFailed, 13, 'every exhausted 429 search counts as failed');
+assert.equal(failedSearchRun.body.counts.articles, 0);
+assert.equal(failedSearchRun.body.counts.places, 0);
+assert.ok(ctx.diagRows.some((row) => row.runExecutionId === failedSearchRun.body.executionId && row.stage === 'pool' && row.errorCode === 'SOURCE_POOL_TOO_SMALL'));
+ctx.forceSearch429 = false;
 ctx.candidateLimit = 10;
 const partial = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(partial.status, 201);
