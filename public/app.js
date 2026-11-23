@@ -1288,7 +1288,7 @@ function showReport(week) {
   const normalize = (value) => String(value || '').toLowerCase().trim().replace(/\s+/g, ' ');
   const lanes = Object.fromEntries(['Novel', 'Interest', 'Project'].map((lane) => [lane, problems.filter((item) => item.lane === lane).length]));
   const geos = [...new Set(problems.map((item) => item.geography))];
-  $('#report-count').textContent = `Count: ${problems.length} (${problems.length >= 8 && problems.length <= 24 ? 'pass' : 'check'})`;
+  $('#report-count').textContent = `Count: ${problems.length} (${problems.length >= 4 && problems.length <= 24 ? 'pass' : 'check'})`;
   $('#report-lanes').textContent = `Lanes: Novel ${lanes.Novel}, Interest ${lanes.Interest}, Project ${lanes.Project}.`;
   const optionRows = problems.flatMap((problem) => problem.options || []);
   const roleCounts = week.roleCounts || Object.fromEntries(['strong', 'unusual', 'wild'].map((role) => [role, optionRows.filter((option) => option.role === role).length]));
@@ -1549,8 +1549,8 @@ async function onRun() {
     }
     if (outcome.outcome === 'floor_failure') {
       const counts = outcome.counts || {};
-      const problemReason = counts.valid < 8
-        ? `The run found ${counts.valid || 0} valid problems. A set needs 8.`
+      const problemReason = counts.valid < 4
+        ? `The run found ${counts.valid || 0} valid problems. A set needs 4.`
         : '';
       const placeReason = counts.places < 3
         ? `The run found sources in ${counts.places || 0} of the 3 places a set needs.`
