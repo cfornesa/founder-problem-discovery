@@ -36,10 +36,11 @@ const ctx = vm.createContext({
   normalizeForm: (s) => String(s || '').toLowerCase().trim(), supportedOptionShapePatterns: () => [],
   toolNameKey: (s) => String(s || '').toLowerCase(),
   factLabel: (i) => String.fromCharCode(65 + i), runCallCount: 0, diagRows: [], selections: [], candidateLimit: 12, writeCount: 0,
-  failStageDBatches: false, failStageBParse: false, selectLimit: null,
+  failStageDBatches: false, failStageBParse: false, selectLimit: null, manualLockAcquired: true,
 });
 ctx.pool = {
   connect: async () => ({ release() {}, async query(sql) {
+    if (sql.includes('pg_try_advisory_lock')) return { rows: [{ acquired: ctx.manualLockAcquired }] };
     if (sql.includes('INSERT INTO weeks')) ctx.writeCount += 1;
     if (sql.includes('SELECT profile_json')) return { rows: [{ profile_json: { facts: ['Know clinic intake', 'Can map repeat forms'], geography: { city: 'City', region: 'Region', country: 'Country' } } }] };
     if (sql.includes('SELECT name,level FROM user_tools')) return { rows: [{ name: 'paper', level: 'understands' }] };
@@ -173,4 +174,12 @@ for (const stage of ['candidates', 'scoring', 'options']) {
 }
 assert.ok(ctx.diagRows.some((row) => row.runExecutionId === exhaustedRun.body.executionId && row.trigger === 'manual' && row.errorCode?.startsWith('STAGE_D_PARSE_')));
 console.log('D3 PASS: manual run writes stage rows and a failure row with trigger_kind manual.');
+ctx.manualLockAcquired = false;
+const searchesBeforeConcurrentStart = ctx.searchCount;
+const concurrent = await ctx.runForUser('fixture-user', 'manual');
+assert.equal(concurrent.status, 409);
+assert.match(concurrent.body.error, /already in progress/);
+assert.equal(ctx.searchCount, searchesBeforeConcurrentStart, 'a rejected second execution starts no searches');
+assert.ok(ctx.diagRows.some((row) => row.errorCode === 'MANUAL_RUN_IN_FLIGHT' && row.runExecutionId === concurrent.body.executionId));
+console.log('A4 EXERCISED: database lock refusal records the second manual execution and starts no pipeline search.');
 console.log('runForUser wiring proof passed: manual and scheduled triggers share the staged pipeline and diagnostics writer.');

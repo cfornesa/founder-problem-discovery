@@ -1061,6 +1061,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
   let currentAttempt = 1;
   const runBudget = { callsUsed: 0, reservedUsd: 0 };
   const progress = { searchesAttempted: 0, searchesFailed: 0, articles: 0, places: 0, candidates: 0, valid: 0, dropCounts: {}, callsUsed: 0, costUsd: 0 };
+  let manualRunLock = false;
   const failureResult = async (status, error, options = {}) => {
     const outcome = options.outcome || 'request_failure';
     const cause = options.error || null;
@@ -1083,6 +1084,13 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
   };
   try {
     client = await pool.connect();
+    if (trigger === 'manual') {
+      const lock = await client.query("SELECT pg_try_advisory_lock(hashtext($1), hashtext('manual-run')) AS acquired", [userId]);
+      manualRunLock = Boolean(lock.rows[0]?.acquired);
+      if (!manualRunLock) return await failureResult(409, 'A run is already in progress. Wait for it to finish.', {
+        outcome: 'guard_refusal', failureClass: 'guard', errorCode: 'MANUAL_RUN_IN_FLIGHT', stage: 'pool',
+      });
+    }
     const profileResult = await client.query('SELECT profile_json FROM profiles WHERE user_id = $1', [userId]);
     const profile = profileResult.rows[0]?.profile_json;
     if (!profile) return await failureResult(409, 'Save your profile before you run your week.', { failureClass: 'guard', errorCode: 'PROFILE_REQUIRED', guard: 'profile_required', stage: 'pool' });
@@ -1507,6 +1515,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       skippedAtLimit: error.code === 'RUN_ALLOWANCE_REACHED' && trigger === 'scheduled',
     });
   } finally {
+    if (manualRunLock) await client.query("SELECT pg_advisory_unlock(hashtext($1), hashtext('manual-run'))", [userId]).catch(() => {});
     client?.release();
   }
 }
@@ -1540,6 +1549,7 @@ function runFailureMessage(row) {
     const places = row.places_found < 3 ? `The run found sources in ${row.places_found || 0} of the 3 places a set needs.` : '';
     return [problems, places, 'Try again later.'].filter(Boolean).join(' ');
   }
+  if (row.error_code === 'MANUAL_RUN_IN_FLIGHT') return 'A run is already in progress. Wait for it to finish.';
   if (row.outcome === 'guard_refusal') return 'The run could not finish. Try again later.';
   return row.error_code === 'PROFILE_REQUIRED' ? 'Save your profile before you run your week.'
     : row.error_code === 'PROFILE_FACTS_REQUIRED' ? 'Add at least two profile facts, then save your profile.'
