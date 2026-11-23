@@ -423,7 +423,7 @@ function makeStageBBatches(payload, articles, system) {
   };
 
   let kept = [...articles];
-  while (kept.length >= 4) {
+  while (kept.length >= 1) {
     const batches = pack(kept);
     if (batches) return { batches, droppedArticles: articles.slice(kept.length) };
     // Articles are sorted by rank before this stage. Remove the lowest-ranked tail item.
