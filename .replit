@@ -14,3 +14,6 @@ deploymentTarget = "autoscale"
 
 [userenv.production]
 PUBLIC_SHOWCASE_HANDLE = "cfornesa"
+PUBLIC_SHOWCASE_USER_ID = "user_3LwDT6ABDwAE8oUnvp9pW0x0zrk"
+
+[userenv.shared]
