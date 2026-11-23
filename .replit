@@ -9,3 +9,8 @@ externalPort = 80
 [deployment]
 run = ["npm", "start"]
 deploymentTarget = "autoscale"
+
+[userenv]
+
+[userenv.production]
+PUBLIC_SHOWCASE_USER_ID = "user_3LwDT6ABDwAE8oUnvp9pW0x0zrk"
