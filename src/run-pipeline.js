@@ -4,6 +4,7 @@ const scales = new Set(['habits', 'work', 'community', 'world']);
 
 export const STAGE_B_MAX_TOKENS = 3500;
 export const STAGE_B_BATCH_INPUT_MAX_BYTES = 25000;
+export const STAGE_B_BATCH_MAX_ARTICLES = 14;
 const STAGE_B_BATCH_REPAIR_RESERVE_BYTES = 1200;
 const STAGE_B_CALL_LIMIT = 4;
 export const STAGE_D_BATCH_MAX_TOKENS = 2200;
@@ -259,17 +260,16 @@ export async function generateStageBCandidates({ profileShare, payload, articles
   });
   let stageBCalls = 0;
 
-  for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
-    const batch = batches[batchIndex];
-    const batchTokenLimit = batches.length === 1 ? STAGE_B_MAX_TOKENS
-      : Math.floor(STAGE_B_MAX_TOKENS / 2);
+  const pending = [...batches];
+  while (pending.length) {
+    const batch = pending.shift();
+    const batchTokenLimit = Math.floor(STAGE_B_MAX_TOKENS / 2);
     const batchCandidates = [];
     const batchParseDrops = {};
     let lastCause = null;
     let lastMissingPairings = [];
     let batchParsed = false;
-    let lastResponse = null;
-    for (let attempt = 1; attempt <= 2 && stageBCalls < STAGE_B_CALL_LIMIT - (batches.length - batchIndex - 1); attempt += 1) {
+    for (let attempt = 1; attempt <= 2 && stageBCalls < STAGE_B_CALL_LIMIT - pending.length; attempt += 1) {
       let response;
       try {
         const repair = attempt > 1 ? boundedStageBRepair(lastCause, lastMissingPairings) : null;
@@ -289,9 +289,9 @@ export async function generateStageBCandidates({ profileShare, payload, articles
         }
         stageBCalls += 1;
         response = await callModel(system, user, { maxTokens: batchTokenLimit });
-        lastResponse = response;
         responses.push(response);
         totalCostUsd += response?.costUsd || 0;
+        if (response?.finishReason === 'length') throw Object.assign(stageBParseError('output_length'), { lengthCut: true });
         if (!response?.value || !Array.isArray(response.value.candidates) || !response.value.candidates.length) throw stageBParseError('missing_candidates');
         let localValid = 0;
         for (const raw of response.value.candidates) {
@@ -336,14 +336,19 @@ export async function generateStageBCandidates({ profileShare, payload, articles
         const cause = error?.code === 'STAGE_B_PARSE' ? error.cause : 'invalid_json';
         lastCause = cause;
         lastMissingPairings = error?.missingPairings || [];
-        const willRetry = attempt < 2 && stageBCalls < STAGE_B_CALL_LIMIT - (batches.length - batchIndex - 1);
-        const droppedCandidates = willRetry ? 0 : expectedStageBCandidates(batch.articles.length, articles.length - inputDropCount);
+        const lengthCut = error?.lengthCut || (error?.code === 'MODEL_CONTENT_JSON_PARSE' && error?.finishReason === 'length');
+        const truncatedJson = error?.code === 'MODEL_CONTENT_JSON_PARSE'
+          && /unexpected end|unterminated/i.test(String(error?.message || ''));
+        const shouldSplit = (lengthCut || truncatedJson) && batch.articles.length > 1;
+        const splitFits = shouldSplit && stageBCalls + 2 + pending.length <= STAGE_B_CALL_LIMIT;
+        const willRetry = !lengthCut && !truncatedJson && attempt < 2 && stageBCalls < STAGE_B_CALL_LIMIT - pending.length;
+        const droppedCandidates = (splitFits || willRetry) ? 0 : expectedStageBCandidates(batch.articles.length, articles.length - inputDropCount);
         const causeCode = String(cause || 'invalid_json').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase().slice(0, 40);
         await writeStageFailure({
           stage: 'candidates', attempt, articles: batch.articles.length,
           candidates: droppedCandidates, valid: 0,
           dropCounts: { stage_b_parse: { [cause]: droppedCandidates || 1 } },
-          outcome: 'invalid_json', failureClass: 'instrument', errorCode: `STAGE_B_PARSE_${causeCode}`,
+          outcome: splitFits ? 'split' : 'invalid_json', failureClass: 'instrument', errorCode: `STAGE_B_PARSE_${causeCode}`,
           errorClass: error?.name || 'Error', cause: typeof cause === 'string' ? cause : 'invalid_json',
           finishReason: response?.finishReason ?? error?.finishReason ?? null,
           promptTokens: response?.usage?.prompt_tokens ?? error?.promptTokens ?? null,
@@ -353,14 +358,20 @@ export async function generateStageBCandidates({ profileShare, payload, articles
           replyChars: response?.replyChars ?? 0,
         });
         maxAttempts = Math.max(maxAttempts, attempt);
-        if (!willRetry) {
+        if (splitFits) {
+          const midpoint = Math.ceil(batch.articles.length / 2);
+          pending.unshift(
+            stageBPayload(payload, batch.articles.slice(midpoint), batch.offset + midpoint),
+            stageBPayload(payload, batch.articles.slice(0, midpoint), batch.offset),
+          );
+        } else if (!willRetry) {
           recordDrop(cause, droppedCandidates);
           candidateCount += droppedCandidates;
         }
+        if (splitFits) break;
       }
     }
     if (batchParsed) candidates.push(...batchCandidates);
-    else if (lastResponse) responses.push(lastResponse);
   }
 
   const merged = enforceLeadReuse(candidates);
@@ -408,7 +419,7 @@ function makeStageBBatches(payload, articles, system) {
     while (offset < items.length) {
       let end = offset + 1;
       let best = null;
-      while (end <= items.length) {
+      while (end <= items.length && end <= offset + STAGE_B_BATCH_MAX_ARTICLES) {
         const batch = stageBPayload(payload, items.slice(offset, end), offset);
         if (stageBInputBytes(system, batch) + STAGE_B_BATCH_REPAIR_RESERVE_BYTES > STAGE_B_BATCH_INPUT_MAX_BYTES) break;
         best = batch;

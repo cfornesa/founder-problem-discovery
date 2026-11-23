@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import {
   generateStageBCandidates, parseStageBReply, runStagedGeneration,
-  STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS, stageBPrompt, STAGE_D_BATCH_MAX_TOKENS, STAGE_E_MAX_TOKENS,
+  STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_BATCH_MAX_ARTICLES, STAGE_B_MAX_TOKENS, stageBPrompt, STAGE_D_BATCH_MAX_TOKENS, STAGE_E_MAX_TOKENS,
 } from '../../src/run-pipeline.js';
 
 const articles = Array.from({ length: 8 }, (_, index) => ({
@@ -20,6 +20,14 @@ function candidate(id, sourceIndex = 0, overrides = {}) {
     ...overrides,
   };
 }
+
+const outputAtArticles = (count) => Buffer.byteLength(JSON.stringify({
+  candidates: Array.from({ length: count }, (_, index) => candidate(`measure-${index}`, index)),
+}));
+assert.equal(STAGE_B_BATCH_MAX_ARTICLES, 14);
+assert.ok(Math.ceil(outputAtArticles(14) / 4) <= STAGE_B_MAX_TOKENS / 2);
+assert.ok(Math.ceil(outputAtArticles(16) / 4) > STAGE_B_MAX_TOKENS / 2);
+console.log(`Stage B output measure: ${Buffer.byteLength(JSON.stringify(candidate('measure-0')))} bytes/candidate average; serialized reply scales with candidate count (${outputAtArticles(14)} bytes at 14; ${outputAtArticles(16)} bytes at 16); 16 crosses 1,750 tokens, so batches cap at 14 articles.`);
 
 const cardsFor = (items) => ({ cards: items.map(({ id }) => ({ id,
   options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: `${role} project`,
@@ -99,7 +107,7 @@ const b3 = await generateStageBCandidates({
   profileShare: 50, payload: { articles: smallArticles.map((item, index) => ({ ...item, index })) }, articles: smallArticles,
   callModel: async (system, user, options) => {
     assert.ok(Buffer.byteLength(system + user, 'utf8') <= STAGE_B_BATCH_INPUT_MAX_BYTES);
-    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
+    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS / 2);
     return { value: { candidates: smallCandidates }, costUsd: 0.001 };
   },
   writeStageFailure: async () => assert.fail('valid Stage B fixture must not record drops'),
@@ -134,6 +142,77 @@ assert.equal(p1Calls, 3);
 assert.equal(p1.batches, 3);
 assert.equal(p1.candidates.length, 8);
 console.log(`P1 EXERCISED: old two-batch fixture measured ${oldBalancedBatchBytes} bytes per balanced batch; the new split completes in three calls, each at or under 25,000 bytes.`);
+
+// P1 length recovery: a truncated first reply splits and the two halves complete.
+let lengthCalls = 0;
+const lengthRows = [];
+const lengthProof = await generateStageBCandidates({
+  profileShare: 50, payload: { articles: smallArticles }, articles: smallArticles,
+  callModel: async (_system, user, options) => {
+    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS / 2);
+    lengthCalls += 1;
+    if (lengthCalls === 1) throw Object.assign(new SyntaxError('Unexpected end of JSON input'), {
+      code: 'MODEL_CONTENT_JSON_PARSE', finishReason: 'length', completionTokens: options.maxTokens, replyChars: 1750, costUsd: 0.001,
+    });
+    const request = JSON.parse(user);
+    return { value: { candidates: request.articles.map((_, index) => candidate(`length-${lengthCalls}-${index}`, index)) }, finishReason: 'stop', completionTokens: 300, replyChars: 1000, costUsd: 0.001 };
+  },
+  writeStageFailure: async (row) => lengthRows.push(row),
+});
+assert.equal(lengthCalls, 3);
+assert.equal(lengthProof.candidates.length, 4);
+assert.equal(lengthRows[0].finishReason, 'length');
+assert.equal(lengthRows[0].outcome, 'split');
+assert.ok(!lengthRows.some((row) => row.errorCode === 'STAGE_B_PARSE_EXHAUSTED'));
+console.log('P1 EXERCISED: a length-cut four-article reply splits once, completes in three calls, returns four candidates, and records no STAGE_B_PARSE_EXHAUSTED.');
+
+// A length cut that cannot split inside the remaining four-call allowance is dropped; later batches survive.
+let shortfallCalls = 0;
+const shortfallRows = [];
+const shortfall = await generateStageBCandidates({
+  profileShare: 50, payload: { profile: 'p'.repeat(14000), articles: productionShapedArticles }, articles: productionShapedArticles,
+  callModel: async (_system, user) => {
+    shortfallCalls += 1;
+    if (shortfallCalls === 1) throw Object.assign(new SyntaxError('Unexpected end of JSON input'), {
+      code: 'MODEL_CONTENT_JSON_PARSE', finishReason: 'length', completionTokens: 1750, replyChars: 1750, costUsd: 0.001,
+    });
+    const request = JSON.parse(user);
+    return { value: { candidates: request.articles.map((_, index) => candidate(`shortfall-${shortfallCalls}-${index}`, index)) }, finishReason: 'stop', costUsd: 0.001 };
+  },
+  writeStageFailure: async (row) => shortfallRows.push(row),
+});
+assert.ok(shortfallCalls <= 4);
+assert.ok(shortfall.candidates.length >= 4);
+assert.ok(shortfall.dropCounts.stage_b_parse.invalid_json > 0);
+assert.equal(shortfallRows[0].finishReason, 'length');
+console.log(`P1 EXERCISED: when the length cut cannot split within the remaining call allowance, the failed batch is recorded as a shortfall and ${shortfall.candidates.length} later candidates survive in ${shortfallCalls} calls.`);
+
+// P2 production-shaped translated-place pool: all call outcomes and output sizes are visible.
+const translatedPool = Array.from({ length: 8 }, (_, index) => ({
+  title: `Clinic forms source ${index + 1} intake teams`, geography: ['Apia', 'Suva', 'Nukuʻalofa', 'Port Vila'][index % 4], date: '2026-11-20',
+}));
+let productionCalls = 0;
+const productionCallEvidence = [];
+const productionPool = await generateStageBCandidates({
+  profileShare: 50, payload: { articles: translatedPool }, articles: translatedPool,
+  callModel: async (_system, user) => {
+    productionCalls += 1;
+    const request = JSON.parse(user);
+    if (productionCalls === 1) {
+      productionCallEvidence.push({ finishReason: 'length', outputBytes: 1750 });
+      return { value: null, finishReason: 'length', completionTokens: 1750, replyChars: 1750, costUsd: 0.001 };
+    }
+    const reply = { candidates: request.articles.map((_, index) => candidate(`translated-${productionCalls}-${index}`, index)) };
+    const outputBytes = Buffer.byteLength(JSON.stringify(reply));
+    productionCallEvidence.push({ finishReason: 'stop', outputBytes });
+    return { value: reply, finishReason: 'stop', completionTokens: Math.ceil(outputBytes / 4), replyChars: outputBytes, costUsd: 0.001 };
+  },
+  writeStageFailure: async () => {},
+});
+assert.equal(productionCalls, 3);
+assert.equal(productionPool.candidates.length, translatedPool.length);
+assert.deepEqual(productionCallEvidence.map((item) => item.finishReason), ['length', 'stop', 'stop']);
+console.log(`P2 EXERCISED: translated-place pool completes in ${productionCalls} calls; output evidence ${JSON.stringify(productionCallEvidence)}.`);
 
 // P2: discard the lowest-ranked tail until the pool fits the four reserved calls.
 const oversizedArticles = Array.from({ length: 36 }, (_, index) => ({

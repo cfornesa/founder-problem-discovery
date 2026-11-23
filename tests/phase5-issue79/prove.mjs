@@ -32,7 +32,7 @@ const generated = await generateStageBCandidates({
   writeStageFailure: async (row) => storedFailureRows.push(row),
 });
 assert.equal(providerCalls, 2, 'Stage B retries one parse failure once');
-assert.equal(requestedTokens, 3500, 'Stage B requests no more than the reply size bound');
+assert.equal(requestedTokens, STAGE_B_MAX_TOKENS / 2, 'Stage B reserves the bounded per-call output allowance');
 assert.equal(generated.candidates.length, 14);
 assert.equal(storedFailureRows.length, 1);
 assert.equal(storedFailureRows[0].stage, 'candidates');
