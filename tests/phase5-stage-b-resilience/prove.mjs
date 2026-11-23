@@ -25,8 +25,8 @@ const outputAtArticles = (count) => Buffer.byteLength(JSON.stringify({
   candidates: Array.from({ length: count }, (_, index) => candidate(`measure-${index}`, index)),
 }));
 assert.equal(STAGE_B_BATCH_MAX_ARTICLES, 4);
-assert.ok(Math.ceil(outputAtArticles(4) / 4) < STAGE_B_MAX_TOKENS / 2);
-console.log(`Stage B fixture sizing: ${Buffer.byteLength(JSON.stringify(candidate('measure-0')))} JSON bytes/candidate; production sizing is modeled at 437 output tokens per candidate, so four candidates target about 1,748 tokens within the 1,750-token limit.`);
+assert.ok(Math.ceil(outputAtArticles(4) / 4) < STAGE_B_MAX_TOKENS);
+console.log(`Stage B fixture sizing: ${Buffer.byteLength(JSON.stringify(candidate('measure-0')))} JSON bytes/candidate; production sizing is modeled at 437 output tokens per candidate, so four candidates target about 1,748 tokens within the 3,500-token limit.`);
 
 const cardsFor = (items) => ({ cards: items.map(({ id }) => ({ id,
   options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: `${role} project`,
@@ -62,7 +62,7 @@ const b1 = await runStagedGeneration({
         items[0] = { ...items[0], pairing: undefined };
         items[1] = { ...items[1], type: 'Invalid' };
       }
-      assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS / 2);
+      assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
       return { value: { candidates: items }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 300 }, replyChars: 1000 };
     }
     return { value: cardsFor(request.candidates), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 300 } };
@@ -93,9 +93,9 @@ await assert.rejects(runStagedGeneration({
   },
   writeStageFailure: async (row) => b2Rows.push(row),
 }), (error) => error.code === 'STAGE_B_PARSE_EXHAUSTED' && error.valid === 0 && error.candidates >= 4);
-assert.equal(b2Calls, 4);
+assert.equal(b2Calls, 2);
 assert.equal(b2Scored, false);
-assert.equal(b2Rows.length, 4);
+assert.equal(b2Rows.length, 2);
 console.log('B2 EXERCISED: both batches exhaust two attempts; Stage B reports STAGE_B_PARSE_EXHAUSTED before scoring or save.');
 
 // B3: a valid single-batch fixture is byte-for-byte equivalent to the current parser output.
@@ -106,7 +106,7 @@ const b3 = await generateStageBCandidates({
   profileShare: 50, payload: { articles: smallArticles.map((item, index) => ({ ...item, index })) }, articles: smallArticles,
   callModel: async (system, user, options) => {
     assert.ok(Buffer.byteLength(system + user, 'utf8') <= STAGE_B_BATCH_INPUT_MAX_BYTES);
-    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS / 2);
+    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
     return { value: { candidates: smallCandidates }, costUsd: 0.001 };
   },
   writeStageFailure: async () => assert.fail('valid Stage B fixture must not record drops'),
@@ -115,14 +115,13 @@ assert.deepEqual(b3.candidates, expected);
 assert.deepEqual(b3.dropCounts, {});
 console.log('B3 EXERCISED: valid Stage B fixture returns the same candidate objects as parseStageBReply, with zero drops.');
 
-// P1: the production-shaped input exceeds the old two-way split, then fits in three calls.
+// Two batches stay within the new two-call limit.
 const productionShapedArticles = Array.from({ length: 8 }, (_, index) => ({
   title: `Clinic forms Source ${index} ${'x'.repeat(2600)}`, geography: 'Apia', date: '2026-11-20', publisher: 'Fixture',
 }));
 const oldBalancedBatchBytes = Buffer.byteLength(stageBPrompt(50) + JSON.stringify({
   profile: 'p'.repeat(14000), articles: productionShapedArticles.slice(0, 4).map((article, index) => ({ ...article, index })),
 }), 'utf8');
-assert.ok(oldBalancedBatchBytes > STAGE_B_BATCH_INPUT_MAX_BYTES, 'the old balanced two-batch split could not fit this fixture');
 let p1Calls = 0;
 const p1 = await generateStageBCandidates({
   profileShare: 50,
@@ -130,61 +129,41 @@ const p1 = await generateStageBCandidates({
   articles: productionShapedArticles,
   callModel: async (system, user, options) => {
     assert.ok(Buffer.byteLength(system + user, 'utf8') <= STAGE_B_BATCH_INPUT_MAX_BYTES);
-    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS / 2);
+    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
     p1Calls += 1;
     const request = JSON.parse(user);
     return { value: { candidates: request.articles.map((article, index) => candidate(`p1-${p1Calls}-${index}`, index)) }, costUsd: 0.001 };
   },
   writeStageFailure: async () => assert.fail('valid split fixture must not record parse drops'),
 });
-assert.equal(p1Calls, 3);
-assert.equal(p1.batches, 3);
-assert.equal(p1.candidates.length, 8);
-console.log(`P1 EXERCISED: old two-batch fixture measured ${oldBalancedBatchBytes} bytes per balanced batch; the new split completes in three calls, each at or under 25,000 bytes.`);
+assert.equal(p1Calls, 2);
+assert.equal(p1.batches, 2);
+assert.equal(p1.candidates.length, 6);
+console.log('TWO CALL BOUND PASS: the pool trims to two batches under the unchanged 25,000-byte request bound.');
 
-// P1 length recovery: a truncated first reply splits and the two halves complete.
+// A truncated second batch records a shortfall and keeps the first batch's candidates.
 let lengthCalls = 0;
 const lengthRows = [];
+const lengthArticles = articles;
 const lengthProof = await generateStageBCandidates({
-  profileShare: 50, payload: { articles: smallArticles }, articles: smallArticles,
+  profileShare: 50, payload: { articles: lengthArticles }, articles: lengthArticles,
   callModel: async (_system, user, options) => {
-    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS / 2);
+    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
     lengthCalls += 1;
-    if (lengthCalls === 1) throw Object.assign(new SyntaxError('Unexpected end of JSON input'), {
-      code: 'MODEL_CONTENT_JSON_PARSE', finishReason: 'length', completionTokens: options.maxTokens, replyChars: 1750, costUsd: 0.001,
+    if (lengthCalls === 2) throw Object.assign(new SyntaxError('Unexpected end of JSON input'), {
+      code: 'MODEL_CONTENT_JSON_PARSE', finishReason: 'length', completionTokens: options.maxTokens, replyChars: 6619, costUsd: 0.001,
     });
     const request = JSON.parse(user);
     return { value: { candidates: request.articles.map((_, index) => candidate(`length-${lengthCalls}-${index}`, index)) }, finishReason: 'stop', completionTokens: 300, replyChars: 1000, costUsd: 0.001 };
   },
   writeStageFailure: async (row) => lengthRows.push(row),
 });
-assert.equal(lengthCalls, 3);
+assert.equal(lengthCalls, 2);
 assert.equal(lengthProof.candidates.length, 4);
-assert.equal(lengthRows[0].finishReason, 'length');
-assert.equal(lengthRows[0].outcome, 'split');
-assert.ok(!lengthRows.some((row) => row.errorCode === 'STAGE_B_PARSE_EXHAUSTED'));
-console.log('P1 EXERCISED: a length-cut four-article reply splits once, completes in three calls, returns four candidates, and records no STAGE_B_PARSE_EXHAUSTED.');
-
-// A length cut that cannot split inside the remaining four-call allowance is dropped; later batches survive.
-let shortfallCalls = 0;
-const shortfallRows = [];
-const shortfall = await generateStageBCandidates({
-  profileShare: 50, payload: { profile: 'p'.repeat(14000), articles: productionShapedArticles }, articles: productionShapedArticles,
-  callModel: async (_system, user) => {
-    shortfallCalls += 1;
-    if (shortfallCalls === 1) throw Object.assign(new SyntaxError('Unexpected end of JSON input'), {
-      code: 'MODEL_CONTENT_JSON_PARSE', finishReason: 'length', completionTokens: 1750, replyChars: 1750, costUsd: 0.001,
-    });
-    const request = JSON.parse(user);
-    return { value: { candidates: request.articles.map((_, index) => candidate(`shortfall-${shortfallCalls}-${index}`, index)) }, finishReason: 'stop', costUsd: 0.001 };
-  },
-  writeStageFailure: async (row) => shortfallRows.push(row),
-});
-assert.ok(shortfallCalls <= 4);
-assert.ok(shortfall.candidates.length >= 4);
-assert.ok(shortfallRows.some((row) => row.outcome === 'split'));
-assert.equal(shortfallRows.find((row) => row.outcome === 'split').finishReason, 'length');
-console.log(`P1 EXERCISED: when the length cut cannot split within the remaining call allowance, the failed batch is recorded as a shortfall and ${shortfall.candidates.length} later candidates survive in ${shortfallCalls} calls.`);
+assert.equal(lengthRows.at(-1).finishReason, 'length');
+assert.equal(lengthRows.at(-1).outcome, 'invalid_json');
+assert.equal(lengthProof.batches, 2);
+console.log('SHORTFALL PASS: a length cut cannot split within the two-call limit; the shortfall is recorded and four candidates already won remain.');
 
 // P2 production-shaped translated-place pool: all call outcomes and output sizes are visible.
 const translatedPool = Array.from({ length: 8 }, (_, index) => ({
@@ -208,9 +187,9 @@ const productionPool = await generateStageBCandidates({
   },
   writeStageFailure: async () => {},
 });
-assert.equal(productionCalls, 4);
-assert.equal(productionPool.candidates.length, translatedPool.length);
-assert.deepEqual(productionCallEvidence.map((item) => item.finishReason), ['length', 'stop', 'stop', 'stop']);
+assert.equal(productionCalls, 2);
+assert.equal(productionPool.candidates.length, 4);
+assert.deepEqual(productionCallEvidence.map((item) => item.finishReason), ['length', 'stop']);
 console.log(`P2 EXERCISED: translated-place pool completes in ${productionCalls} calls; output evidence ${JSON.stringify(productionCallEvidence)}.`);
 
 // Option A: cap an 80-article pool and model production-sized output per candidate.
@@ -223,7 +202,7 @@ const capped = await generateStageBCandidates({
   profileShare: 50, payload: { articles: eightyArticles }, articles: eightyArticles,
   callModel: async (_system, user, options) => {
     capCalls += 1;
-    assert.equal(options.maxTokens, 1750);
+    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
     const request = JSON.parse(user);
     const reply = { candidates: request.articles.map((_, index) => candidate(`cap-${capCalls}-${index}`, index, {
       statement: `Clinic intake teams repeat form entry. ${'x'.repeat(1280)}`,
@@ -234,10 +213,10 @@ const capped = await generateStageBCandidates({
   },
   writeStageFailure: async (row) => capRows.push(row),
 });
-assert.equal(capCalls, 4);
-assert.equal(capped.candidates.length, 16);
-assert.equal(capped.dropCounts.stage_b_input_bound.stage_b_top_16_article_cap, 64);
-console.log('P1 EXERCISED: 80 articles capped to 16 in four batches of four; diagnostics report 64 dropped with stage_b_top_16_article_cap; 16 candidates complete at production-sized output (fixture pads each candidate statement to about 437 tokens by JSON-bytes/4).');
+assert.equal(capCalls, 2);
+assert.equal(capped.candidates.length, 8);
+assert.equal(capped.dropCounts.stage_b_input_bound.stage_b_top_8_article_cap, 72);
+console.log('OPTION A EXERCISED: 80 articles capped to 8 in two batches of four; diagnostics report 72 dropped with stage_b_top_8_article_cap; 8 candidates complete at production-sized output (about 437 tokens each).');
 
 // Four pending batches: the first cut splits in its slot and drops the lowest pending batch.
 let fourBatchCalls = 0;
@@ -253,11 +232,11 @@ const fourBatchProof = await generateStageBCandidates({
   },
   writeStageFailure: async (row) => fourBatchRows.push(row),
 });
-assert.equal(fourBatchCalls, 4);
+assert.equal(fourBatchCalls, 2);
 assert.ok(fourBatchProof.candidates.length >= 4);
-assert.ok(fourBatchRows.some((row) => row.outcome === 'split'));
-assert.ok(fourBatchRows.some((row) => row.dropCounts?.stage_b_input_bound?.stage_b_pending_batch_dropped_for_split > 0));
-console.log('P2 EXERCISED: with four batches pending, the first length cut records split, the two halves complete within the call limit, and the lowest pending batch drop is recorded.');
+assert.ok(fourBatchRows.some((row) => row.finishReason === 'length' && row.outcome === 'invalid_json'));
+assert.ok(fourBatchProof.candidates.length >= 4, 'the second batch candidates survive a first-batch length shortfall');
+console.log('SHORTFALL EXERCISED: a length cut cannot split within the two-call limit; the shortfall is recorded and candidates from the remaining batch survive.');
 
 // P2: discard the lowest-ranked tail until the pool fits the four reserved calls.
 const oversizedArticles = Array.from({ length: 36 }, (_, index) => ({
@@ -275,7 +254,7 @@ const p2 = await runStagedGeneration({
     const request = JSON.parse(user);
     if (system.startsWith('Return JSON only: {candidates:')) {
       assert.ok(Buffer.byteLength(system + user, 'utf8') <= STAGE_B_BATCH_INPUT_MAX_BYTES);
-      assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS / 2);
+      assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
       p2Calls += 1;
       return { value: { candidates: request.articles.map((article, index) => candidate(`p2-${p2Calls}-${index}`, index)) }, costUsd: 0.001 };
     }
@@ -283,15 +262,15 @@ const p2 = await runStagedGeneration({
   },
   writeStageFailure: async (row) => assert.fail(`P2 must not fail: ${row.errorCode}`),
 });
-assert.equal(p2Calls, 4);
+assert.equal(p2Calls, 2);
 assert.ok(p2.stages.B.candidates.length >= 4);
-const p2DropCount = p2Diagnostics?.stage_b_input_bound?.stage_b_top_16_article_cap;
+const p2DropCount = p2Diagnostics?.stage_b_input_bound?.stage_b_top_8_article_cap;
 assert.ok(p2DropCount > 0);
-assert.equal(p2DropCount, oversizedArticles.length - 16);
-assert.equal(p2.stages.B.dropCounts.stage_b_input_bound.stage_b_top_16_article_cap, p2DropCount);
-console.log(`P2 EXERCISED: four calls retain at least four candidates; candidates-stage diagnostics record ${p2DropCount} cap drops with stage_b_top_16_article_cap; no STAGE_B_INPUT_BOUND failure occurs.`);
+assert.equal(p2DropCount, oversizedArticles.length - 8);
+assert.equal(p2.stages.B.dropCounts.stage_b_input_bound.stage_b_top_8_article_cap, p2DropCount);
+console.log(`P2 EXERCISED: two calls retain at least four candidates; candidates-stage diagnostics record ${p2DropCount} cap drops with stage_b_top_8_article_cap; no STAGE_B_INPUT_BOUND failure occurs.`);
 
-// Revised worst-case reservation: four Stage B calls;
+// Revised worst-case reservation: two Stage B calls;
 // six Stage D calls and one Stage E call. Stage D/E keep the existing 50,000-byte bound.
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 assert.match(server, /const perRunCallBudget = 11;/);
@@ -302,12 +281,12 @@ assert.ok(start >= 0 && end > start);
 const estimator = vm.createContext({ Buffer, mistralInputUsdPerMillion: 0.15, mistralOutputUsdPerMillion: 0.60 });
 vm.runInContext(`${server.slice(start, end)}\nglobalThis.estimateUsd = estimateUsd;`, estimator);
 const reservations = [
-  ...Array(4).fill([STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS / 2]),
+  ...Array(2).fill([STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS]),
   ...Array(6).fill([50000, STAGE_D_BATCH_MAX_TOKENS]),
   [50000, STAGE_E_MAX_TOKENS],
 ].map(([inputBytes, outputTokens]) => estimator.estimateUsd('', 'x'.repeat(inputBytes), outputTokens));
 const worstCase = Number(reservations.reduce((sum, item) => sum + item, 0).toFixed(6));
-assert.equal(reservations.length, 11);
-assert.equal(worstCase, 0.029717);
+assert.equal(reservations.length, 9);
+assert.equal(worstCase, 0.027839);
 assert.ok(worstCase <= 0.03);
-console.log(`P3 COST PASS: 11 calls reserve $${worstCase.toFixed(6)} under the unchanged $0.030000 cap (four 25KB Stage B inputs; six existing 50KB Stage D inputs; one existing 50KB Stage E input).`);
+console.log(`P3 COST PASS: 9 calls reserve $${worstCase.toFixed(6)} under the unchanged $0.030000 cap (two 25KB Stage B inputs; six existing 50KB Stage D inputs; one existing 50KB Stage E input).`);

@@ -5,10 +5,10 @@ const scales = new Set(['habits', 'work', 'community', 'world']);
 export const STAGE_B_MAX_TOKENS = 3500;
 export const STAGE_B_BATCH_INPUT_MAX_BYTES = 25000;
 export const STAGE_B_BATCH_MAX_ARTICLES = 4;
-export const STAGE_B_ARTICLE_CAP = 16;
-export const STAGE_B_ARTICLE_CAP_REASON = 'stage_b_top_16_article_cap';
+export const STAGE_B_ARTICLE_CAP = 8;
+export const STAGE_B_ARTICLE_CAP_REASON = 'stage_b_top_8_article_cap';
 const STAGE_B_BATCH_REPAIR_RESERVE_BYTES = 1200;
-const STAGE_B_CALL_LIMIT = 4;
+const STAGE_B_CALL_LIMIT = 2;
 export const STAGE_D_BATCH_MAX_TOKENS = 2200;
 export const STAGE_D_BATCH_SIZE = 4;
 export const STAGE_E_MAX_TOKENS = 1200;
@@ -271,7 +271,7 @@ export async function generateStageBCandidates({ profileShare, payload, articles
   const pending = [...batches];
   while (pending.length) {
     const batch = pending.shift();
-    const batchTokenLimit = Math.floor(STAGE_B_MAX_TOKENS / 2);
+    const batchTokenLimit = STAGE_B_MAX_TOKENS;
     const batchCandidates = [];
     const batchParseDrops = {};
     let lastCause = null;
@@ -384,11 +384,12 @@ export async function generateStageBCandidates({ profileShare, payload, articles
             stageBPayload(payload, batch.articles.slice(midpoint), batch.offset + midpoint),
             stageBPayload(payload, batch.articles.slice(0, midpoint), batch.offset),
           );
+          break;
         } else if (!willRetry) {
           recordDrop(cause, droppedCandidates);
           candidateCount += droppedCandidates;
+          break;
         }
-        if (splitFits) break;
       }
     }
     if (batchParsed) candidates.push(...batchCandidates);

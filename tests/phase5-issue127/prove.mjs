@@ -18,7 +18,7 @@ function candidate(index, invalidPairing = false, sourceIndex = index) {
   };
 }
 
-const candidates = Array.from({ length: STAGE_D_LIMIT }, (_, index) => candidate(index));
+const candidates = Array.from({ length: 16 }, (_, index) => candidate(index, false, Math.floor(index / 2)));
 
 function cardsFor(items) {
   return { cards: items.map(({ id }) => ({ id,
@@ -53,12 +53,12 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
         stageBAttempts += 1;
         const payload = JSON.parse(user);
         if (payload.repair) repairPayloads.push(payload.repair);
-        const batchOffset = (stageBAttempts - 1) * 4;
-        const batchCandidates = payload.articles.map((_, localIndex) => {
-          const index = batchOffset + localIndex;
+        const batchOffset = (stageBAttempts - 1) * 8;
+        const batchCandidates = payload.articles.flatMap((_, localIndex) => [0, 1].map((slot) => {
+          const index = batchOffset + localIndex * 2 + slot;
           const item = candidate(index, pairingFailure && index === 0, localIndex);
           return missingPairing && [1, 4, 8].includes(index) ? { ...item, pairing: undefined } : item;
-        });
+        }));
         return { value: { candidates: batchCandidates }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 500 }, finishReason: 'stop' };
       }
       stageDAttempts += 1;
@@ -73,28 +73,28 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
     },
     writeStageFailure: async (row) => failures.push(row),
   });
-  const expectedCandidateCount = STAGE_D_LIMIT - (pairingFailure ? 1 : missingPairing ? 3 : 0);
+  const expectedCandidateCount = candidates.length - (pairingFailure ? 1 : missingPairing ? 3 : 0);
   assert.equal(result.stages.B.candidates.length, expectedCandidateCount);
   assert.equal(result.stages.C.length, expectedCandidateCount);
   assert.equal(result.stages.CDiagnostics.candidatesIn, expectedCandidateCount);
   assert.equal(result.stages.CDiagnostics.eligible, expectedCandidateCount);
   assert.deepEqual(result.stages.CDiagnostics.dropCounts, {});
   assert.ok(result.stages.C.every((item) => item.scores.pairing === 1 && item.sendToStageD === true));
-  assert.equal(result.stages.D.cards.length, expectedCandidateCount);
+  assert.equal(result.stages.D.cards.length, Math.min(STAGE_D_LIMIT, expectedCandidateCount));
   assert.ok(stageDInputCounts.every((count) => count <= 4));
   assert.equal(result.stages.D.attempts, stageDFailure ? 2 : 1);
-  assert.equal(result.candidates.length, expectedCandidateCount);
+  assert.equal(result.candidates.length, Math.min(STAGE_D_LIMIT, expectedCandidateCount));
   assert.ok(result.candidates.every((item) => item.candidate.options.length === 3));
   assert.equal(diagnostics.filter((row) => row.stage === 'candidates').length, 1);
   assert.equal(diagnostics.filter((row) => row.stage === 'scoring').length, 1);
   assert.equal(candidateRows.size, expectedCandidateCount);
   if (stageDFailure) assert.ok(failures.some((row) => row.stage === 'options'));
   if (pairingFailure) {
-    assert.equal(stageBAttempts, 3);
+    assert.equal(stageBAttempts, 2);
     assert.equal(failures[0].errorCode, 'STAGE_B_PARSE_INVALID_PAIRING');
   }
   if (missingPairing) {
-    assert.equal(stageBAttempts, 3);
+    assert.equal(stageBAttempts, 2);
     assert.equal(failures[0].errorCode, 'STAGE_B_PARSE_MISSING_PAIRING');
     assert.equal(failures.reduce((sum, row) => sum + (row.dropCounts?.stage_b_parse?.missing_pairing || 0), 0), 3);
   }
@@ -104,15 +104,15 @@ async function runCase(stageDFailure, { pairingFailure = false, missingPairing =
 const coverage = await runCase((items) => ({ cards: cardsFor(items).cards.slice(1) }));
 assert.match(coverage.repairPayloads.find((text) => text.includes('candidate coverage')), /candidate-1/);
 assert.equal(coverage.failures.length, 3);
-console.log('PASS Stage D coverage repair: 12 Stage B candidates score and remain eligible; incomplete option batches are repaired.');
+console.log('PASS Stage D coverage repair: 16 Stage B candidates score; the top 12 receive options and incomplete batches are repaired.');
 
 const invalidPairing = await runCase(null, { pairingFailure: true });
 assert.equal(invalidPairing.failures.length, 1);
-console.log('PASS Stage B invalid pairing drops one candidate; the other 11 proceed through scoring and Stage D.');
+console.log('PASS Stage B invalid pairing drops one candidate; the other 15 proceed through scoring and Stage D.');
 
 const missingPairing = await runCase(null, { missingPairing: true });
-assert.equal(missingPairing.failures.length, 3);
-console.log('PASS Stage B drops three missing pairings by class; the other nine proceed through scoring and Stage D.');
+assert.equal(missingPairing.failures.length, 2, 'one failure row per batch records the three missing pairings');
+console.log('PASS Stage B drops three missing pairings by class; the other 13 proceed through scoring and Stage D.');
 
 const roles = await runCase((items) => {
   const reply = cardsFor(items);
@@ -187,8 +187,8 @@ await assert.rejects(runStagedGeneration({
   callModel: async (system, user) => {
     if (system.startsWith('Return JSON only: {candidates:')) {
       const request = JSON.parse(user);
-      const offset = exhaustedStageBBatches++ * 4;
-      return { value: { candidates: request.articles.map((_, localIndex) => candidate(offset + localIndex, false, localIndex)) } };
+      const offset = exhaustedStageBBatches++ * 8;
+      return { value: { candidates: request.articles.flatMap((_, localIndex) => [0, 1].map((slot) => candidate(offset + localIndex * 2 + slot, false, localIndex))) } };
     }
     exhaustedAttempts += 1;
     const reply = cardsFor(JSON.parse(user).candidates);
@@ -200,7 +200,7 @@ await assert.rejects(runStagedGeneration({
 assert.equal(exhaustedAttempts, 6);
 assert.equal(exhaustedDiagnostics.filter((row) => row.stage === 'candidates').length, 1);
 assert.equal(exhaustedDiagnostics.filter((row) => row.stage === 'scoring').length, 1);
-assert.equal(exhaustedCandidateRows.size, STAGE_D_LIMIT);
+assert.equal(exhaustedCandidateRows.size, candidates.length);
 assert.equal(exhaustedFailures.length, 6);
 assert.deepEqual(exhaustedFailures[1].dropCounts.option_roles, [{ candidateId: 'candidate-1', receivedRoles: ['wild', 'unusual', 'wild'] }]);
 console.log('PASS persistent Stage D role failure: exhaustion keeps candidates, scoring, per-candidate rows, and role detail.');
@@ -221,10 +221,10 @@ const unmatched = await runStagedGeneration({
   callModel: async (system, user) => {
     if (system.startsWith('Return JSON only: {candidates:')) {
       const request = JSON.parse(user);
-      const offset = unmatchedBatchCalls++ * 4;
-      return { value: { candidates: request.articles.map((_, localIndex) => ({
-        ...unmatchedCandidates[offset + localIndex], pairing: { ...unmatchedCandidates[offset + localIndex].pairing,
-          leadSource: localIndex, sources: [localIndex] },
+      const offset = unmatchedBatchCalls++ * 8;
+      return { value: { candidates: request.articles.flatMap((_, localIndex) => [0, 1].map((slot) => {
+        const item = unmatchedCandidates[offset + localIndex * 2 + slot];
+        return { ...item, pairing: { ...item.pairing, leadSource: localIndex, sources: [localIndex] } };
       })) } };
     }
     unmatchedStageDInput = JSON.parse(user).candidates.length;
@@ -232,12 +232,12 @@ const unmatched = await runStagedGeneration({
   },
   writeStageFailure: async () => assert.fail('valid empty coverage for zero eligible candidates must not record a parse failure'),
 });
-assert.equal(unmatched.stages.CDiagnostics.candidatesIn, STAGE_D_LIMIT);
+assert.equal(unmatched.stages.CDiagnostics.candidatesIn, candidates.length);
 assert.equal(unmatched.stages.CDiagnostics.eligible, 0);
-assert.equal(unmatched.stages.CDiagnostics.dropCounts.scoring_ineligible, STAGE_D_LIMIT);
-assert.equal(unmatched.stages.CDiagnostics.dropCounts.no_pairing_source_match, STAGE_D_LIMIT);
+assert.equal(unmatched.stages.CDiagnostics.dropCounts.scoring_ineligible, candidates.length);
+assert.equal(unmatched.stages.CDiagnostics.dropCounts.no_pairing_source_match, candidates.length);
 assert.equal(unmatchedStageDInput, null, 'no Stage D call is made when no candidate is eligible');
-console.log('PASS scoring exclusion diagnostics: 12 candidates in, zero eligible, named source-match drops.');
+console.log('PASS scoring exclusion diagnostics: 16 candidates in, zero eligible, named source-match drops.');
 
 const reusedLeadCandidates = candidates.map((item) => ({ ...item, pairing: { ...item.pairing, leadSource: 0, sources: [0] } }));
 let reusedLeadBatchCalls = 0;
@@ -246,18 +246,18 @@ const reusedLead = await runStagedGeneration({
   callModel: async (system, user) => {
     if (!system.startsWith('Return JSON only: {candidates:')) return { value: cardsFor(JSON.parse(user).candidates) };
     const request = JSON.parse(user);
-    const offset = reusedLeadBatchCalls++ * 4;
-    return { value: { candidates: request.articles.map((_, localIndex) => ({
-      ...reusedLeadCandidates[offset + localIndex], pairing: { ...reusedLeadCandidates[offset + localIndex].pairing,
-        leadSource: 0, sources: [0] },
+    const offset = reusedLeadBatchCalls++ * 8;
+    return { value: { candidates: request.articles.flatMap((_, localIndex) => [0, 1].map((slot) => {
+      const item = reusedLeadCandidates[offset + localIndex * 2 + slot];
+      return { ...item, pairing: { ...item.pairing, leadSource: 0, sources: [0] } };
     })) } };
   },
   writeStageFailure: async () => assert.fail('valid Stage D fixture must not record a parse failure'),
 });
-assert.equal(reusedLead.stages.CDiagnostics.dropCounts.lead_reuse_pairing_removed, 6);
+assert.equal(reusedLead.stages.CDiagnostics.dropCounts.lead_reuse_pairing_removed, candidates.length - 4);
 assert.equal(reusedLead.stages.CDiagnostics.dropCounts.missing_pairing, undefined);
 const reusedLeadIneligible = reusedLead.stages.C.filter((item) => item.sendToStageD === false);
-assert.equal(reusedLeadIneligible.length, 6);
+assert.equal(reusedLeadIneligible.length, candidates.length - 4);
 assert.ok(reusedLeadIneligible.every((item) => item.candidate.pairing === null && item.scores.pairing === 0));
 console.log('PASS lead reuse removals use their own count and remain ineligible.');
 
@@ -268,10 +268,10 @@ assert.ok(estimatorStart >= 0 && estimatorEnd > estimatorStart, 'the run guard e
 const estimator = vm.createContext({ Buffer, mistralInputUsdPerMillion: 0.15, mistralOutputUsdPerMillion: 0.60 });
 vm.runInContext(`${server.slice(estimatorStart, estimatorEnd)}\nglobalThis.estimateUsd = estimateUsd;`, estimator);
 const reservation = (stageDTokens) => [
-  ...Array(4).fill([STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS / 2]),
+  ...Array(2).fill([STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS]),
   ...Array(6).fill([50000, stageDTokens]),
   [50000, STAGE_E_MAX_TOKENS],
 ].reduce((sum, [inputBytes, tokens]) => sum + estimator.estimateUsd('', 'x'.repeat(inputBytes), tokens), 0);
-assert.equal(Number(reservation(STAGE_D_BATCH_MAX_TOKENS).toFixed(6)), 0.029717);
+assert.equal(Number(reservation(STAGE_D_BATCH_MAX_TOKENS).toFixed(6)), 0.027839);
 assert.ok(reservation(STAGE_D_BATCH_MAX_TOKENS) <= 0.03, 'all 11 bounded calls fit the unchanged per-run money cap');
-console.log(`PASS Stage D retry ceiling: with Stage B's 25KB bound, 11 calls reserve $${reservation(STAGE_D_BATCH_MAX_TOKENS).toFixed(6)} under the $0.030000 guard.`);
+console.log(`PASS Stage D retry ceiling: with Stage B's 25KB bound, 9 calls reserve $${reservation(STAGE_D_BATCH_MAX_TOKENS).toFixed(6)} under the $0.030000 guard.`);

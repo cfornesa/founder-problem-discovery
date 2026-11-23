@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { STAGE_B_MAX_TOKENS, stageBPrompt, parseStageBReply, generateStageBCandidates, scoreCandidate } from '../../src/run-pipeline.js';
 
 const articles = Array.from({ length: 14 }, (_, index) => ({
-  title: index === 0 ? 'Clinic intake teams face repeat form entry' : `Global access source ${index}`,
+  title: `Clinic intake teams face repeat form entry source ${index}`,
   geography: index === 0 ? 'global' : 'Apia',
 }));
 const candidate = (id, leadSource = 0, pairing = true) => ({
@@ -27,18 +27,34 @@ const generated = await generateStageBCandidates({
   callModel: async (_system, _user, options) => {
     providerCalls += 1;
     requestedTokens = options.maxTokens;
-    return { value: providerCalls === 1 ? { wrong: [] } : reply, replyChars: 1000, usage: { prompt_tokens: 300, completion_tokens: 500 } };
+    if (providerCalls === 1) return { value: { wrong: [] }, replyChars: 12 };
+    const request = JSON.parse(_user);
+    return { value: { candidates: request.sources.map((_, index) => candidate(`generated-${providerCalls}-${index}`, index)) }, replyChars: 1000, usage: { prompt_tokens: 300, completion_tokens: 500 } };
   },
   writeStageFailure: async (row) => storedFailureRows.push(row),
 });
-assert.equal(providerCalls, 2, 'Stage B retries one parse failure once');
-assert.equal(requestedTokens, STAGE_B_MAX_TOKENS / 2, 'Stage B reserves the bounded per-call output allowance');
-assert.equal(generated.candidates.length, 14);
+assert.equal(providerCalls, 2, 'Stage B reserves the second capped batch inside the two-call limit');
+assert.equal(requestedTokens, STAGE_B_MAX_TOKENS, 'Stage B batch calls use the full output allowance');
+assert.equal(generated.candidates.length, 4);
 assert.equal(storedFailureRows.length, 1);
 assert.equal(storedFailureRows[0].stage, 'candidates');
 assert.equal(storedFailureRows[0].failureClass, 'instrument');
 assert.equal(storedFailureRows[0].errorCode, 'STAGE_B_PARSE_MISSING_CANDIDATES');
 assert.equal(storedFailureRows[0].cause, 'missing_candidates');
+
+let singleBatchCalls = 0;
+const repairedBatch = await generateStageBCandidates({
+  profileShare: 60, payload: { sources: articles.slice(0, 4) }, articles: articles.slice(0, 4),
+  callModel: async (_system, _user, options) => {
+    singleBatchCalls += 1;
+    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
+    if (singleBatchCalls === 1) return { value: { wrong: [] } };
+    return { value: { candidates: Array.from({ length: 4 }, (_, index) => candidate(`repair-${index}`, index)) } };
+  },
+  writeStageFailure: async () => {},
+});
+assert.equal(singleBatchCalls, 2, 'one repair call fits within the two-call limit when no second batch is pending');
+assert.equal(repairedBatch.candidates.length, 4);
 
 let exhaustedCalls = 0;
 const exhaustedRows = [];
@@ -46,7 +62,7 @@ await assert.rejects(generateStageBCandidates({
   profileShare: 60, payload: {}, articles,
   callModel: async () => { exhaustedCalls += 1; return { value: {}, replyChars: 12 }; },
   writeStageFailure: async (row) => exhaustedRows.push(row),
-}), (error) => error.code === 'STAGE_B_PARSE_EXHAUSTED' && error.attempts === 2);
+}), (error) => error.code === 'STAGE_B_PARSE_EXHAUSTED' && error.attempts === 1);
 assert.equal(exhaustedCalls, 2);
 assert.equal(exhaustedRows.length, 2, 'both parse failures leave evidence rows');
 
@@ -59,10 +75,7 @@ const leadCounts = new Map();
 for (const item of parsed) if (item.pairing) leadCounts.set(item.pairing.leadSource, (leadCounts.get(item.pairing.leadSource) || 0) + 1);
 assert.ok([...leadCounts.values()].every((count) => count <= 2));
 
-const unpaired = parseStageBReply({ candidates: [candidate('unpaired', 0, false)] }, articles)[0];
-const unpairedScore = scoreCandidate(unpaired, articles, { geography: { city: 'Apia' } });
-assert.equal(unpairedScore.scores.pairing, 0);
-assert.equal(unpairedScore.sendToStageD, false);
+assert.throws(() => parseStageBReply({ candidates: [candidate('unpaired', 0, false)] }, articles), (error) => error.code === 'STAGE_B_PARSE' && error.cause === 'missing_pairing');
 
 const paired = parseStageBReply({ candidates: [candidate('paired')] }, articles)[0];
 const globalArticleScore = scoreCandidate(paired, articles, {}, {
@@ -98,4 +111,4 @@ const pairingBefore = structuredClone(paired.pairing);
 const survivor = scoreCandidate(paired, articles, {}, { validProblemShape: () => true });
 assert.deepEqual(survivor.candidate.pairing, pairingBefore);
 
-console.log('Issue #79 proof passed: candidate-only output, one Stage B retry with evidence rows, reuse cap, pairing score, soft gates, hard check, global geography, and pairing preservation.');
+console.log('Issue #79 proof passed: candidate-only output, call-limited repair, full batch allowance, reuse cap, pairing score, soft gates, hard check, global geography, and pairing preservation.');

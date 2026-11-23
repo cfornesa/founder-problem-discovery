@@ -46,13 +46,13 @@ assert.equal(dExhaustCalls, 2);
 assert.equal(exhaustedD.length, 2, 'two malformed replies produce two stored failure rows before the run fails');
 
 const articles = Array.from({ length: 16 }, (_, index) => ({ title: 'Clinic forms', geography: `Place ${index}`, publisher: 'Fixture', date: '2026-11-18', link: `https://fixture.test/${index}` }));
-const candidatesReply = { candidates: articles.map((_, index) => ({
+const candidatesReply = { candidates: Array.from({ length: 16 }, (_, index) => ({
   id: `full-${index}`, title: `Clinic forms ${index}`, whoHasIt: 'Clinic staff',
   statement: 'Clinic staff cannot use repeat forms, so a shared review will reduce duplicate entry.',
   direction: 'Compare forms and map repeated fields for a simple review.', deliverable: 'A repeat-field map',
-  lane: ['Novel', 'Interest', 'Project'][index % 3], geography: articles[index].geography,
+  lane: ['Novel', 'Interest', 'Project'][index % 3], geography: articles[Math.floor(index / 2)].geography,
   type: 'Digital', scale: 'work', durability: 3, factRefs: ['A', 'B'],
-  pairing: { leadSource: index, sources: [index], whoWords: ['clinic', 'staff'], blockerWords: ['forms', 'repeat', 'access'] },
+  pairing: { leadSource: Math.floor(index / 2), sources: [Math.floor(index / 2)], whoWords: ['clinic', 'staff'], blockerWords: ['forms', 'repeat', 'access'] },
 })) };
 const fullProfile = { facts: ['I know clinic intake workflows.', 'I can map repeat fields.'], geography: { city: 'Jakarta' } };
 const stages = [];
@@ -67,18 +67,18 @@ const full = await runStagedGeneration({
     const input = JSON.parse(user);
     if (system.includes('{candidates:')) {
       const offset = stageBBatchCalls++ * 4;
-      return { value: { candidates: input.articles.map((_, localIndex) => {
-        const index = offset + localIndex;
+      return { value: { candidates: input.articles.flatMap((_, localIndex) => [0, 1].map((slot) => {
+        const index = (offset + localIndex) * 2 + slot;
         return { ...candidatesReply.candidates[index], pairing: { ...candidatesReply.candidates[index].pairing,
           leadSource: localIndex, sources: [localIndex] } };
-      }) }, costUsd: 0.001 };
+      })) }, costUsd: 0.001 };
     }
     if (system.includes('{cards:')) return { value: { cards: input.candidates.map(cardFor) }, costUsd: 0.001 };
     const judged = input.candidates;
     return { value: { verdicts: judged.map(({ id }) => ({ id, supported: true, reason: 'The title names the clinic form problem.' })) }, costUsd: 0.001 };
   },
 });
-assert.equal(totalCalls, 8, 'normal full staged path uses four B batches, three D batches, and one E batch');
+assert.equal(totalCalls, 6, 'normal full staged path uses two B batches, three D batches, and one E batch');
 assert.equal(full.stages.D.cards.length, 12);
 assert.equal(full.stages.E.judgedIds.length, 12, 'Stage E judges only the top 12 D survivors in one batch');
 assert.equal(full.candidates.length, 12);
@@ -96,18 +96,18 @@ const repairedRun = await runStagedGeneration({
     if (system.includes('{candidates:')) {
       if (repairCalls === 1) return { value: {} };
       const offset = repairedStageBBatches++ * 4;
-      return { value: { candidates: input.articles.map((_, localIndex) => {
-        const index = offset + localIndex;
+      return { value: { candidates: input.articles.flatMap((_, localIndex) => [0, 1].map((slot) => {
+        const index = (offset + localIndex) * 2 + slot;
         return { ...candidatesReply.candidates[index], pairing: { ...candidatesReply.candidates[index].pairing,
           leadSource: localIndex, sources: [localIndex] } };
-      }) } };
+      })) } };
     }
     if (system.includes('{cards:')) { stageDBatches += 1; return { value: stageDBatches === 1 ? {} : { cards: input.candidates.map(cardFor) } }; }
     return { value: { verdicts: input.candidates.map(({ id }) => ({ id, supported: true, reason: 'Fixture reason.' })) } };
   },
 });
-assert.equal(repairCalls, 9, 'B-repair and one D-batch repair fit within the bounded call cap');
-assert.equal(repairedRun.candidates.length, 12);
+assert.equal(repairCalls, 6, 'the two-call Stage B cap and one D-batch repair fit the staged run');
+assert.equal(repairedRun.candidates.length, 8, 'one malformed Stage B batch is not retried when its slot is needed for the second batch');
 assert.equal(stages.filter((row) => row.failureClass === 'instrument').length, 2);
 
 let instrumentCalls = 0;
@@ -120,18 +120,19 @@ const afterJudgeFailure = await runStagedGeneration({
     const input = JSON.parse(user);
     if (system.includes('{candidates:')) {
       const offset = instrumentStageBBatches++ * 4;
-      return { value: { candidates: input.articles.map((_, localIndex) => ({
-        ...candidatesReply.candidates[offset + localIndex], pairing: {
-          ...candidatesReply.candidates[offset + localIndex].pairing,
+      return { value: { candidates: input.articles.flatMap((_, localIndex) => [0, 1].map((slot) => {
+        const index = (offset + localIndex) * 2 + slot;
+        return { ...candidatesReply.candidates[index], pairing: {
+          ...candidatesReply.candidates[index].pairing,
           leadSource: localIndex, sources: [localIndex],
-        },
+        } };
       })) } };
     }
     if (system.includes('{cards:')) return { value: { cards: input.candidates.map(cardFor) } };
     throw new Error('forced batched judge failure');
   },
 });
-assert.equal(instrumentCalls, 8);
+assert.equal(instrumentCalls, 6);
 assert.equal(afterJudgeFailure.candidates.length, 12, 'judge instrument failure does not stop the staged run');
 assert.ok(afterJudgeFailure.candidates.every((item) => item.judgeStatus === 'instrument_error' && item.supported === null));
 
