@@ -320,6 +320,7 @@ export async function generateStageBCandidates({ profileShare, payload, articles
             leadSource: parsed.pairing.leadSource + batch.offset,
             sources: parsed.pairing.sources.map((sourceIndex) => sourceIndex + batch.offset),
           } : null;
+          parsed.sourceIndex = parsed.pairing?.leadSource ?? null;
           batchCandidates.push(parsed);
           localValid += 1;
         }

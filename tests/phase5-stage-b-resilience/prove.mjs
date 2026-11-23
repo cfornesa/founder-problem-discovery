@@ -111,9 +111,38 @@ const b3 = await generateStageBCandidates({
   },
   writeStageFailure: async () => assert.fail('valid Stage B fixture must not record drops'),
 });
-assert.deepEqual(b3.candidates, expected);
+assert.deepEqual(b3.candidates, expected.map((item) => ({ ...item, sourceIndex: item.pairing.leadSource })));
 assert.deepEqual(b3.dropCounts, {});
-console.log('B3 EXERCISED: valid Stage B fixture returns the same candidate objects as parseStageBReply, with zero drops.');
+console.log('B3 EXERCISED: valid Stage B fixture returns canonical sourceIndex values with zero drops.');
+
+// P2: old-shape replies gain a full-pool sourceIndex after the second-batch offset.
+const offsetArticles = Array.from({ length: 8 }, (_, index) => ({
+  title: `Houston clinic source ${index + 1}`, geography: 'Houston', date: '2026-11-20',
+}));
+const offsetReplyCandidates = [];
+const offsetProof = await generateStageBCandidates({
+  profileShare: 50,
+  payload: { articles: offsetArticles },
+  articles: offsetArticles,
+  callModel: async (_system, user) => {
+    const request = JSON.parse(user);
+    const items = request.articles.map((_, index) => candidate(`offset-${offsetReplyCandidates.length + index}`, index));
+    offsetReplyCandidates.push(...items);
+    return { value: { candidates: items }, costUsd: 0.001 };
+  },
+  writeStageFailure: async () => assert.fail('offset fixture must not record parse drops'),
+});
+assert.equal(offsetProof.candidates.length, 8);
+const secondBatchCandidate = offsetProof.candidates.find((item) => item.id === 'offset-4');
+assert.equal(secondBatchCandidate.sourceIndex, 4);
+assert.equal(offsetArticles[secondBatchCandidate.sourceIndex].title, 'Houston clinic source 5');
+assert.equal(secondBatchCandidate.pairing.leadSource, secondBatchCandidate.sourceIndex);
+const serverSource = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
+const validatorStart = serverSource.indexOf('async function validateProblems(');
+const firstArticleCheck = serverSource.indexOf('if (!Number.isInteger(sourceIndex) || !article) reason = \'bad_or_missing_article\';', validatorStart);
+assert.ok(validatorStart >= 0 && firstArticleCheck > validatorStart);
+assert.match(serverSource.slice(validatorStart, firstArticleCheck), /const sourceIndex = raw\.sourceIndex;[\s\S]*const article = articles\[sourceIndex\];/);
+console.log('P2 EXERCISED: an old-shape candidate gains sourceIndex=4 in batch two; it selects “Houston clinic source 5” from the full pool and passes the validator’s bad_or_missing_article predicate.');
 
 // P1: the production-shaped input exceeds the old two-way split, then fits in three calls.
 const productionShapedArticles = Array.from({ length: 8 }, (_, index) => ({
