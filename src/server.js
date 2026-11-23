@@ -18,6 +18,7 @@ import { WEBSITE_REVIEW_PAGE_LIMIT, performWebsiteReview, listWebsiteReviews } f
 import { readPublicPortfolio, readPublicProject, readPublicShowcase, renderPortfolio, renderPublicProject, renderShowcase, renderNotFound } from './public-pages.js';
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
 import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
+import { fetchWith429Retry, mapWithConcurrency } from './search-retry.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -83,11 +84,14 @@ function sameAdministrativePlace(a, b, profile) {
 
 // The search function receives only public topic and geography terms.
 // Profile text and ratings are never passed to it.
-async function searchArticles(topic, geography, now = new Date()) {
+async function searchArticles(topic, geography, now = new Date(), deadline = Infinity, executionId = null) {
   const query = `${topic} ${geography}`.trim();
   const publicQuery = `${query} when:7d`;
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(publicQuery)}&hl=en-US&gl=US&ceid=US:en`;
-  const response = await fetch(url, { headers: { 'user-agent': 'FounderProblemDiscovery/0.1' }, signal: AbortSignal.timeout(12000) });
+  const response = await fetchWith429Retry(url, { headers: { 'user-agent': 'FounderProblemDiscovery/0.1' }, signal: AbortSignal.timeout(12000) }, {
+    deadline,
+    onRetry: (retryResponse, attempt) => logSearchFailure(executionId, `http_429_retry_${attempt}`, Object.assign(new Error(`News search returned HTTP ${retryResponse.status}`), { status: retryResponse.status })),
+  });
   if (!response.ok) throw new Error(`News search returned HTTP ${response.status}`);
   const xml = await response.text();
   const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map((match) => match[1]);
@@ -1048,6 +1052,7 @@ async function runForUser(userId, trigger, userSeed = null) {
 
 async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted = () => {}) {
   const runExecutionId = crypto.randomUUID();
+  const runStartedAt = Date.now();
   let client;
   let transactionOpen = false;
   let currentStage = 'pool';
@@ -1119,14 +1124,21 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     if (!hasNoProfileText(searchQueries, profile)) return await failureResult(500, 'The search check did not pass. No search was sent. Try again later.', { failureClass: 'guard', errorCode: 'PROFILE_PRIVACY_GUARD', guard: 'profile_privacy', stage: 'pool' });
     let failedQueries = 0;
     let firstSearchError = null;
+    const searchRetryDeadline = runStartedAt + 19 * 60 * 1000;
     const searchTask = async ({ topic, geography }) => {
       try {
-        return await searchArticles(topic, geography.query);
+        return await searchArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId);
       } catch (error) {
         logSearchFailure(runExecutionId, 'first_try', error);
+        if (error?.status === 429 || error?.httpStatus === 429 || /HTTP 429\b/.test(String(error?.message || ''))) {
+          const detail = searchErrorDetail(error);
+          if (!firstSearchError) firstSearchError = detail;
+          failedQueries += 1;
+          return [];
+        }
         await new Promise((resolve) => setTimeout(resolve, 1000));
         try {
-          return await searchArticles(topic, geography.query);
+          return await searchArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId);
         } catch (error) {
           logSearchFailure(runExecutionId, 'retry', error);
           const detail = searchErrorDetail(error);
@@ -1136,7 +1148,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         }
       }
     };
-    const articleLists = await Promise.all(searchTasks.map(searchTask));
+    const articleLists = await mapWithConcurrency(searchTasks, 2, searchTask);
     if (widenedPlaces.length) {
       const coveredPlaceCount = () => new Set(articleLists.flat().map((article) => geo.find((entry) => entry.query === article.geography)?.label).filter(Boolean)).size;
       for (let index = 0; coveredPlaceCount() < 3 && index < widenedPlaces.length; index += 1) {
