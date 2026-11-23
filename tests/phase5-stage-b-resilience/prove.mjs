@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+import {
+  generateStageBCandidates, parseStageBReply, runStagedGeneration,
+  STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS, STAGE_D_BATCH_MAX_TOKENS, STAGE_E_MAX_TOKENS,
+} from '../../src/run-pipeline.js';
+
+const articles = Array.from({ length: 8 }, (_, index) => ({
+  title: `Clinic forms source ${index + 1} intake teams`, geography: 'Apia', date: '2026-11-20',
+}));
+
+function candidate(id, sourceIndex = 0, overrides = {}) {
+  return {
+    id, title: `Clinic intake problem ${id}`, whoHasIt: 'Clinic intake teams',
+    statement: 'Clinic intake teams repeat form entry across separate records.',
+    direction: 'Test one shared review of repeat forms.', deliverable: 'A tested form review',
+    lane: 'Interest', geography: 'Apia', type: 'Digital', scale: 'work', durability: 3,
+    factRefs: ['A', 'B'], pairing: { leadSource: sourceIndex, sources: [sourceIndex], whoWords: ['Clinic'], blockerWords: ['forms'] },
+    ...overrides,
+  };
+}
+
+const cardsFor = (items) => ({ cards: items.map(({ id }) => ({ id,
+  options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: `${role} project`,
+    differenceLabel: `${role} route`, mechanismTag: `${role} mechanism`, audienceTag: 'clinic teams',
+    intent: 'learning', type: 'Digital', scale: 'work', tools: [{ name: 'Forms', relation: 'adjacent', base: 'forms' }] })),
+  firstMove: { action: 'Test one form', target: 'one intake team', minutes: 30 },
+})) });
+
+// B1: byte-sized article batches isolate malformed candidates and reach scoring.
+const largeArticles = Array.from({ length: 8 }, (_, index) => ({
+  title: `Clinic forms Source ${index} ${'x'.repeat(1400)}`, geography: 'Apia', date: '2026-11-20', publisher: 'Fixture',
+}));
+const payload = { profile: 'p'.repeat(15000), articles: largeArticles.map((item, index) => ({ ...item, index })), stageDInstructions: 'unused by Stage B' };
+const parseDrops = [];
+let stageBBatches = 0;
+let reachedScoring = false;
+const b1 = await runStagedGeneration({
+  profileShare: 50, payload, articles: largeArticles,
+  profile: { facts: ['Founder works with clinics', 'Founder builds tools'] }, checks: {}, borderline: () => false,
+  writePreStageD: async ({ stageB, scoringDiagnostics }) => {
+    reachedScoring = true;
+    assert.ok(scoringDiagnostics.candidatesIn >= 4);
+    assert.deepEqual(stageB.dropCounts.stage_b_parse, { missing_pairing: 1, invalid_candidate_shape: 1 });
+  },
+  callModel: async (system, user, options) => {
+    const request = JSON.parse(user);
+    if (system.startsWith('Return JSON only: {candidates:')) {
+      assert.ok(Buffer.byteLength(system + user, 'utf8') <= STAGE_B_BATCH_INPUT_MAX_BYTES, 'every Stage B call stays within 25,000 bytes');
+      stageBBatches += 1;
+      const first = request.articles[0].title.startsWith('Clinic forms Source 0 ');
+      const items = request.articles.map((article, index) => candidate(`b${stageBBatches}-${index}`, index));
+      if (first) {
+        items[0] = { ...items[0], pairing: undefined };
+        items[1] = { ...items[1], type: 'Invalid' };
+      }
+      assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS / 2);
+      return { value: { candidates: items }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 300 }, replyChars: 1000 };
+    }
+    return { value: cardsFor(request.candidates), costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 300 } };
+  },
+  writeStageFailure: async (row) => parseDrops.push(row),
+});
+assert.equal(stageBBatches, 2);
+assert.equal(reachedScoring, true);
+assert.equal(b1.stages.B.candidates.length, 6);
+assert.equal(b1.stages.CDiagnostics.candidatesIn, 6);
+assert.deepEqual(parseDrops.map((row) => row.errorCode).sort(), ['STAGE_B_PARSE_INVALID_CANDIDATE_SHAPE', 'STAGE_B_PARSE_MISSING_PAIRING']);
+console.log('B1 EXERCISED: missing-pairing and invalid-shape candidates drop by class; six valid candidates from two article batches reach scoring.');
+
+// B2: each batch fails both bounded parse attempts; no scoring or save path runs.
+let b2Calls = 0;
+let b2Scored = false;
+const b2Rows = [];
+await assert.rejects(runStagedGeneration({
+  profileShare: 50, payload, articles: largeArticles, profile: { facts: ['A', 'B'] }, checks: {},
+  writePreStageD: async () => { b2Scored = true; },
+  callModel: async (system, user) => {
+    assert.ok(Buffer.byteLength(system + user, 'utf8') <= STAGE_B_BATCH_INPUT_MAX_BYTES);
+    if (system.startsWith('Return JSON only: {candidates:')) {
+      b2Calls += 1;
+      return { value: { wrong: [] }, costUsd: 0.001 };
+    }
+    assert.fail('Stage D must not run after Stage B exhaustion');
+  },
+  writeStageFailure: async (row) => b2Rows.push(row),
+}), (error) => error.code === 'STAGE_B_PARSE_EXHAUSTED' && error.valid === 0 && error.candidates >= 4);
+assert.equal(b2Calls, 4);
+assert.equal(b2Scored, false);
+assert.equal(b2Rows.length, 4);
+console.log('B2 EXERCISED: both batches exhaust two attempts; Stage B reports STAGE_B_PARSE_EXHAUSTED before scoring or save.');
+
+// B3: a valid single-batch fixture is byte-for-byte equivalent to the current parser output.
+const smallArticles = articles.slice(0, 4);
+const smallCandidates = smallArticles.map((_, index) => candidate(`same-${index}`, index));
+const expected = parseStageBReply({ candidates: smallCandidates }, smallArticles);
+const b3 = await generateStageBCandidates({
+  profileShare: 50, payload: { articles: smallArticles.map((item, index) => ({ ...item, index })) }, articles: smallArticles,
+  callModel: async (system, user, options) => {
+    assert.ok(Buffer.byteLength(system + user, 'utf8') <= STAGE_B_BATCH_INPUT_MAX_BYTES);
+    assert.equal(options.maxTokens, STAGE_B_MAX_TOKENS);
+    return { value: { candidates: smallCandidates }, costUsd: 0.001 };
+  },
+  writeStageFailure: async () => assert.fail('valid Stage B fixture must not record drops'),
+});
+assert.deepEqual(b3.candidates, expected);
+assert.deepEqual(b3.dropCounts, {});
+console.log('B3 EXERCISED: valid Stage B fixture returns the same candidate objects as parseStageBReply, with zero drops.');
+
+// Revised worst-case reservation: two Stage B batches, each with two attempts;
+// six Stage D calls and one Stage E call. Stage D/E keep the existing 50,000-byte bound.
+const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
+assert.match(server, /const perRunCallBudget = 11;/);
+assert.match(server, /const perRunMoneyBudget = 0\.03;/);
+const start = server.indexOf('function estimateUsd(');
+const end = server.indexOf('\nfunction actualUsd(', start);
+assert.ok(start >= 0 && end > start);
+const estimator = vm.createContext({ Buffer, mistralInputUsdPerMillion: 0.15, mistralOutputUsdPerMillion: 0.60 });
+vm.runInContext(`${server.slice(start, end)}\nglobalThis.estimateUsd = estimateUsd;`, estimator);
+const reservations = [
+  ...Array(4).fill([STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS / 2]),
+  ...Array(6).fill([50000, STAGE_D_BATCH_MAX_TOKENS]),
+  [50000, STAGE_E_MAX_TOKENS],
+].map(([inputBytes, outputTokens]) => estimator.estimateUsd('', 'x'.repeat(inputBytes), outputTokens));
+const worstCase = Number(reservations.reduce((sum, item) => sum + item, 0).toFixed(6));
+assert.equal(reservations.length, 11);
+assert.equal(worstCase, 0.029717);
+assert.ok(worstCase <= 0.03);
+console.log(`B4 COST PASS: 11 calls reserve $${worstCase.toFixed(6)} under the unchanged $0.030000 cap (four 25KB Stage B inputs; seven existing 50KB Stage D/E inputs).`);

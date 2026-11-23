@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { generateStageDOptions, STAGE_D_BATCH_MAX_TOKENS, STAGE_D_LIMIT } from '../../src/run-pipeline.js';
+import { generateStageDOptions, STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS, STAGE_D_BATCH_MAX_TOKENS, STAGE_D_LIMIT, STAGE_E_MAX_TOKENS } from '../../src/run-pipeline.js';
 
 const candidates = Array.from({ length: STAGE_D_LIMIT }, (_, index) => ({
   id: `candidate-${index + 1}`,
@@ -72,9 +72,16 @@ const estimator = vm.createContext({ Buffer, mistralInputUsdPerMillion: 0.15, mi
 vm.runInContext(`${server.slice(start, end)}\nglobalThis.estimateUsd = estimateUsd;`, estimator);
 const boundedInput = 'x'.repeat(50000);
 const oldWorstCalls = [3500, 3500, 3500, 3500, 1200];
-const newWorstCalls = [3500, 3500, ...Array(6).fill(STAGE_D_BATCH_MAX_TOKENS), 1200];
+const newWorstCalls = [3500, 3500, ...Array(6).fill(STAGE_D_BATCH_MAX_TOKENS), STAGE_E_MAX_TOKENS];
 const before = oldWorstCalls.reduce((sum, tokens) => sum + estimator.estimateUsd('', boundedInput, tokens), 0);
 const after = newWorstCalls.reduce((sum, tokens) => sum + estimator.estimateUsd('', boundedInput, tokens), 0);
 assert.equal(before, 0.018495);
 assert.ok(after < 0.03, `worst bounded-retry reservation ${after.toFixed(6)} remains below the per-run money cap`);
-console.log(`PASS run estimator: old flow reserves $${before.toFixed(6)}; bounded batch retries reserve $${after.toFixed(6)} under the $0.030000 guard.`);
+const revisedWorstCalls = [
+  ...Array(4).fill([STAGE_B_BATCH_INPUT_MAX_BYTES, STAGE_B_MAX_TOKENS / 2]),
+  ...Array(6).fill([50000, STAGE_D_BATCH_MAX_TOKENS]),
+  [50000, STAGE_E_MAX_TOKENS],
+].reduce((sum, [inputBytes, tokens]) => sum + estimator.estimateUsd('', 'x'.repeat(inputBytes), tokens), 0);
+assert.equal(Number(revisedWorstCalls.toFixed(6)), 0.029717);
+assert.ok(revisedWorstCalls <= 0.03, `11-call estimate ${revisedWorstCalls.toFixed(6)} remains under the unchanged per-run money cap`);
+console.log(`PASS run estimator: old flow reserves $${before.toFixed(6)}; revised 11-call Stage B bound reserves $${revisedWorstCalls.toFixed(6)} under $0.030000.`);

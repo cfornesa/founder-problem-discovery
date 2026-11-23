@@ -30,12 +30,13 @@ const ctx = vm.createContext({
   optionCounts: async () => ({}), evaluateFollowups: async () => {}, composeIntentLine: () => '',
   selectWeekWithSteering: (items, _share, active) => {
     ctx.selections.push({ active, items: items.map((item) => item.scores ? 'staged' : 'legacy') });
-    return { problems: active ? [...items].reverse() : items, steeringFacts: { active } };
+    const ordered = active ? [...items].reverse() : items;
+    return { problems: ctx.selectLimit ? ordered.slice(0, ctx.selectLimit) : ordered, steeringFacts: { active } };
   }, withinTargetMix: () => true,
   normalizeForm: (s) => String(s || '').toLowerCase().trim(), supportedOptionShapePatterns: () => [],
   toolNameKey: (s) => String(s || '').toLowerCase(),
   factLabel: (i) => String.fromCharCode(65 + i), runCallCount: 0, diagRows: [], selections: [], candidateLimit: 12, writeCount: 0,
-  failStageDBatches: false,
+  failStageDBatches: false, failStageBParse: false, selectLimit: null,
 });
 ctx.pool = {
   connect: async () => ({ release() {}, async query(sql) {
@@ -53,7 +54,8 @@ ctx.pool = {
 ctx.callForUser = async (_userId, _purpose, system, user, _maxTokens, options = {}) => {
   options.runBudget.callsUsed += 1; ctx.runCallCount += 1;
   const input = JSON.parse(user);
-    if (system.includes('{candidates:')) return { value: { candidates: input.articles.slice(0, ctx.candidateLimit).map((article, i) => ({ id: `c${i}`, title: `Clinic forms ${i}`, whoHasIt: 'Clinic staff', statement: 'Clinic staff cannot use repeat forms, so a shared review will reduce duplicate entry.', direction: 'Compare forms and map repeated fields for a simple review.', deliverable: 'A repeat-field map', lane: ['Novel', 'Interest', 'Project'][i % 3], geography: article.geography, type: 'Digital', scale: 'work', durability: 3, factRefs: ['A', 'B'], pairing: { leadSource: i, sources: [i], whoWords: ['clinic', 'staff'], blockerWords: ['forms', 'repeat', 'access'] } })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
+  if (system.includes('{candidates:') && ctx.failStageBParse) return { value: { wrong: [] }, costUsd: 0.001 };
+  if (system.includes('{candidates:')) return { value: { candidates: input.articles.slice(0, ctx.candidateLimit).map((article, i) => ({ id: `c${i}`, title: `Clinic forms ${i}`, whoHasIt: 'Clinic staff', statement: 'Clinic staff cannot use repeat forms, so a shared review will reduce duplicate entry.', direction: 'Compare forms and map repeated fields for a simple review.', deliverable: 'A repeat-field map', lane: ['Novel', 'Interest', 'Project'][i % 3], geography: article.geography, type: 'Digital', scale: 'work', durability: 3, factRefs: ['A', 'B'], pairing: { leadSource: i, sources: [i], whoWords: ['clinic', 'staff'], blockerWords: ['forms', 'repeat', 'access'] } })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
   if (system.includes('{cards:')) {
     if (ctx.failStageDBatches === 'all' || (ctx.failStageDBatches && input.candidates.length && input.candidates[0].id === 'c0')) return { value: { cards: [] }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
     return { value: { cards: input.candidates.map((candidate) => ({ id: candidate.id, options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: `${role} option`, differenceLabel: role, mechanismTag: role, audienceTag: 'clinics', intent: 'career', type: 'Digital', scale: 'work', tools: [{ name: 'paper', relation: 'yours_known' }] })), firstMove: { action: 'Test three forms; record repeats; stop if none repeat.', target: 'three clinic staff', minutes: 45 } })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
@@ -103,7 +105,8 @@ const sevenValid = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(sevenValid.status, 201);
 assert.equal(sevenValid.body.report.count, 7, 'seven valid problems save a set');
 assert.equal(ctx.writeCount, writesBeforeSeven + 1, 'seven valid problems save one week');
-ctx.candidateLimit = 3;
+ctx.candidateLimit = 4;
+ctx.selectLimit = 3;
 const writesBeforeBelowFloor = ctx.writeCount;
 const belowFloor = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(belowFloor.status, 502);
@@ -112,6 +115,7 @@ assert.match(belowFloor.body.error, /4 valid problems/);
 assert.equal(ctx.writeCount, writesBeforeBelowFloor, 'below-floor run saves no week');
 assert.ok(['candidates', 'scoring', 'options', 'support', 'select'].every((stage) => ctx.diagRows.some((row) => row.stage === stage && row.runExecutionId === belowFloor.body.executionId)), 'every stage plus selection evidence is stored');
 assert.ok(ctx.diagRows.some((row) => row.outcome === 'floor_failure' && row.runExecutionId === belowFloor.body.executionId));
+ctx.selectLimit = null;
 const client = await readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
 assert.match(client, /A set needs 4/);
 ctx.candidateLimit = 12;
@@ -134,6 +138,14 @@ const blockedRun = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(blockedRun.status, 500);
 assert.equal(ctx.searchCount, callsBeforePrivacyBlock, 'privacy failure stops before the first search request');
 ctx.hasNoProfileText = () => true;
+ctx.failStageBParse = true;
+const savedBeforeStageBExhaustion = ctx.writeCount;
+const stageBExhausted = await ctx.runForUser('fixture-user', 'manual');
+assert.equal(stageBExhausted.status, 500);
+assert.equal(ctx.writeCount, savedBeforeStageBExhaustion, 'Stage B exhaustion saves no set');
+assert.ok(ctx.diagRows.some((row) => row.runExecutionId === stageBExhausted.body.executionId && row.errorCode === 'STAGE_B_PARSE_EXHAUSTED'));
+ctx.failStageBParse = false;
+
 ctx.failStageDBatches = true;
 const savedBeforeCoverageFailure = ctx.writeCount;
 const coverageRun = await ctx.runForUser('fixture-user', 'manual');

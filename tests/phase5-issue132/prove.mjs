@@ -7,8 +7,8 @@ const articles = [{
 }];
 
 function reply(whoWords, blockerWords) {
-  return { candidates: [{
-    id: 'production-candidate-1',
+  return { candidates: Array.from({ length: 4 }, (_, index) => ({
+    id: `production-candidate-${index + 1}`,
     title: 'Clinic intake teams repeat form entry',
     whoHasIt: 'Clinic intake teams',
     statement: 'Clinic intake teams repeat form entry across visits.',
@@ -21,7 +21,7 @@ function reply(whoWords, blockerWords) {
     durability: 3,
     factRefs: ['A', 'B'],
     pairing: { leadSource: 0, sources: [0], whoWords, blockerWords },
-  }] };
+  })) };
 }
 
 let sentPrompt = '';
@@ -41,6 +41,7 @@ assert.match(sentPrompt, /exact spelling and case shown in that title/);
 assert.match(sentPrompt, /Phrases, synonyms, and paraphrases are not allowed/);
 
 const eligible = scoreCandidate(generated.candidates[0], articles, { facts: ['Founder knows clinics', 'Founder builds tools'] });
+assert.equal(generated.candidates.length, 4, 'Stage B keeps at least four valid candidates for scoring');
 assert.equal(eligible.scores.pairing, 1);
 assert.equal(eligible.sendToStageD, true);
 console.log('PASS Stage B sends the exact-word instruction; a cited-title fixture parses and remains eligible.');

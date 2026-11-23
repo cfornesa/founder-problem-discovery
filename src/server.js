@@ -29,7 +29,7 @@ const maxProfileChars = Number(process.env.AI_MAX_PROFILE_CHARS || 15000);
 const maxOutputTokens = Number(process.env.AI_MAX_OUTPUT_TOKENS || 10000);
 const maxRunInputChars = 30000;
 const monthlyRunAllowance = 30;
-const perRunCallBudget = 9;
+const perRunCallBudget = 11;
 const perRunMoneyBudget = 0.03;
 const monthlyRunCallLimit = monthlyRunAllowance * perRunCallBudget;
 const monthlyCostCap = 1.00;
@@ -1246,7 +1246,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         const base = { userId, runExecutionId, trigger, articles: articles.length,
           searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length };
         await writeRunDiagnostic(pool, { ...base, id: crypto.randomUUID(), attempt: stageB.attempts,
-          candidates: stageB.candidates.length, valid: stageB.candidates.length, dropCounts: {}, outcome: 'stage_completed',
+          candidates: stageB.candidateCount, valid: stageB.candidates.length, dropCounts: stageB.dropCounts, outcome: 'stage_completed',
           replyKeys: Object.keys(stageB.response?.value || {}), replyChars: stageB.response?.replyChars || 0,
           stage: 'candidates', failureClass: 'none', finishReason: stageB.response?.finishReason || null,
           promptTokens: stageB.response?.usage?.prompt_tokens ?? null,
@@ -1348,16 +1348,22 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     currentStage = 'select';
     const validLanes = Object.fromEntries(laneNames.map((lane) => [lane, problemsFromStages.filter((item) => item.lane === lane).length]));
     const attemptReports = [{
-      attempt: 1, articles: articles.length, candidates: generated.stages.B.candidates.length,
-      valid: problemsFromStages.length, dropped: generated.stages.B.candidates.length - problemsFromStages.length,
-      drops: { ...generated.stages.D.dropCounts }, qualityDrops: emptyQualityDrops(), checkCalls: generated.stages.E.callCount, badRefs: [], merged: merged.size,
+      attempt: 1, articles: articles.length, candidates: generated.stages.B.candidateCount,
+      valid: problemsFromStages.length, dropped: generated.stages.B.candidateCount - problemsFromStages.length,
+      drops: {
+        ...(Object.keys(generated.stages.B.dropCounts.stage_b_parse || {}).length ? {
+          stage_b_parse: Object.values(generated.stages.B.dropCounts.stage_b_parse).reduce((sum, count) => sum + count, 0),
+          ...Object.fromEntries(Object.entries(generated.stages.B.dropCounts.stage_b_parse).map(([cause, count]) => [`stage_b_parse_${cause}`, count])),
+        } : {}),
+        ...generated.stages.D.dropCounts,
+      }, qualityDrops: emptyQualityDrops(), checkCalls: generated.stages.E.callCount, badRefs: [], merged: merged.size,
       lanes: validLanes, lanePass: withinTargetMix(validLanes, problemsFromStages.length, settings.profile_share),
       geographyCount: new Set(problemsFromStages.map((item) => item.geography)).size,
       replyKeys: [], replyChars: generated.stages.B.response.replyChars || 0,
       finishReason: generated.stages.B.response.finishReason || null,
       completionTokens: generated.stages.B.response.completionTokens ?? generated.stages.B.response.usage?.completion_tokens ?? null,
     }];
-    Object.assign(progress, { candidates: attemptReports[0].candidates, valid: problemsFromStages.length, dropCounts: {} });
+    Object.assign(progress, { candidates: attemptReports[0].candidates, valid: problemsFromStages.length, dropCounts: attemptReports[0].drops });
     const selection = selectWeekWithSteering([...merged.values()], settings.profile_share, steeringActive, strongTags, placeFloor);
     const problems = selection.problems;
     const selectedGeographies = [...new Set(problems.map((problem) => problem.geography))];
@@ -1472,6 +1478,11 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       progress.callsUsed = runBudget.callsUsed;
       progress.costUsd = Number((progress.costUsd + completed.checkCostUsd).toFixed(6));
       await writeRunCandidateDiagnostics(pool, completed.candidateDiagnostics.map((item) => ({ ...item, runExecutionId, attempt: currentAttempt })));
+    }
+    if (error.code === 'STAGE_B_PARSE_EXHAUSTED') {
+      progress.candidates = error.candidates || 0;
+      progress.valid = error.valid || 0;
+      progress.dropCounts = error.dropCounts || {};
     }
     progress.callsUsed = runBudget.callsUsed;
     if (!error.runCostRecorded && error.code !== 'STAGE_D_PARSE_EXHAUSTED') {
