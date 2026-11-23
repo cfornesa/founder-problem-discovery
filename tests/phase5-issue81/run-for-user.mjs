@@ -23,6 +23,7 @@ const ctx = vm.createContext({
   readStrongTags: async () => [], isTestRunExempt: async () => false, reserveMonthlyRun: async () => true,
   currentMonthStart: () => '2026-11-01', addDays: (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10),
   writeRunDiagnostic: async (_db, row) => { ctx.diagRows.push(row); }, writeRunCandidateDiagnostics: async () => {},
+  stageBFixtureCounts: new WeakMap(),
   refundRunAllowance: async () => false,
   emptyQualityDrops: () => ({ g1: 0, g2: 0, g3: 0, g4: 0, shape: 0 }),
   validProblemShape: () => true, passesProblemGate: () => true, passesGateFact: () => true,
@@ -57,7 +58,16 @@ ctx.callForUser = async (_userId, _purpose, system, user, _maxTokens, options = 
   options.runBudget.callsUsed += 1; ctx.runCallCount += 1;
   const input = JSON.parse(user);
   if (system.includes('{candidates:') && ctx.failStageBParse) return { value: { wrong: [] }, costUsd: 0.001 };
-  if (system.includes('{candidates:')) return { value: { candidates: input.articles.slice(0, ctx.candidateLimit).map((article, i) => ({ id: `c${i}`, title: `Clinic forms ${i}`, whoHasIt: 'Clinic staff', statement: 'Clinic staff cannot use repeat forms, so a shared review will reduce duplicate entry.', direction: 'Compare forms and map repeated fields for a simple review.', deliverable: 'A repeat-field map', lane: ['Novel', 'Interest', 'Project'][i % 3], geography: article.geography, type: 'Digital', scale: 'work', durability: 3, factRefs: ['A', 'B'], pairing: { leadSource: i, sources: [i], whoWords: ['clinic', 'staff'], blockerWords: ['forms', 'repeat', 'access'] } })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
+  if (system.includes('{candidates:')) {
+    const progress = ctx.stageBFixtureCounts.get(options.runBudget) || { emitted: 0 };
+    const available = Math.max(0, ctx.candidateLimit - progress.emitted);
+    const count = Math.min(input.articles.length, available);
+    const offset = progress.emitted;
+    progress.emitted += count;
+    ctx.stageBFixtureCounts.set(options.runBudget, progress);
+    const candidates = input.articles.slice(0, count).map((article, i) => ({ id: `c${offset + i}`, title: `Clinic forms ${offset + i}`, whoHasIt: 'Clinic staff', statement: 'Clinic staff cannot use repeat forms, so a shared review will reduce duplicate entry.', direction: 'Compare forms and map repeated fields for a simple review.', deliverable: 'A repeat-field map', lane: ['Novel', 'Interest', 'Project'][(offset + i) % 3], geography: article.geography, type: 'Digital', scale: 'work', durability: 3, factRefs: ['A', 'B'], pairing: { leadSource: i, sources: [i], whoWords: ['clinic', 'staff'], blockerWords: ['forms', 'repeat', 'access'] } }));
+    return { value: { candidates }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
+  }
   if (system.includes('{cards:')) {
     if (ctx.failStageDBatches === 'all' || (ctx.failStageDBatches && input.candidates.length && input.candidates[0].id === 'c0')) return { value: { cards: [] }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
     return { value: { cards: input.candidates.map((candidate) => ({ id: candidate.id, options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: `${role} option`, differenceLabel: role, mechanismTag: role, audienceTag: 'clinics', intent: 'career', type: 'Digital', scale: 'work', tools: [{ name: 'paper', relation: 'yours_known' }] })), firstMove: { action: 'Test three forms; record repeats; stop if none repeat.', target: 'three clinic staff', minutes: 45 } })) }, costUsd: 0.001, usage: { prompt_tokens: 100, completion_tokens: 100 } };
@@ -70,7 +80,7 @@ const result = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(result.status, 201, `${JSON.stringify(result)} diagnostics=${JSON.stringify(ctx.diagRows)}`);
 assert.equal(result.body.report.count, 12);
 assert.equal(result.body.report.state, 'ready');
-assert.equal(ctx.runCallCount, 5, 'forced replies make B, three four-candidate D calls, and one E call');
+assert.equal(ctx.runCallCount, 8, 'forced replies make four B batches, three four-candidate D calls, and one E call');
 assert.ok(result.body.report.problems.every((problem) => problem.options.length === 3 && problem.firstMove));
 assert.ok(['candidates', 'scoring', 'options', 'support'].every((stage) => ctx.diagRows.some((row) => row.stage === stage)));
 assert.equal(ctx.searchCount, 13);
@@ -126,7 +136,7 @@ const scheduled = await ctx.runForUser('fixture-user', 'scheduled');
 const manual = await ctx.runForUser('fixture-user', 'manual');
 assert.equal(scheduled.body.report.count, 12);
 assert.equal(manual.body.report.count, 12);
-assert.equal(ctx.runCallCount - stagedCallsBeforeTriggers, 10, 'each trigger enters B, three D batches, and E');
+assert.equal(ctx.runCallCount - stagedCallsBeforeTriggers, 16, 'each trigger enters four B batches, three D batches, and E');
 for (const trigger of ['scheduled', 'manual']) {
   assert.ok(['candidates', 'scoring', 'options', 'support'].every((stage) => ctx.diagRows.some((row) => row.trigger === trigger && row.stage === stage)), `${trigger} trigger reaches each staged stage`);
 }
