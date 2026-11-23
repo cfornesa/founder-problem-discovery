@@ -166,6 +166,7 @@ body:has(.public-home:not([hidden])), body[data-public-page="showcase"] { backgr
 .public-sign-in, .example-link { display:inline-flex; align-items:center; min-height:48px; border:3px solid #111; padding:8px 14px; color:#111; font-weight:750; text-decoration:none; }
 .public-sign-in { background:#f2d230; }
 .example-link { background:#fff; }
+.example-link[hidden] { display:none; }
 .home-showcase { margin-top:24px; }
 .home-showcase[hidden] { display:none; }
 .home-showcase > p { margin:18px 0 0; }

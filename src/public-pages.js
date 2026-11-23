@@ -17,28 +17,26 @@ const notFound = '<!doctype html><html lang="en"><head><meta charset="utf-8"><ti
 const sourceTypes = { news_article: 'News article', research_paper: 'Research paper', journal_article: 'Journal article', press_release: 'Press release', white_paper: 'White paper', policy_report: 'Policy report', art_publication: 'Art publication', social_post: 'Social post', preprint: 'Preprint' };
 const trustNotes = { press_release: 'Publisher statement', white_paper: 'Publisher research', preprint: 'Not peer reviewed' };
 
-export async function readPublicShowcase(db, handle = process.env.PUBLIC_SHOWCASE_HANDLE || 'cfornesa') {
+export async function readPublicShowcase(db) {
   const configuredUserId = String(process.env.PUBLIC_SHOWCASE_USER_ID || '').trim();
-  let userId = configuredUserId;
-  if (!userId) {
-    const resolved = await db.query('SELECT user_id FROM public_profiles WHERE handle=$1', [String(handle).toLowerCase()]);
-    if (!resolved.rowCount) return null;
-    userId = resolved.rows[0].user_id;
-  }
+  if (!configuredUserId) return null;
+  const userId = configuredUserId;
   const weeks = await db.query("SELECT id,week_start FROM weeks WHERE user_id=$1 AND state IN ('ready','partial') ORDER BY created_at DESC,week_start DESC,id DESC", [userId]);
+  const sets = [];
   for (const week of weeks.rows) {
     const result = await db.query(`SELECT p.id,p.title,p.who_has_it,p.statement,p.direction,p.deliverable,p.first_move,p.gate_facts,
       (SELECT json_agg(json_build_object('title',s.title,'type',s.type,'publisher',s.publisher,'date',s.source_date,'link',s.link,'paywall',s.paywall) ORDER BY s.is_lead DESC,s.source_date DESC NULLS LAST,s.created_at) FROM problem_sources s WHERE s.problem_id=p.id AND s.user_id=p.user_id) AS sources,
       (SELECT json_agg(json_build_object('role',o.role,'text',COALESCE((SELECT e.after_text FROM option_edits e JOIN decisions d ON d.id=e.decision_id WHERE d.problem_id=p.id AND d.user_id=p.user_id AND d.is_current=true AND d.kind='pick' AND d.option_id=o.id ORDER BY e.created_at DESC LIMIT 1),o.text),'picked',EXISTS(SELECT 1 FROM decisions d WHERE d.problem_id=p.id AND d.user_id=p.user_id AND d.is_current=true AND d.kind='pick' AND d.option_id=o.id)) ORDER BY CASE o.role WHEN 'strong' THEN 1 WHEN 'unusual' THEN 2 WHEN 'wild' THEN 3 END) FROM options o WHERE o.problem_id=p.id AND o.user_id=p.user_id AND o.origin='model') AS options
       FROM problems p WHERE p.week_id=$1 AND p.user_id=$2 ORDER BY p.created_at,p.id`, [week.id,userId]);
     const cards = result.rows.filter(card => card.title && card.who_has_it && card.statement && card.direction && card.deliverable && card.first_move && Array.isArray(card.gate_facts) && card.gate_facts.length && Array.isArray(card.sources) && card.sources.some(source => source.title && href(source.link)) && Array.isArray(card.options) && card.options.length === 3 && card.options.every(option => option.text?.trim()) && ['strong','unusual','wild'].every(role => card.options.some(option => option.role === role)));
-    if (cards.length >= 4) return { date: week.week_start instanceof Date ? week.week_start.toISOString().slice(0,10) : String(week.week_start).slice(0,10), cards: cards.map(card => ({
+    if (cards.length >= 4) sets.push({ date: week.week_start instanceof Date ? week.week_start.toISOString().slice(0,10) : String(week.week_start).slice(0,10), cards: cards.map(card => ({
       title: card.title, problem: `${card.who_has_it} — ${card.statement}`, gate: `This needs ${card.gate_facts.join(' and ')}.`, direction: card.direction, deliverable: card.deliverable, firstMove: card.first_move,
       sources: card.sources.map(source => ({ title: source.title, type: sourceTypes[source.type] || source.type, publisher: source.publisher || 'Publisher unknown', date: source.date, link: href(source.link), trust: source.paywall ? 'Paywall' : (trustNotes[source.type] || '') })).filter(source => source.link),
       options: card.options.sort((a,b) => ['strong','unusual','wild'].indexOf(a.role)-['strong','unusual','wild'].indexOf(b.role)).map(option => ({ role: option.role, text: option.text, picked: option.picked })),
-    })) };
+    })) });
+    if (sets.length === 5) break;
   }
-  return null;
+  return sets.length ? sets : null;
 }
 
 function showcaseCards(showcase, limit = Infinity) {
@@ -47,10 +45,11 @@ function showcaseCards(showcase, limit = Infinity) {
 }
 
 export function renderShowcase(showcase, home = false) {
-  if (!showcase) return renderNotFound();
-  const cards = showcaseCards(showcase, home ? 2 : Infinity);
-  if (home) return `<div class="cards">${cards}</div>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Own Making — Your Kind of Problem.</title><link rel="stylesheet" href="/styles.css?v=showcase-1"></head><body data-public-page="showcase"><main class="public-page"><header class="public-header"><p>My Own Making</p><h1>Your Kind of Problem.</h1><p>Set date: ${esc(new Date(`${showcase.date}T12:00:00Z`).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}))}</p></header><p class="permission-note">A real set from the founder's account, shown with his permission. Other users' sets are private.</p><section class="cards">${cards}</section></main></body></html>`;
+  if (!showcase?.length) return home ? '' : renderNotFound();
+  const newest = showcase[0];
+  if (home) return `<p class="permission-note">Your sets are private. They are never shown in a public feed.</p><div class="cards">${showcaseCards(newest, 2)}</div>`;
+  const sections = showcase.map(set => `<section class="showcase-set"><h2>Set date: ${esc(new Date(`${set.date}T12:00:00Z`).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}))}</h2><div class="cards">${showcaseCards(set)}</div></section>`).join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Own Making — Your Kind of Problem.</title><link rel="stylesheet" href="/styles.css?v=showcase-2"></head><body data-public-page="showcase"><main class="public-page"><header class="public-header"><p>My Own Making</p><h1>Your Kind of Problem.</h1><p>Real problem sets from the founder's own account, shown with his permission.</p></header><p class="permission-note">This feed shows the founder's own problem sets, shared by his choice so visitors can see real work. Your sets are private. They are never shown in a public feed.</p>${sections}</main></body></html>`;
 }
 
 export async function readPublicPortfolio(db, handle) {

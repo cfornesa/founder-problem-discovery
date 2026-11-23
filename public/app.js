@@ -1725,6 +1725,7 @@ async function loadHomeShowcase() {
     if (!markup.trim()) return;
     $('#home-showcase-cards').innerHTML = markup;
     $('#home-showcase').hidden = false;
+    document.querySelectorAll('#public-home .example-link').forEach((link) => { link.hidden = false; });
   } catch {}
 }
 
