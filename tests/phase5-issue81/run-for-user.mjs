@@ -5,6 +5,7 @@ import { runStagedGeneration } from '../../src/run-pipeline.js';
 import { mapWithConcurrency } from '../../src/search-retry.js';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
+const manualRoutes = await readFile(new URL('../../src/manual-runs.js', import.meta.url), 'utf8');
 const start = server.indexOf('async function runForUser(');
 const pipelineStart = server.indexOf('async function runForUserPipeline(', start + 1);
 const end = server.indexOf('\nasync function ', pipelineStart + 1);
@@ -130,9 +131,9 @@ for (const trigger of ['scheduled', 'manual']) {
   assert.ok(['candidates', 'scoring', 'options', 'support'].every((stage) => ctx.diagRows.some((row) => row.trigger === trigger && row.stage === stage)), `${trigger} trigger reaches each staged stage`);
 }
 assert.equal((await readFile(new URL('../../src/server.js', import.meta.url), 'utf8')).match(/runForUser\(row\.user_id, 'scheduled'\)/g)?.length, 1);
-assert.equal((await readFile(new URL('../../src/server.js', import.meta.url), 'utf8')).match(/runForUser\(req\.userId, 'manual', userSeed, executionId\)/g)?.length, 1);
+assert.equal(manualRoutes.match(/runForUser\(req\.userId, 'manual', userSeed, executionId\)/g)?.length, 1);
 assert.match((await readFile(new URL('../../src/server.js', import.meta.url), 'utf8')), /async function runDueUsers[\s\S]*?runForUser\(row\.user_id, 'scheduled'\)/);
-assert.match((await readFile(new URL('../../src/server.js', import.meta.url), 'utf8')), /app\.post\('\/api\/run'[\s\S]*?runForUser\(req\.userId, 'manual', userSeed, executionId\)/);
+assert.match(manualRoutes, /app\.post\('\/api\/run'[\s\S]*?runForUser\(req\.userId, 'manual', userSeed, executionId\)/);
 ctx.hasNoProfileText = () => false;
 const callsBeforePrivacyBlock = ctx.searchCount;
 const blockedRun = await ctx.runForUser('fixture-user', 'manual');

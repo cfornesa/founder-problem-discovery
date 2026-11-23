@@ -1468,16 +1468,9 @@ async function onRun() {
     const started = await request('/api/run', { method: 'POST', body: '{}' });
     let result = started;
     if (started.executionId) {
-      while (true) {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        const status = await request(`/api/run/${encodeURIComponent(started.executionId)}`);
-        if (status.outcome === 'running') {
-          showNotice(status.stage ? `Your run is still working on ${status.stage}.` : 'Your run is still working.');
-          continue;
-        }
-        result = status;
-        break;
-      }
+      result = await window.pollManualRun(started.executionId, request, (status) => {
+        showNotice(status.stage ? `Your run is still working on ${status.stage}.` : 'Your run is still working.');
+      });
     }
     if (result.outcome === 'set_saved') {
       const latest = await request(`/api/weeks/${encodeURIComponent(result.weekId)}`);

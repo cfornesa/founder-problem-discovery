@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
+const manualRoutes = await readFile(new URL('../../src/manual-runs.js', import.meta.url), 'utf8');
 const runStart = server.indexOf('async function runForUser(');
 const runEnd = server.indexOf('\nasync function runDueUsers', runStart);
 const runBody = server.slice(runStart, runEnd);
@@ -32,13 +33,13 @@ assert.ok(ctx.withinTargetMix(Object.fromEntries(['Novel', 'Interest', 'Project'
 assert.ok(new Set(steered.problems.map((item) => item.geography)).size >= 3, 'selection keeps geography spread');
 
 const scheduledCalls = server.match(/runForUser\(row\.user_id, 'scheduled'\)/g) || [];
-const manualCalls = server.match(/runForUser\(req\.userId, 'manual', userSeed, executionId\)/g) || [];
+const manualCalls = manualRoutes.match(/runForUser\(req\.userId, 'manual', userSeed, executionId\)/g) || [];
 assert.equal(scheduledCalls.length, 1);
 assert.equal(manualCalls.length, 1);
 assert.equal((server.match(/runStagedGeneration\(/g) || []).length, 1, 'a second staged run path would add another staged-generator entry');
 assert.equal((server.match(/async function runForUser\(/g) || []).length, 1);
 assert.match(server, /async function runDueUsers[\s\S]*?runForUser\(row\.user_id, 'scheduled'\)/);
-assert.match(server, /app\.post\('\/api\/run'[\s\S]*?runForUser\(req\.userId, 'manual', userSeed, executionId\)/);
+assert.match(manualRoutes, /app\.post\('\/api\/run'[\s\S]*?runForUser\(req\.userId, 'manual', userSeed, executionId\)/);
 assert.doesNotMatch(runBody, /Return a full set of 16 problem objects|judgeCandidateSupport|validateProblems/);
 
 console.log('Issue #81 selection and same-path source proof passed.');
