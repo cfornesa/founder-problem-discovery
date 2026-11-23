@@ -4,7 +4,9 @@ const scales = new Set(['habits', 'work', 'community', 'world']);
 
 export const STAGE_B_MAX_TOKENS = 3500;
 export const STAGE_B_BATCH_INPUT_MAX_BYTES = 25000;
-export const STAGE_B_BATCH_MAX_ARTICLES = 14;
+export const STAGE_B_BATCH_MAX_ARTICLES = 4;
+export const STAGE_B_ARTICLE_CAP = 16;
+export const STAGE_B_ARTICLE_CAP_REASON = 'stage_b_top_16_article_cap';
 const STAGE_B_BATCH_REPAIR_RESERVE_BYTES = 1200;
 const STAGE_B_CALL_LIMIT = 4;
 export const STAGE_D_BATCH_MAX_TOKENS = 2200;
@@ -242,10 +244,16 @@ export async function generateStageBCandidates({ profileShare, payload, articles
     throw new TypeError('Stage B requires the run-budgeted model caller and stage evidence writer.');
   }
   const system = stageBPrompt(profileShare, payload?.userSeed);
-  const { batches, droppedArticles } = makeStageBBatches(payload, articles, system);
+  const cappedArticles = articles.slice(0, STAGE_B_ARTICLE_CAP);
+  const capDropCount = articles.length - cappedArticles.length;
+  const cappedPayload = { ...payload };
+  if (Array.isArray(payload?.articles)) cappedPayload.articles = cappedArticles;
+  if (Array.isArray(payload?.sources)) cappedPayload.sources = cappedArticles;
+  const { batches, droppedArticles } = makeStageBBatches(cappedPayload, cappedArticles, system);
   let inputDropCount = droppedArticles.length;
   const inputDropReasons = {};
-  if (inputDropCount) inputDropReasons.article_pool_exceeds_four_calls = inputDropCount;
+  if (capDropCount) inputDropReasons[STAGE_B_ARTICLE_CAP_REASON] = capDropCount;
+  if (droppedArticles.length) inputDropReasons.article_pool_exceeds_four_call_limit = droppedArticles.length;
   const candidates = [];
   const parseDrops = {};
   const responses = [];
@@ -340,9 +348,21 @@ export async function generateStageBCandidates({ profileShare, payload, articles
         const truncatedJson = error?.code === 'MODEL_CONTENT_JSON_PARSE'
           && /unexpected end|unterminated/i.test(String(error?.message || ''));
         const shouldSplit = (lengthCut || truncatedJson) && batch.articles.length > 1;
-        const splitFits = shouldSplit && stageBCalls + 2 + pending.length <= STAGE_B_CALL_LIMIT;
+        let splitFits = shouldSplit && stageBCalls + 2 <= STAGE_B_CALL_LIMIT;
+        while (splitFits && pending.length && stageBCalls + 2 + pending.length > STAGE_B_CALL_LIMIT) {
+          const droppedBatch = pending.pop();
+          const droppedCount = droppedBatch.articles.length;
+          inputDropReasons.stage_b_pending_batch_dropped_for_split = (inputDropReasons.stage_b_pending_batch_dropped_for_split || 0) + droppedCount;
+          inputDropCount += droppedCount;
+          candidateCount += expectedStageBCandidates(droppedCount, Math.max(4, cappedArticles.length - inputDropCount));
+          await writeStageFailure({ stage: 'candidates', attempt, articles: droppedCount,
+            candidates: droppedCount, valid: 0,
+            dropCounts: { stage_b_input_bound: { stage_b_pending_batch_dropped_for_split: droppedCount } },
+            outcome: 'stage_completed', failureClass: 'none', errorCode: null, costUsd: 0 });
+        }
+        splitFits = splitFits && stageBCalls + 2 + pending.length <= STAGE_B_CALL_LIMIT;
         const willRetry = !lengthCut && !truncatedJson && attempt < 2 && stageBCalls < STAGE_B_CALL_LIMIT - pending.length;
-        const droppedCandidates = (splitFits || willRetry) ? 0 : expectedStageBCandidates(batch.articles.length, articles.length - inputDropCount);
+        const droppedCandidates = (splitFits || willRetry) ? 0 : expectedStageBCandidates(batch.articles.length, cappedArticles.length - inputDropCount);
         const causeCode = String(cause || 'invalid_json').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase().slice(0, 40);
         await writeStageFailure({
           stage: 'candidates', attempt, articles: batch.articles.length,
