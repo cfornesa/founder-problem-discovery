@@ -10,6 +10,7 @@ const questionBank = {
 };
 const levelWords = { want_to_learn: 'Wants to learn', understands: 'Understands', expert: 'Expert' };
 const stageWords = { ideation: 'Ideation', prototype: 'Prototype', production: 'Production', paused: 'Paused', completed: 'Completed' };
+const publicFeedNotice = "This feed shows the founder's own problem sets, shared by his choice so visitors can see real work. Your sets are private. They are never shown in a public feed.";
 const esc = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const href = (value) => { try { const u = new URL(value); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
 const notFound = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>My Own Making</title></head><body><p>This page is not here. — My Own Making</p></body></html>';
@@ -47,9 +48,9 @@ function showcaseCards(showcase, limit = Infinity) {
 export function renderShowcase(showcase, home = false) {
   if (!showcase?.length) return home ? '' : renderNotFound();
   const newest = showcase[0];
-  if (home) return `<p class="permission-note">Your sets are private. They are never shown in a public feed.</p><div class="cards">${showcaseCards(newest, 2)}</div>`;
+  if (home) return `<p class="permission-note">${publicFeedNotice}</p><div class="cards">${showcaseCards(newest, 2)}</div>`;
   const sections = showcase.map(set => `<section class="showcase-set"><h2>Set date: ${esc(new Date(`${set.date}T12:00:00Z`).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}))}</h2><div class="cards">${showcaseCards(set)}</div></section>`).join('');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Own Making — Your Kind of Problem.</title><link rel="stylesheet" href="/styles.css?v=showcase-2"></head><body data-public-page="showcase"><main class="public-page"><header class="public-header"><p>My Own Making</p><h1>Your Kind of Problem.</h1><p>Real problem sets from the founder's own account, shown with his permission.</p></header><p class="permission-note">This feed shows the founder's own problem sets, shared by his choice so visitors can see real work. Your sets are private. They are never shown in a public feed.</p>${sections}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Own Making — Your Kind of Problem.</title><link rel="stylesheet" href="/styles.css?v=showcase-2"></head><body data-public-page="showcase"><main class="public-page"><header class="public-header"><p>My Own Making</p><p class="public-tagline">Your Kind of Change</p><h1>Your Kind of Problem.</h1><p>Real problem sets from the founder's own account, shown with his permission.</p></header><p class="permission-note">${publicFeedNotice}</p>${sections}</main></body></html>`;
 }
 
 export async function readPublicPortfolio(db, handle) {

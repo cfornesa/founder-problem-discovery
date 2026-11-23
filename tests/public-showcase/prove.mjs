@@ -54,13 +54,18 @@ console.log('F3 EXERCISED: unset config and zero qualifying sets return the fail
 const page = renderShowcase(sets);
 const home = renderShowcase(sets, true);
 assert.ok(page.includes("Real problem sets from the founder's own account, shown with his permission."));
+assert.match(page, /<header class="public-header"><p>My Own Making<\/p><p class="public-tagline">Your Kind of Change<\/p><h1>Your Kind of Problem\.<\/h1>/);
 assert.ok(page.includes("This feed shows the founder's own problem sets, shared by his choice so visitors can see real work. Your sets are private. They are never shown in a public feed."));
-assert.ok(home.includes('Your sets are private. They are never shown in a public feed.'));
+const notice = "This feed shows the founder's own problem sets, shared by his choice so visitors can see real work. Your sets are private. They are never shown in a public feed.";
+assert.ok(home.includes(`<p class="permission-note">${notice}</p>`));
+assert.ok(page.includes(`<p class="permission-note">${notice}</p>`));
+assert.ok(home.indexOf(notice) < home.indexOf('<div class="cards">'), 'the home notice appears above the preview cards');
 assert.equal((page.match(/class="showcase-set"/g) || []).length, 5);
 assert.ok(page.includes('showcase-card'));
-console.log('F4 EXERCISED: exact founder line, full feed notice, short home notice, and existing card markup render.');
+console.log('F4/T2 EXERCISED: exact founder line, matching full feed notice on home and /showcase, and existing card markup render.');
 
 const homeHtml = await (await import('node:fs/promises')).readFile(new URL('../../public/index.html', import.meta.url), 'utf8');
+assert.match(homeHtml, /<p class="public-tagline">Your Kind of Change<\/p><h1 id="public-home-title">Your Kind of Problem\.<\/h1>/);
 const appJs = await (await import('node:fs/promises')).readFile(new URL('../../public/app.js', import.meta.url), 'utf8');
 const styles = await (await import('node:fs/promises')).readFile(new URL('../../public/styles.css', import.meta.url), 'utf8');
 assert.match(homeHtml, /See the founder's problem sets/);

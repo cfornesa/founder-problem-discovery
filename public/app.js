@@ -1462,74 +1462,32 @@ async function onRun() {
   if (!savedProfile) return showNotice('Save your profile before you run a new set.');
   elements.run.disabled = true;
   elements.run.textContent = 'Finding problems for your new set…';
-  showNotice('Your run is starting. This may take up to 3 minutes.');
-  const clientTimeout = AbortSignal.timeout(180000);
-  let runTimer;
-  let savedSetReceived = false;
+  showNotice('Your run is starting.');
   let savedSetNotice = 'Your new set is ready. Ratings save when you choose them.';
   try {
-    const result = await Promise.race([
-      request('/api/run', { method: 'POST', body: '{}', signal: clientTimeout }),
-      new Promise((_, reject) => { runTimer = setTimeout(() => reject(new DOMException('Run timed out.', 'TimeoutError')), 180000); }),
-    ]);
-    if (result.outcome === 'RUN_CALL_BUDGET' && !result.report) {
-      showNotice(result.error || 'This run used all its AI steps before it finished. Nothing was saved. Try again later.');
+    const started = await request('/api/run', { method: 'POST', body: '{}' });
+    let result = started;
+    if (started.executionId) {
+      result = await window.pollManualRun(started.executionId, request, (status) => {
+        showNotice(status.stage ? `Your run is still working on ${status.stage}.` : 'Your run is still working.');
+      });
+    }
+    if (result.outcome === 'set_saved') {
+      const latest = await request(`/api/weeks/${encodeURIComponent(result.weekId)}`);
+      latestWeek = latest.week;
+      if (latestWeek?.state === 'partial') savedSetNotice = partialSetMessage(latestWeek.problems.length, latestWeek.partialReason);
+      renderWeek(latestWeek);
+      currentWeekReadOnly = false;
+      await loadWeekList(latestWeek?.id);
+      await loadSettings();
+      await refreshQueue();
       elements.run.disabled = false;
       elements.run.textContent = 'Run a new set';
-      return;
-    }
-    if (result.outcome === 'RUN_CALL_BUDGET') {
-      savedSetNotice = `This set has ${result.report.count} problems. We aimed for 12. The run reached its AI step budget before it finished. Review your saved set below.`;
-    }
-    if (result.report.state === 'partial') {
-      savedSetNotice = partialSetMessage(result.report.count, result.report.partialReason);
-    }
-    savedSetReceived = true;
-    elements.run.textContent = 'Run a new set';
-    showNotice(savedSetNotice);
-    const report = result.report;
-    $('#week-state').textContent = `Set of ${report.weekStart} · version ${report.version}`;
-    latestWeek = {
-      id: report.weekId,
-      version: report.version, week_start: report.weekStart, state: report.state,
-      partialReason: report.partialReason,
-      problems: report.problems.map((problem) => ({ ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle })),
-    };
-    elements.cards.replaceChildren();
-    for (const problem of latestWeek.problems) renderCard(problem);
-    const reportWeek = {
-      id: report.weekId, version: report.version,
-      state: report.state, partialReason: report.partialReason,
-      week_start: report.weekStart,
-      search_queries: report.searchQueries,
-      roleCounts: report.roleCounts,
-      intentCounts: report.intentCounts,
-      dropCounts: report.dropCounts,
-      problems: report.problems.map((problem) => ({
-        ...problem, gate_facts: problem.gateFacts, lead_article: problem.leadArticle,
-      })),
-    };
-    showReport(reportWeek);
-    $('#report-lanes').textContent = `Lanes: Novel ${report.lanes.Novel}, Interest ${report.lanes.Interest}, Project ${report.lanes.Project}.`;
-    $('#report-geos').textContent = `Places: ${report.geographies.join(', ')}.`;
-    $('#query-privacy').textContent = `Privacy check: ${report.profileTextInSearchQueries ? 'fail' : 'pass'}. Profile text was not included in search queries.`;
-    latestWeek = reportWeek;
-    currentWeekReadOnly = false;
-    elements.run.disabled = false;
-    await loadWeekList(report.weekId);
-    await loadSettings();
-    const saved = await request('/api/weeks/latest');
-    latestWeek = saved.week;
-    renderWeek(latestWeek);
-    await refreshQueue();
-    showNotice(savedSetNotice);
-  } catch (error) {
-    if (savedSetReceived) {
       showNotice(savedSetNotice);
-      elements.run.disabled = false;
-      elements.run.textContent = 'Run a new set';
       return;
     }
+    throw Object.assign(new Error(result.error || 'The run could not finish. Try again later.'), { outcome: result });
+  } catch (error) {
     const outcome = error.outcome || {};
     let reason = outcome.error;
     if (error.name === 'TimeoutError' || error.name === 'AbortError' || !outcome.outcome) {
@@ -1565,8 +1523,6 @@ async function onRun() {
     showLastAttemptNotice(elements.notice, outcome.lastAttempt || error.lastAttempt);
     elements.run.disabled = false;
     elements.run.textContent = 'Run a new set';
-  } finally {
-    clearTimeout(runTimer);
   }
 }
 

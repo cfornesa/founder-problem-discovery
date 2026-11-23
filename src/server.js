@@ -19,6 +19,7 @@ import { readPublicPortfolio, readPublicProject, readPublicShowcase, renderPortf
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
 import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
 import { fetchWith429Retry, mapWithConcurrency } from './search-retry.js';
+import { registerManualRunRoutes } from './manual-runs.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -980,7 +981,9 @@ async function writeRunDiagnostic(db, record) {
     );
   } catch {
     console.warn('Run diagnostic write failed.');
+    return false;
   }
+  return true;
 }
 
 async function writeRunCandidateDiagnostics(db, records) {
@@ -1024,7 +1027,7 @@ async function refundRunAllowance(pool, userId, monthStart, runExecutionId, admi
   return refunded.rowCount === 1;
 }
 
-async function runForUser(userId, trigger, userSeed = null) {
+async function runForUser(userId, trigger, userSeed = null, executionId = null) {
   let admitted = false;
   let exempt = false;
   let admittedMonthStart = null;
@@ -1034,9 +1037,9 @@ async function runForUser(userId, trigger, userSeed = null) {
       admitted = true;
       exempt = wasExempt;
       admittedMonthStart = monthStart;
-    });
+    }, executionId);
   } catch (error) {
-    const executionId = crypto.randomUUID();
+    executionId ||= crypto.randomUUID();
     await writeRunDiagnostic(pool, {
       id: crypto.randomUUID(), userId, runExecutionId: executionId, trigger, attempt: 1,
       articles: 0, candidates: 0, valid: 0, dropCounts: {}, outcome: 'request_failure',
@@ -1050,8 +1053,8 @@ async function runForUser(userId, trigger, userSeed = null) {
   return result;
 }
 
-async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted = () => {}) {
-  const runExecutionId = crypto.randomUUID();
+async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted = () => {}, executionId = null) {
+  const runExecutionId = executionId || crypto.randomUUID();
   const runStartedAt = Date.now();
   let client;
   let transactionOpen = false;
@@ -1059,6 +1062,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
   let currentAttempt = 1;
   const runBudget = { callsUsed: 0, reservedUsd: 0 };
   const progress = { searchesAttempted: 0, searchesFailed: 0, articles: 0, places: 0, candidates: 0, valid: 0, dropCounts: {}, callsUsed: 0, costUsd: 0 };
+  let manualRunLock = false;
   const failureResult = async (status, error, options = {}) => {
     const outcome = options.outcome || 'request_failure';
     const cause = options.error || null;
@@ -1081,6 +1085,13 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
   };
   try {
     client = await pool.connect();
+    if (trigger === 'manual') {
+      const lock = await client.query("SELECT pg_try_advisory_lock(hashtext($1), hashtext('manual-run')) AS acquired", [userId]);
+      manualRunLock = Boolean(lock.rows[0]?.acquired);
+      if (!manualRunLock) return await failureResult(409, 'A run is already in progress. Wait for it to finish.', {
+        outcome: 'guard_refusal', failureClass: 'guard', errorCode: 'MANUAL_RUN_IN_FLIGHT', stage: 'pool',
+      });
+    }
     const profileResult = await client.query('SELECT profile_json FROM profiles WHERE user_id = $1', [userId]);
     const profile = profileResult.rows[0]?.profile_json;
     if (!profile) return await failureResult(409, 'Save your profile before you run your week.', { failureClass: 'guard', errorCode: 'PROFILE_REQUIRED', guard: 'profile_required', stage: 'pool' });
@@ -1467,6 +1478,13 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       attempts: attemptReports,
       dropCounts: qualityDrops,
     };
+    await writeRunDiagnostic(pool, {
+      id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
+      articles: articles.length, candidates: attemptReports.reduce((sum, item) => sum + item.candidates, 0),
+      valid: problems.length, dropCounts: runDropCounts, outcome: 'set_saved',
+      searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
+      stage: 'save', failureClass: 'none', callsUsed: runBudget.callsUsed, costUsd: totalCostUsd,
+    });
     return { status: 201, body: { outcome: 'set_saved', executionId: runExecutionId, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: attemptReports.reduce((sum, item) => sum + item.candidates, 0), valid: problems.length, dropCounts: runDropCounts }, report } };
   } catch (error) {
     if (transactionOpen) await client.query('ROLLBACK').catch(() => {});
@@ -1498,6 +1516,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       skippedAtLimit: error.code === 'RUN_ALLOWANCE_REACHED' && trigger === 'scheduled',
     });
   } finally {
+    if (manualRunLock) await client.query("SELECT pg_advisory_unlock(hashtext($1), hashtext('manual-run'))", [userId]).catch(() => {});
     client?.release();
   }
 }
@@ -1518,29 +1537,7 @@ async function runDueUsers(now = new Date()) {
   }
 }
 
-app.post('/api/run', sameOrigin, requireDb, requireUser, async (req, res, next) => {
-  try {
-    const input = req.body?.userSeed;
-    let userSeed = null;
-    if (input !== undefined && input !== null) {
-      const problem = typeof input.problem === 'string' ? input.problem.trim() : '';
-      const plan = typeof input.plan === 'string' ? input.plan.trim() : '';
-      if (!problem || (input.plan !== undefined && typeof input.plan !== 'string')) return res.status(400).json({ error: 'Enter a problem and an optional plan in your own words.' });
-      userSeed = { problem, ...(plan ? { plan } : {}) };
-    }
-    const result = await runForUser(req.userId, 'manual', userSeed);
-    res.status(result.status).json(result.body);
-  }
-  catch (error) {
-    await writeRunDiagnostic(pool, {
-      id: crypto.randomUUID(), userId: req.userId, runExecutionId: crypto.randomUUID(), trigger: 'manual', attempt: 1,
-      articles: 0, candidates: 0, valid: 0, dropCounts: {}, outcome: 'request_failure',
-      stage: 'pool', failureClass: 'instrument', errorCode: 'MANUAL_RUN_UNHANDLED',
-      httpStatus: error?.httpStatus ?? error?.status ?? 500, errorClass: error?.name || 'Error',
-    });
-    next(error);
-  }
-});
+registerManualRunRoutes(app, { pool, requireDb, requireUser, sameOrigin, runForUser, writeRunDiagnostic });
 
 const qualityStopWords = new Set(['a','an','and','are','as','at','by','for','from','has','have','in','is','of','on','or','the','their','to','who','with']);
 const qualityHeadlineOpeners = new Set(['article','report','study','news','announced','launches','released','says','said']);
