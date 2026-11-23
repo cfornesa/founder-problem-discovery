@@ -5,6 +5,7 @@ const scales = new Set(['habits', 'work', 'community', 'world']);
 export const STAGE_B_MAX_TOKENS = 3500;
 export const STAGE_B_BATCH_INPUT_MAX_BYTES = 25000;
 const STAGE_B_BATCH_REPAIR_RESERVE_BYTES = 1200;
+const STAGE_B_CALL_LIMIT = 4;
 export const STAGE_D_BATCH_MAX_TOKENS = 2200;
 export const STAGE_D_BATCH_SIZE = 4;
 export const STAGE_E_MAX_TOKENS = 1200;
@@ -240,7 +241,10 @@ export async function generateStageBCandidates({ profileShare, payload, articles
     throw new TypeError('Stage B requires the run-budgeted model caller and stage evidence writer.');
   }
   const system = stageBPrompt(profileShare, payload?.userSeed);
-  const batches = makeStageBBatches(payload, articles, system);
+  const { batches, droppedArticles } = makeStageBBatches(payload, articles, system);
+  let inputDropCount = droppedArticles.length;
+  const inputDropReasons = {};
+  if (inputDropCount) inputDropReasons.article_pool_exceeds_four_calls = inputDropCount;
   const candidates = [];
   const parseDrops = {};
   const responses = [];
@@ -249,26 +253,41 @@ export async function generateStageBCandidates({ profileShare, payload, articles
   let maxAttempts = 0;
   let candidateCount = 0;
   const recordDrop = (cause, count = 1) => { parseDrops[cause] = (parseDrops[cause] || 0) + count; };
-  const dropCounts = () => Object.keys(parseDrops).length
-    ? { stage_b_parse: { ...parseDrops } } : {};
+  const dropCounts = () => ({
+    ...(Object.keys(parseDrops).length ? { stage_b_parse: { ...parseDrops } } : {}),
+    ...(Object.keys(inputDropReasons).length ? { stage_b_input_bound: { ...inputDropReasons } } : {}),
+  });
+  let stageBCalls = 0;
 
-  for (const batch of batches) {
+  for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
+    const batch = batches[batchIndex];
     const batchTokenLimit = batches.length === 1 ? STAGE_B_MAX_TOKENS
-      : Math.floor(STAGE_B_MAX_TOKENS * batch.articles.length / articles.length);
+      : Math.floor(STAGE_B_MAX_TOKENS / 2);
     const batchCandidates = [];
     const batchParseDrops = {};
     let lastCause = null;
     let lastMissingPairings = [];
     let batchParsed = false;
     let lastResponse = null;
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
+    for (let attempt = 1; attempt <= 2 && stageBCalls < STAGE_B_CALL_LIMIT - (batches.length - batchIndex - 1); attempt += 1) {
       let response;
       try {
         const repair = attempt > 1 ? boundedStageBRepair(lastCause, lastMissingPairings) : null;
         const user = JSON.stringify({ ...batch.payload, ...(repair ? { repair } : {}) });
         if (Buffer.byteLength(system + user, 'utf8') > STAGE_B_BATCH_INPUT_MAX_BYTES) {
-          throw Object.assign(new Error('Stage B request exceeds its 25,000-byte input bound.'), { code: 'STAGE_B_INPUT_BOUND' });
+          const dropped = expectedStageBCandidates(batch.articles.length, Math.max(4, articles.length - inputDropCount));
+          inputDropReasons.request_still_exceeds_bound = (inputDropReasons.request_still_exceeds_bound || 0) + batch.articles.length;
+          inputDropCount += batch.articles.length;
+          candidateCount += dropped;
+          maxAttempts = Math.max(maxAttempts, attempt);
+          await writeStageFailure({ stage: 'candidates', attempt, articles: batch.articles.length,
+            candidates: dropped, valid: 0,
+            dropCounts: { stage_b_input_bound: { request_still_exceeds_bound: batch.articles.length } },
+            outcome: 'stage_completed', failureClass: 'none', errorCode: null, costUsd: 0 });
+          batchParsed = true;
+          break;
         }
+        stageBCalls += 1;
         response = await callModel(system, user, { maxTokens: batchTokenLimit });
         lastResponse = response;
         responses.push(response);
@@ -311,18 +330,19 @@ export async function generateStageBCandidates({ profileShare, payload, articles
         }
         break;
       } catch (error) {
-        if (error?.code === 'STAGE_B_INPUT_BOUND') throw error;
         const parseFailure = error?.code === 'STAGE_B_PARSE' || error?.code === 'MODEL_CONTENT_JSON_PARSE';
         if (!parseFailure) throw error;
         if (!response) totalCostUsd += error?.costUsd || 0;
         const cause = error?.code === 'STAGE_B_PARSE' ? error.cause : 'invalid_json';
         lastCause = cause;
         lastMissingPairings = error?.missingPairings || [];
+        const willRetry = attempt < 2 && stageBCalls < STAGE_B_CALL_LIMIT - (batches.length - batchIndex - 1);
+        const droppedCandidates = willRetry ? 0 : expectedStageBCandidates(batch.articles.length, articles.length - inputDropCount);
         const causeCode = String(cause || 'invalid_json').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase().slice(0, 40);
         await writeStageFailure({
           stage: 'candidates', attempt, articles: batch.articles.length,
-          candidates: attempt === 2 ? expectedStageBCandidates(batch.articles.length, articles.length) : 0, valid: 0,
-          dropCounts: { stage_b_parse: { [cause]: attempt === 2 ? expectedStageBCandidates(batch.articles.length, articles.length) : 1 } },
+          candidates: droppedCandidates, valid: 0,
+          dropCounts: { stage_b_parse: { [cause]: droppedCandidates || 1 } },
           outcome: 'invalid_json', failureClass: 'instrument', errorCode: `STAGE_B_PARSE_${causeCode}`,
           errorClass: error?.name || 'Error', cause: typeof cause === 'string' ? cause : 'invalid_json',
           finishReason: response?.finishReason ?? error?.finishReason ?? null,
@@ -333,10 +353,9 @@ export async function generateStageBCandidates({ profileShare, payload, articles
           replyChars: response?.replyChars ?? 0,
         });
         maxAttempts = Math.max(maxAttempts, attempt);
-        if (attempt === 2) {
-          const dropped = expectedStageBCandidates(batch.articles.length, articles.length);
-          recordDrop(cause, dropped);
-          candidateCount += dropped;
+        if (!willRetry) {
+          recordDrop(cause, droppedCandidates);
+          candidateCount += droppedCandidates;
         }
       }
     }
@@ -383,21 +402,36 @@ function stageBInputBytes(system, batch) {
 }
 
 function makeStageBBatches(payload, articles, system) {
-  const full = stageBPayload(payload, articles, 0);
-  if (stageBInputBytes(system, full) + STAGE_B_BATCH_REPAIR_RESERVE_BYTES <= STAGE_B_BATCH_INPUT_MAX_BYTES) return [full];
-  if (articles.length < 2) throw Object.assign(new Error('Stage B payload cannot fit its 25,000-byte input bound.'), { code: 'STAGE_B_INPUT_BOUND' });
-  let best = null;
-  for (let split = 1; split < articles.length; split += 1) {
-    const first = stageBPayload(payload, articles.slice(0, split), 0);
-    const second = stageBPayload(payload, articles.slice(split), split);
-    const firstBytes = stageBInputBytes(system, first) + STAGE_B_BATCH_REPAIR_RESERVE_BYTES;
-    const secondBytes = stageBInputBytes(system, second) + STAGE_B_BATCH_REPAIR_RESERVE_BYTES;
-    if (Math.max(firstBytes, secondBytes) > STAGE_B_BATCH_INPUT_MAX_BYTES) continue;
-    const balance = Math.abs(firstBytes - secondBytes);
-    if (!best || balance < best.balance) best = { batches: [first, second], balance };
+  const pack = (items) => {
+    const batches = [];
+    let offset = 0;
+    while (offset < items.length) {
+      let end = offset + 1;
+      let best = null;
+      while (end <= items.length) {
+        const batch = stageBPayload(payload, items.slice(offset, end), offset);
+        if (stageBInputBytes(system, batch) + STAGE_B_BATCH_REPAIR_RESERVE_BYTES > STAGE_B_BATCH_INPUT_MAX_BYTES) break;
+        best = batch;
+        end += 1;
+      }
+      if (!best) return null;
+      batches.push(best);
+      offset += best.articles.length;
+      if (batches.length > STAGE_B_CALL_LIMIT) return null;
+    }
+    return batches;
+  };
+
+  let kept = [...articles];
+  while (kept.length >= 4) {
+    const batches = pack(kept);
+    if (batches) return { batches, droppedArticles: articles.slice(kept.length) };
+    // Articles are sorted by rank before this stage. Remove the lowest-ranked tail item.
+    kept.pop();
   }
-  if (!best) throw Object.assign(new Error('Stage B articles cannot fit two batches under the 25,000-byte input bound.'), { code: 'STAGE_B_INPUT_BOUND' });
-  return best.batches;
+  // Do not expose the old hard-bound error. The caller records this as a normal
+  // Stage B candidate exhaustion, with the input drop count and reason attached.
+  return { batches: [], droppedArticles: [...articles] };
 }
 
 function boundedStageBRepair(cause, missingPairings) {
