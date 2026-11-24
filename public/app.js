@@ -1568,7 +1568,6 @@ async function setup() {
     setPageHeading('Start with your profile');
   });
   elements.run.addEventListener('click', onRun);
-  elements.share.addEventListener('input', updateProfileShareLabel);
   elements.saveSettings.addEventListener('click', saveSettings);
   $('#appearance-header').addEventListener('change', (event) => saveAppearance(event.target.value));
   document.querySelectorAll('input[name="appearance"]').forEach((input) => input.addEventListener('change', (event) => saveAppearance(event.target.value)));
