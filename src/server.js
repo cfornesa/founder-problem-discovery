@@ -49,6 +49,18 @@ const pool = process.env.DATABASE_URL
   : null;
 let dbReady = false;
 
+function scriptVersion(content) {
+  return crypto.createHash('sha256').update(content).digest('hex').slice(0, 12);
+}
+
+const appScriptVersion = scriptVersion(fs.readFileSync(path.join(root, 'public/app.js')));
+const manualRunPollScriptVersion = scriptVersion(fs.readFileSync(path.join(root, 'public/manual-run-poll.js')));
+const configScript = () => {
+  const config = { clerkPublishableKey: process.env.CLERK_PUBLISHABLE_KEY || '' };
+  return `window.__clerk_publishable_key = ${JSON.stringify(config.clerkPublishableKey)}; window.APP_CONFIG = ${JSON.stringify(config)};`;
+};
+const configScriptVersion = scriptVersion(configScript());
+
 const notMeReasons = ['too_big', 'no_energy', 'wrong_market', 'wrong_skill', 'bad_timing'];
 const optionIntents = ['career', 'learning', 'fun', 'community'];
 const problemIntents = [...optionIntents, 'Personal change'];
@@ -464,11 +476,22 @@ if (!(process.env.NODE_ENV !== 'production' && process.env.ALLOW_LOCAL_TEST_USER
 app.use(setSecurityHeaders);
 app.use(express.json({ limit: '8mb' }));
 
+app.get('/', (_req, res, next) => {
+  fs.readFile(path.join(root, 'public/index.html'), 'utf8', (error, html) => {
+    if (error) return next(error);
+    const versions = {
+      'config.js': configScriptVersion,
+      'manual-run-poll.js': manualRunPollScriptVersion,
+      'app.js': appScriptVersion,
+    };
+    const page = html.replace(/src="\/(config\.js|manual-run-poll\.js|app\.js)\?v=__SERVER_VERSION__"/g,
+      (_match, script) => `src="/${script}?v=${versions[script]}"`);
+    res.type('html').send(page);
+  });
+});
+
 app.get('/config.js', (_req, res) => {
-  const config = {
-    clerkPublishableKey: process.env.CLERK_PUBLISHABLE_KEY || '',
-  };
-  res.type('application/javascript').send(`window.__clerk_publishable_key = ${JSON.stringify(config.clerkPublishableKey)}; window.APP_CONFIG = ${JSON.stringify(config)};`);
+  res.type('application/javascript').send(configScript());
 });
 
 app.get('/vendor/clerk.js', (_req, res) => {
