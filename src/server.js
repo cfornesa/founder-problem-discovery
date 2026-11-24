@@ -1348,6 +1348,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         options: candidate.options, intent: null, type: candidate.type, scale: candidate.scale, durability: candidate.durability,
         firstMove: `First move: ${firstMove.action} — target: ${firstMove.target} — ${firstMove.minutes} minutes.`,
         sourceIndex, articleDate: article.publishedAt || article.date, lane: candidate.lane, geography,
+        pairingSources: candidate.pairing.sources,
         gateFacts: candidate.factRefs.map((label) => factLabels.get(label)).filter(Boolean), tags: [], reach: null,
         scores: item.scores, judgeStatus: item.judgeStatus, judgeReason: item.judgeReason,
       };
@@ -1442,9 +1443,9 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
             VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, [crypto.randomUUID(), userId, optionId, tool.name, toolNameKey(tool.name), tool.relation, tool.relation === 'adjacent' ? tool.base : null, toolIndex + 1]);
         }
       }
-      const sourceRows = [leadArticle, ...articles.filter((article) => article.query === leadArticle.query && article.link !== leadArticle.link)].slice(0, 3);
+      const sourceIndexes = [...new Set([problem.sourceIndex, ...problem.pairingSources.filter((index) => index !== problem.sourceIndex)])].slice(0, 3);
       const seenLinks = new Set();
-      for (const [index, sourceArticle] of sourceRows.entries()) {
+      for (const [index, sourceArticle] of sourceIndexes.map((sourceIndex) => articles[sourceIndex]).entries()) {
         if (!sourceArticle?.link || seenLinks.has(sourceArticle.link)) continue;
         seenLinks.add(sourceArticle.link);
         await client.query(`INSERT INTO problem_sources (id, user_id, problem_id, title, type, publisher, source_date, link, is_lead)
@@ -1473,7 +1474,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       searchQueries,
       profileTextInSearchQueries: !hasNoProfileText(searchQueries, profile),
       steeringFacts: selection.steeringFacts,
-      problems: problems.map(({ articleDate, ...problem }) => ({ ...problem, leadArticle: articles[problem.sourceIndex] })),
+      problems: problems.map(({ articleDate, pairingSources, ...problem }) => ({ ...problem, leadArticle: articles[problem.sourceIndex] })),
       costUsd: totalCostUsd,
       attempts: attemptReports,
       dropCounts: qualityDrops,
