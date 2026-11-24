@@ -602,12 +602,10 @@ app.delete('/api/problems/:id', sameOrigin, requireDb, requireUser, async (req,r
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const found = await client.query(`SELECT p.id,w.id AS week_id,
-      w.id=(SELECT id FROM weeks WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) AS latest
+    const found = await client.query(`SELECT p.id,w.id AS week_id
       FROM problems p JOIN weeks w ON w.id=p.week_id AND w.user_id=p.user_id
       WHERE p.id=$2 AND p.user_id=$1 FOR UPDATE OF p,w`, [req.userId, req.params.id]);
     if (!found.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({error:'This problem was not found.'}); }
-    if (!found.rows[0].latest) { await client.query('ROLLBACK'); return res.status(409).json({error:olderSetMessage}); }
     await deleteProblemRows(client, req.userId, [found.rows[0].id]);
     await client.query('COMMIT');
     res.json({deleted:true});
@@ -2161,7 +2159,6 @@ async function readWeek(userId, id) {
   const result = await pool.query(`SELECT id, week_start, version, state, reason, search_queries, steering_facts, intent_line, created_at FROM weeks WHERE id = $1 AND user_id = $2`, [id, userId]);
   if (!result.rowCount) return null;
   const row = result.rows[0];
-  const latest = await pool.query(`SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [userId]);
     const problems = await pool.query(`SELECT p.id, p.title, p.who_has_it, p.statement, p.first_move, p.direction, p.deliverable, p.gate_facts, p.lane, p.geography, p.tags, p.lead_article, p.reach, p.intent, p.type, p.scale, p.durability,
       r.interest AS rating, r.priority, COALESCE(r.not_me, false) AS not_me, r.not_me_reason
       FROM problems p LEFT JOIN ratings r ON r.user_id = p.user_id AND r.problem_id = p.id
@@ -2223,7 +2220,7 @@ async function readWeek(userId, id) {
   for (const count of reasonCounts.rows) notMeCounts[count.not_me_reason] = count.count;
   let partialReason = null;
   try { partialReason = JSON.parse(row.reason || '{}').partialReason || null; } catch {}
-  return { week: { ...row, partialReason, placeLabel: readPlaceLabel(row.reason), dropCounts: readQualityDropCounts(row.reason), readOnly: latest.rows[0]?.id !== id, problems: problems.rows }, notMeCounts };
+  return { week: { ...row, partialReason, placeLabel: readPlaceLabel(row.reason), dropCounts: readQualityDropCounts(row.reason), problems: problems.rows }, notMeCounts };
 }
 
 async function optionCounts(userId, problemIds) {
@@ -2364,7 +2361,6 @@ app.get('/api/weeks/latest', requireDb, requireUser, async (req, res, next) => {
     const result = await readWeek(req.userId, latest.rows[0].id);
     const graph = await readGraph(pool, req.userId);
     for (const problem of result.week.problems) for (const option of problem.options) option.cue = cueForOption(graph, problem.id, option.id);
-    delete result.week.readOnly;
     res.json(result);
   } catch (error) { next(error); }
 });
@@ -2374,13 +2370,6 @@ app.get('/api/weeks/:id', requireDb, requireUser, async (req, res, next) => {
   catch (error) { next(error); }
 });
 
-async function isLatestProblem(userId, problemId) {
-  const result = await pool.query(`SELECT w.id = (SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1) AS latest
-    FROM problems p JOIN weeks w ON w.id = p.week_id AND w.user_id = p.user_id WHERE p.id = $2 AND p.user_id = $1`, [userId, problemId]);
-  if (!result.rowCount) return null;
-  return result.rows[0].latest;
-}
-const olderSetMessage = 'This set is an older version. Actions apply to your latest set only.';
 const chipValues = {
   pick_reason: ['best_fit', 'fastest_to_build', 'most_novel', 'most_useful'],
   pass_reason: ['too_big', 'wrong_audience', 'too_costly', 'too_similar', 'not_my_skills'],
@@ -2401,9 +2390,8 @@ app.post('/api/problems/:id/decision', sameOrigin, requireDb, requireUser, async
   const problemId = req.params.id;
   const body = req.body || {};
   try {
-    const latest = await isLatestProblem(userId, problemId);
-    if (latest === null) return res.status(404).json({ error: 'This problem was not found in your account.' });
-    if (!latest) return res.status(409).json({ error: olderSetMessage });
+    const ownedProblem = await pool.query('SELECT week_id FROM problems WHERE id = $1 AND user_id = $2', [problemId, userId]);
+    if (!ownedProblem.rowCount) return res.status(404).json({ error: 'This problem was not found in your account.' });
     if (!['pick', 'none', 'own'].includes(body.kind)) return res.status(400).json({ error: 'Choose a project or one reason before you save.' });
     let optionId = null;
     let ownText = '';
@@ -2443,8 +2431,7 @@ app.post('/api/problems/:id/decision', sameOrigin, requireDb, requireUser, async
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; }
     finally { client.release(); }
-    const latestWeek = await pool.query(`SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [userId]);
-    const read = await readWeek(userId, latestWeek.rows[0].id);
+    const read = await readWeek(userId, ownedProblem.rows[0].week_id);
     const problem = read.week.problems.find((item) => item.id === problemId);
     await captureDecision(pool, userId, { id: decisionId, kind: body.kind, role: body.kind === 'pick' ? (problem.options.find((item) => item.id === optionId)?.role || 'strong') : null, ownText }, chips, problem);
     res.json({ decision: await readDecision(userId, decisionId), options: problem.options });
@@ -2455,9 +2442,6 @@ app.post('/api/decisions/:id/chips', sameOrigin, requireDb, requireUser, async (
   try {
     const decision = await pool.query(`SELECT problem_id FROM decisions WHERE id = $1 AND user_id = $2 AND is_current = true`, [req.params.id, req.userId]);
     if (!decision.rowCount) return res.status(404).json({ error: 'This decision was not found in your account.' });
-    const latest = await isLatestProblem(req.userId, decision.rows[0].problem_id);
-    if (latest === null) return res.status(404).json({ error: 'This problem was not found in your account.' });
-    if (!latest) return res.status(409).json({ error: olderSetMessage });
     const { kind, value, freeText } = req.body || {};
     if (!['pick_reason', 'pass_reason'].includes(kind) || !chipValues[kind].includes(value)) return res.status(400).json({ error: 'Choose a valid reason.' });
     const old = await pool.query(`SELECT id, chip_kind, chip_value, free_text FROM decision_chips WHERE decision_id = $1 AND user_id = $2 AND chip_kind = $3 AND chip_value = $4 ORDER BY created_at LIMIT 1`, [req.params.id, req.userId, kind, value]);
@@ -2474,9 +2458,6 @@ app.post('/api/decisions/:id/edit', sameOrigin, requireDb, requireUser, async (r
   try {
     const decision = await pool.query(`SELECT id, problem_id, option_id FROM decisions WHERE id = $1 AND user_id = $2 AND is_current = true`, [req.params.id, req.userId]);
     if (!decision.rowCount || !decision.rows[0].option_id) return res.status(404).json({ error: 'This decision was not found in your account.' });
-    const latest = await isLatestProblem(req.userId, decision.rows[0].problem_id);
-    if (latest === null) return res.status(404).json({ error: 'This problem was not found in your account.' });
-    if (!latest) return res.status(409).json({ error: olderSetMessage });
     const afterText = String(req.body?.afterText || '').trim();
     if (!afterText || afterText.length > 200) return res.status(400).json({ error: 'Write a project in 1 to 200 characters.' });
     const client = await pool.connect();
@@ -2496,9 +2477,6 @@ app.post('/api/decisions/:id/edit', sameOrigin, requireDb, requireUser, async (r
 
 app.put('/api/problems/:id/rating', sameOrigin, requireDb, requireUser, async (req, res, next) => {
   try {
-    const latest = await isLatestProblem(req.userId, req.params.id);
-    if (latest === null) return res.status(404).json({ error: 'This problem was not found in your account.' });
-    if (!latest) return res.status(409).json({ error: olderSetMessage });
     const rating = Number(req.body?.rating);
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'Choose a rating from 1 to 5.' });
     const saved = await pool.query(
@@ -2521,8 +2499,6 @@ app.put('/api/weeks/:id/priority', sameOrigin, requireDb, requireUser, async (re
   }
   const client = await pool.connect();
   try {
-    const latestWeek = await pool.query(`SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [req.userId]);
-    if (latestWeek.rows[0]?.id !== req.params.id) return res.status(409).json({ error: olderSetMessage });
     await client.query('BEGIN');
     const owned = await client.query(
       `SELECT id FROM problems WHERE week_id = $1 AND user_id = $2 ORDER BY created_at ASC FOR UPDATE`, [req.params.id, req.userId],
@@ -2548,9 +2524,6 @@ app.put('/api/weeks/:id/priority', sameOrigin, requireDb, requireUser, async (re
 
 app.put('/api/problems/:id/not-me', sameOrigin, requireDb, requireUser, async (req, res, next) => {
   try {
-    const latest = await isLatestProblem(req.userId, req.params.id);
-    if (latest === null) return res.status(404).json({ error: 'This problem was not found in your account.' });
-    if (!latest) return res.status(409).json({ error: olderSetMessage });
     const notMe = req.body?.notMe;
     if (typeof notMe !== 'boolean') return res.status(400).json({ error: 'Choose whether this problem is marked Not me.' });
     const reason = req.body?.reason;

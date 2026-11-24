@@ -8,7 +8,7 @@ const elements = {
   report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), settingsView: $('#settings-view'),
   graphWeight: $('#graph-weight'), graphWeightState: $('#graph-weight-state'), cadence: $('#cadence-days'), share: $('#profile-share'),
   shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
-  settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), olderNotice: $('#older-set-notice'), setActions: $('#set-actions'),
+  settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), setActions: $('#set-actions'),
   shareOffer: $('#share-offer'), shareOfferText: $('#share-offer-text'), shareOfferValue: $('#share-offer-value'), shareOfferActions: $('#share-offer-actions'),
   ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'), ideaSearch: $('#idea-search'), ideaTagOptions: $('#idea-tag-options'), ideaTagSummary: $('#idea-tag-summary'),
   clearIdeaFilter: $('#clear-idea-filter'), ideaFilterLine: $('#idea-filter-line'), ideaFilterName: $('#idea-filter-name'),
@@ -36,7 +36,6 @@ let profileSavedThisSession = false;
 let savedPublicProfile = null;
 let portfolioOrderMode = false;
 let portfolioDraftIds = [];
-let currentWeekReadOnly = false;
 let triageActive = false;
 let triageDeferredIds = new Set();
 let weekList = [];
@@ -609,11 +608,9 @@ function renderWeek(week) {
   elements.cards.replaceChildren();
   elements.setActions.replaceChildren();
   elements.report.hidden = true;
-  currentWeekReadOnly = Boolean(week?.readOnly);
-  elements.olderNotice.hidden = !currentWeekReadOnly;
-  elements.run.disabled = currentWeekReadOnly;
   elements.run.textContent = 'Run a new set';
-  triageActive = Boolean(triageActive && week && !currentWeekReadOnly);
+  const latestSet = Boolean(week && week.id === weekList[0]?.id);
+  triageActive = Boolean(triageActive && latestSet);
   if (!week) {
     $('#week-state').textContent = 'No set yet. Run a new set when you are ready.';
     return;
@@ -626,8 +623,7 @@ function renderWeek(week) {
     appendText(elements.setActions, 'p', partialSetMessage(problems.length, week.partialReason), 'partial-set-note');
   }
   elements.setActions.append(button('Delete this set', () => confirmSetDelete(week, elements.setActions), 'button button-quiet'));
-  const latest = !currentWeekReadOnly;
-  if (latest && !triageActive) elements.setActions.append(button('Start triage', () => {
+  if (latestSet && !triageActive) elements.setActions.append(button('Start triage', () => {
     triageActive = true;
     triageDeferredIds = new Set();
     renderWeek(week);
@@ -844,8 +840,7 @@ function renderCard(problem, { queue = false, triage = false } = {}) {
   }
   rating.append(buttons);
   card.append(rating);
-  if (!queue && !triage && !currentWeekReadOnly) card.append(button('Delete this problem', () => deleteProblemFromCard(problem, card), 'button button-quiet'));
-  if (currentWeekReadOnly) card.querySelectorAll('button, select').forEach((control) => { control.disabled = true; });
+  if (!queue && !triage) card.append(button('Delete this problem', () => deleteProblemFromCard(problem, card), 'button button-quiet'));
   }
   (queue ? elements.backlogList : elements.cards).append(card);
 }
@@ -887,7 +882,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
   for (const [index, option] of (problem.options || []).filter((item) => item.origin === 'model').sort((a, b) => a.position - b.position).entries()) {
     const row = document.createElement(decision?.kind === 'none' && mode !== 'change' ? 'div' : 'label'); row.className = 'option-row';
     if (decision?.kind === 'none' && mode !== 'change') row.classList.add('option-muted');
-    if ((problem.queueCard || !currentWeekReadOnly) && (!decision || mode === 'change')) {
+    if (!decision || mode === 'change') {
       const input = document.createElement('input'); input.type = 'radio'; input.name = `choice-${problem.id}`; input.value = option.id;
       input.checked = selected === option.id; input.setAttribute('aria-label', `${roleLabels[option.role] || option.role}: ${option.currentText}`);
       input.addEventListener('change', () => saveDecision(problem, { kind: 'pick', optionId: option.id })); row.append(input);
@@ -900,7 +895,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     appendText(details, 'span', `${option.mechanismTag} · ${option.audienceTag}`, 'option-tags');
     const cue = appendText(details, 'span', option.cue || '', 'option-cue'); cue.hidden = !option.cue; cue.dataset.optionCue = option.id;
     row.append(details); group.append(row);
-    if (decision?.kind === 'pick' && decision.optionId === option.id && !currentWeekReadOnly && mode !== 'change') {
+    if (decision?.kind === 'pick' && decision.optionId === option.id && mode !== 'change') {
       const actions = document.createElement('div'); actions.className = 'choice-actions';
       const edit = document.createElement('button'); edit.className = 'button button-quiet'; edit.type = 'button'; edit.textContent = 'Edit'; edit.addEventListener('click', () => renderCardChoice(problem, 'edit'));
       const change = document.createElement('button'); change.className = 'button button-quiet'; change.type = 'button'; change.textContent = 'Change'; change.addEventListener('click', () => renderCardChoice(problem, 'change'));
@@ -921,7 +916,7 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
   block.append(group);
   if (decision?.kind === 'none' && mode !== 'change') {
     appendText(block, 'p', 'None of these projects fit.', 'decision-state');
-    if (!currentWeekReadOnly) { const change = document.createElement('button'); change.className = 'button button-quiet'; change.type = 'button'; change.textContent = 'Change'; change.addEventListener('click', () => renderCardChoice(problem, 'change')); block.append(change); }
+    const change = document.createElement('button'); change.className = 'button button-quiet'; change.type = 'button'; change.textContent = 'Change'; change.addEventListener('click', () => renderCardChoice(problem, 'change')); block.append(change);
   }
   if (decision?.kind === 'own') {
     appendText(block, 'p', 'Your project', 'decision-state');
@@ -929,13 +924,11 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     if (ownOption) {
       appendText(block, 'p', ownOption.currentText, 'own-project-text');
       if (ownOption.cue) appendText(block, 'p', ownOption.cue, 'option-cue');
-      if (!currentWeekReadOnly) {
-        const edit = document.createElement('button'); edit.className = 'button button-quiet'; edit.type = 'button'; edit.textContent = 'Edit'; edit.addEventListener('click', () => renderCardChoice(problem, 'edit-own')); block.append(edit);
-        if (mode === 'edit-own') renderEditForm(block, problem, ownOption);
-      }
+      const edit = document.createElement('button'); edit.className = 'button button-quiet'; edit.type = 'button'; edit.textContent = 'Edit'; edit.addEventListener('click', () => renderCardChoice(problem, 'edit-own')); block.append(edit);
+      if (mode === 'edit-own') renderEditForm(block, problem, ownOption);
     }
   }
-  if ((problem.queueCard || !currentWeekReadOnly) && !decision) {
+  if (!decision) {
     const actions = document.createElement('div'); actions.className = 'choice-actions';
     const none = document.createElement('button'); none.className = 'button button-quiet'; none.type = 'button'; none.textContent = 'None of these'; none.addEventListener('click', () => renderCardChoice(problem, 'none'));
     const own = document.createElement('button'); own.className = 'button button-quiet'; own.type = 'button'; own.textContent = 'Write my own'; own.addEventListener('click', () => renderCardChoice(problem, 'own'));
@@ -1482,7 +1475,6 @@ async function onRun() {
       latestWeek = latest.week;
       if (latestWeek?.state === 'partial') savedSetNotice = partialSetMessage(latestWeek.problems.length, latestWeek.partialReason);
       renderWeek(latestWeek);
-      currentWeekReadOnly = false;
       await loadWeekList(latestWeek?.id);
       await loadSettings();
       await refreshQueue();
