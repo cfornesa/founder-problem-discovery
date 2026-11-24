@@ -1,6 +1,6 @@
 # Design note: My Projects and profile context surfaces
 
-Status: PROPOSAL. Nothing here is ruled. The owner rules on the open questions at the end. Pass 2 (build) starts only after that.
+Status: RULED (Nov 24, 2026). The owner ruled O1 to O6 as recommended. Sections 4 to 6 are the ruled design. Pass 2 (build) is on this branch.
 Base: main at `461de99`. Branch: `claude/design-projects-profile`.
 Lane: My Projects surface, the profile view's projects part, and the public project pages. This lane does not touch generation, the set-card decision controls, the latest-set write guards, or the decision endpoints.
 
@@ -116,9 +116,9 @@ No record is deleted. No record is rewritten. No `origin` value changes. The cha
 - Add, edit, remove and portfolio order checks unchanged.
 - The existing test suite. New failures are reported against the base only.
 
-## 7. Open questions for the owner
+## 7. Rulings on the open questions
 
-Each has a recommendation. These are proposals, not rulings.
+RULING (Nov 24, 2026): the owner accepted every recommendation below.
 
 - **O1. Group or hide the generated projects?**
   Recommend: a closed group, not hidden and not deleted.
@@ -136,3 +136,13 @@ Each has a recommendation. These are proposals, not rulings.
   Recommend: keep. The feature suits a project at the idea stage.
   Changes if: the owner wants improvement only for real work.
 - **O6. Issue title prefix.** Recent issues use `[CX]` for Codex. I used `[CL]` for Claude. Change if you prefer another.
+
+## 8. Build record (Pass 2)
+
+Files: `public/app.js` (list grouping, labels, form wording, profile template and profile-view line), `src/public-pages.js` (one ORDER BY term and `origin` in the select), `tests/design-projects-profile/prove.mjs` (fixture proof).
+
+Differences from the SRS that need a record update by the owner's lane: the My Projects list is grouped by origin, and the public order adds `(origin='external') DESC` between `portfolio_order` and `created_at`. The SRS text at lines 168 and 186 does not yet say this.
+
+Limit of the proof: the public order is proved by the exact ORDER BY text, not by a live database. No database was available in this session.
+
+The 24 proof scripts that fail on this branch also fail on the base, with the same set. They are stale generation and source-text checks and are not caused by this lane.
