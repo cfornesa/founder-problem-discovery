@@ -4,12 +4,10 @@ const elements = {
   publicHome: $('#public-home'), appHeader: $('#app-header'),
   signIn: $('#sign-in-view'), app: $('#app-view'), profileStart: $('#profile-start'), profileEdit: $('#profile-edit'),
   week: $('#week-view'), source: $('#profile-source'), draft: $('#make-draft'), notice: $('#notice'), cards: $('#cards'),
-  profileView: $('#profile-loop-view'), profileCurrent: $('#profile-current'), profileTools: $('#profile-tools'), profileProposals: $('#profile-proposals'), profileHistory: $('#profile-history'), profileFollowup: $('#profile-followup'), profileVersion: $('#profile-version'), profileShareOffer: $('#profile-share-offer'),
+  profileView: $('#profile-loop-view'), profileCurrent: $('#profile-current'), profileTools: $('#profile-tools'), profileProposals: $('#profile-proposals'), profileHistory: $('#profile-history'), profileFollowup: $('#profile-followup'), profileVersion: $('#profile-version'),
   report: $('#run-report'), run: $('#run-week'), settings: $('#run-settings'), settingsView: $('#settings-view'),
-  graphWeight: $('#graph-weight'), graphWeightState: $('#graph-weight-state'), cadence: $('#cadence-days'), share: $('#profile-share'),
-  shareLabel: $('#profile-share-label'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
-  settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), setActions: $('#set-actions'),
-  shareOffer: $('#share-offer'), shareOfferText: $('#share-offer-text'), shareOfferValue: $('#share-offer-value'), shareOfferActions: $('#share-offer-actions'),
+  cadence: $('#cadence-days'), runsUsed: $('#runs-used'), nextRun: $('#next-run-date'), saveSettings: $('#save-settings'),
+  settingsSaved: $('#settings-saved'), setSelect: $('#set-select'), setActions: $('#set-actions'), laneFilterWrap: $('#lane-filter-wrap'), laneFilter: $('#lane-filter'),
   ideas: $('#ideas-view'), ideaClusters: $('#idea-clusters'), ideasList: $('#ideas-list'), ideasEmpty: $('#ideas-empty'), ideaSearch: $('#idea-search'), ideaTagOptions: $('#idea-tag-options'), ideaTagSummary: $('#idea-tag-summary'),
   clearIdeaFilter: $('#clear-idea-filter'), ideaFilterLine: $('#idea-filter-line'), ideaFilterName: $('#idea-filter-name'),
   backlog: $('#backlog-view'), backlogList: $('#backlog-list'), gauge: $('#gauge-view'), gaugeIntents: $('#gauge-intents'), gaugeTags: $('#gauge-tags'), navigation: $('#main-navigation'),
@@ -330,7 +328,6 @@ function renderProfileLoop(data) {
     card.append(edit,row); elements.profileProposals.append(card);
   }
   renderFollowup(data.followup);
-  elements.profileShareOffer.hidden=!data.shareOffer;
   elements.profileHistory.replaceChildren();
   const history=data.history||[];
   for(let index=0;index<history.length;index++){
@@ -607,6 +604,7 @@ function partialSetMessage(count, reasonClass) {
 function renderWeek(week) {
   elements.cards.replaceChildren();
   elements.setActions.replaceChildren();
+  elements.laneFilterWrap.hidden = true;
   elements.report.hidden = true;
   elements.run.textContent = 'Run a new set';
   const latestSet = Boolean(week && week.id === weekList[0]?.id);
@@ -619,6 +617,11 @@ function renderWeek(week) {
   const placeLabel = week.placeLabel === twoPlaceSetLabel ? ` · ${twoPlaceSetLabel}` : '';
   $('#week-state').textContent = `${week.state === 'partial' ? 'Partial set · ' : 'Set of '}${String(week.week_start).slice(0, 10)} · version ${week.version}${placeLabel}`;
   const problems = week.problems || [];
+  const laneValues = [...new Set(problems.map((problem) => problem.lane).filter(Boolean))];
+  elements.laneFilterWrap.hidden = triageActive || laneValues.length < 2;
+  if (!laneValues.includes(elements.laneFilter.value)) elements.laneFilter.value = '';
+  elements.laneFilter.replaceChildren(new Option('All lanes', ''), ...laneValues.map((lane) => new Option(lane, lane)));
+  elements.laneFilter.onchange = () => renderWeek(week);
   if (week.state === 'partial') {
     appendText(elements.setActions, 'p', partialSetMessage(problems.length, week.partialReason), 'partial-set-note');
   }
@@ -653,7 +656,7 @@ function renderWeek(week) {
       }, 'button button-quiet'));
     }
   } else {
-    for (const problem of problems) renderCard(problem);
+    for (const problem of problems.filter((item) => !elements.laneFilter.value || item.lane === elements.laneFilter.value)) renderCard(problem);
   }
   if (!triageActive) showReport(week);
 }
@@ -662,42 +665,12 @@ function problemHasAct(problem) {
   return problem.rating != null || Boolean(problem.not_me) || Boolean(problem.decision);
 }
 
-function updateProfileShareLabel() {
-  const share = Number(elements.share.value);
-  elements.shareLabel.textContent = `${share}% from your profile and interests · ${100 - share}% open to new areas`;
-}
-
-function renderShareOffer(offer) {
-  elements.shareOffer.hidden=!offer;
-  elements.shareOfferActions.replaceChildren();
-  if(!offer)return;
-  const reason=String(offer.reason||'').replace(/[. ]+$/,'');
-  elements.shareOfferText.textContent=`Based on your recent answers: ${reason}. Move the profile share from ${offer.current} to ${offer.proposed}?`;
-  elements.shareOfferValue.value=offer.proposed;
-  const act=async(action)=>{
-    const body=action==='edit'?{value:Number(elements.shareOfferValue.value)}:{};
-    try{const result=await request(`/api/profile/share-offers/${encodeURIComponent(offer.id)}/${action}`,{method:'POST',body:JSON.stringify(body)});
-      if(result.appliedValue!==undefined)elements.share.value=result.appliedValue;
-      await loadSettings();showNotice(action==='reject'?'Share offer rejected.':'Profile share saved.');
-    }catch(error){showNotice(error.message);}
-  };
-  for(const [label,action] of [['Accept','accept'],['Edit','edit'],['Reject','reject']]){
-    const button=document.createElement('button');button.type='button';button.className='button button-quiet';button.textContent=label;button.addEventListener('click',()=>act(action));elements.shareOfferActions.append(button);
-  }
-}
-
 async function loadSettings() {
   const settings = await request('/api/settings');
   const appearance = ['day', 'night', 'system'].includes(settings.appearance) ? settings.appearance : 'system';
   try { localStorage.setItem('ykc-appearance', appearance); } catch {}
   applyAppearance(appearance);
   elements.cadence.value = settings.cadenceDays;
-  elements.share.value = settings.profileShare;
-  elements.graphWeight.checked = settings.graphWeightEnabled;
-  renderShareOffer(settings.shareOffer);
-  elements.graphWeightState.hidden = settings.decisionsCount >= 10;
-  if (settings.decisionsCount < 10) elements.graphWeightState.textContent = `Not active yet — ${settings.decisionsCount} of 10 decisions recorded.`;
-  updateProfileShareLabel();
   elements.nextRun.textContent = settings.nextRunAt ? `Next scheduled run: ${new Date(settings.nextRunAt).toISOString().slice(0, 10)}.` : 'The first run starts your first window.';
   elements.runsUsed.textContent = `${settings.runsUsed} of ${settings.runsAllowed} runs used this month.`;
 }
@@ -742,7 +715,7 @@ async function saveSettings() {
   elements.saveSettings.disabled = true;
   elements.settingsSaved.hidden = true;
   try {
-    await request('/api/settings', { method: 'PUT', body: JSON.stringify({ cadenceDays: Number(elements.cadence.value), profileShare: Number(elements.share.value), graphWeightEnabled: elements.graphWeight.checked }) });
+    await request('/api/settings', { method: 'PUT', body: JSON.stringify({ cadenceDays: Number(elements.cadence.value) }) });
     await loadSettings();
     elements.settingsSaved.hidden = false;
   } catch (error) { showNotice(error.message); }
@@ -1283,11 +1256,11 @@ async function openGauge() {
 
 function showReport(week) {
   const problems = week.problems || [];
-  const normalize = (value) => String(value || '').toLowerCase().trim().replace(/\s+/g, ' ');
-  const lanes = Object.fromEntries(['Novel', 'Interest', 'Project'].map((lane) => [lane, problems.filter((item) => item.lane === lane).length]));
-  const geos = [...new Set(problems.map((item) => item.geography))];
-  $('#report-count').textContent = `Count: ${problems.length} (${problems.length >= 4 && problems.length <= 24 ? 'pass' : 'check'})`;
-  $('#report-lanes').textContent = `Lanes: Novel ${lanes.Novel}, Interest ${lanes.Interest}, Project ${lanes.Project}.`;
+  const geos = [...new Set(problems.map((item) => item.geography).filter(Boolean))];
+  $('#report-count').textContent = `Count: ${problems.length} (${problems.length >= 4 ? 'pass' : 'check'})`;
+  const feedLine = $('#report-feed');
+  feedLine.textContent = week.publicFeedLine || '';
+  feedLine.hidden = !week.publicFeedLine;
   const optionRows = problems.flatMap((problem) => problem.options || []);
   const roleCounts = week.roleCounts || Object.fromEntries(['strong', 'unusual', 'wild'].map((role) => [role, optionRows.filter((option) => option.role === role).length]));
   const intentCounts = week.intentCounts || Object.fromEntries(optionIntents.map((intent) => [intent, optionRows.filter((option) => option.intent === intent).length]));
@@ -1299,11 +1272,6 @@ function showReport(week) {
   const intentsLine = $('#report-intents');
   intentsLine.textContent = `Projects by intent: Career ${intentCounts.career}, Learning ${intentCounts.learning}, Fun ${intentCounts.fun}, Community ${intentCounts.community}.`;
   intentsLine.hidden = intentTotal === 0;
-  const steeringFacts = week.steering_facts;
-  const steeringLine = $('#report-steering');
-  const steeringTags = Array.isArray(steeringFacts?.topTags) ? steeringFacts.topTags.map(titleCaseTag) : [];
-  steeringLine.textContent = `This set leans toward ${steeringTags.join(', ')} — from your picks and high ratings.`;
-  steeringLine.hidden = !(steeringFacts?.active === true && Number(steeringFacts.displaced) >= 1 && steeringTags.length > 0);
   $('#report-geos').textContent = `Places: ${geos.join(', ')}.`;
   const queryList = $('#report-queries');
   queryList.replaceChildren();
@@ -1311,37 +1279,18 @@ function showReport(week) {
   $('#query-privacy').textContent = 'Privacy check: the search function uses public topic and place terms. It does not receive profile text or ratings.';
   const factList = $('#report-facts');
   factList.replaceChildren();
-  let gatesPass = true;
-  let datesPass = true;
+  let referencedCards = 0;
   for (const problem of problems) {
     const facts = Array.isArray(problem.gate_facts) ? problem.gate_facts : [];
-    gatesPass &&= facts.length >= 2;
-    const date = problem.lead_article?.publishedAt || problem.lead_article?.date;
-    const recent = date && Date.now() - new Date(date).valueOf() <= 7 * 24 * 60 * 60 * 1000;
-    datesPass &&= Boolean(recent);
-    appendText(factList, 'li', `${problem.title}: ${facts.join('; ')}`);
+    if (facts.length) referencedCards += 1;
+    appendText(factList, 'li', `${problem.title}: ${facts.join('; ') || 'No fact reference'}`);
   }
-  $('#report-gates').textContent = `Gate lines cite two or more profile facts: ${gatesPass ? 'pass' : 'check'}.`;
-  $('#report-dates').textContent = `Lead articles are within seven days: ${datesPass ? 'pass' : 'check'}.`;
+  $('#report-gates').textContent = `Fact references: ${referencedCards} of ${problems.length} cards.`;
   const dropCounts = week.dropCounts || {};
   const dropLine = $('#report-drops');
-  dropLine.textContent = `Card candidates rejected by checks: problem ${dropCounts.bad_problem_shape ?? dropCounts.g1 ?? 0}, source ${dropCounts.g2 || 0}, fit ${dropCounts.g3 || 0}, first move ${dropCounts.bad_first_move ?? dropCounts.g4 ?? 0}, project shape ${dropCounts.shape || 0}.`;
-  dropLine.hidden = !Object.keys(dropCounts).length;
-  const directionCount = problems.filter((problem) => {
-    const text = String(problem.direction || '').trim();
-    return text.length >= 30 && normalize(text) !== normalize(problem.title) && normalize(text) !== normalize(problem.statement);
-  }).length;
-  for (const [id, text] of [
-    ['report-directions', `Direction field checks: ${directionCount}/${problems.length} pass.`],
-  ]) {
-    let line = $(`#${id}`);
-    if (!line) {
-      line = document.createElement('p');
-      line.id = id;
-      elements.report.insertBefore(line, elements.report.querySelector('details'));
-    }
-    line.textContent = text;
-  }
+  const drops = Object.entries(dropCounts).filter(([, count]) => Number(count) > 0).map(([field, count]) => `${field} ${count}`);
+  dropLine.textContent = `Candidates dropped: ${drops.join(', ') || 'none'}.`;
+  dropLine.hidden = drops.length === 0;
   elements.report.hidden = false;
 }
 
@@ -1658,7 +1607,6 @@ async function setup() {
   }));
   $('#projects-offer-add').addEventListener('click',()=>renderProjectForm());
   $('#projects-offer-skip').addEventListener('click',async()=>{try{await request('/api/projects/offer/seen',{method:'POST',body:'{}'});projectsOfferSeen=true;elements.projectsOffer.hidden=true;}catch(error){showNotice(error.message);}});
-  elements.profileShareOffer.querySelector('[data-open-settings]')?.addEventListener('click',(event)=>{event.preventDefault();showView('settings');loadSettings().catch((error)=>showNotice(error.message));});
   elements.ideaSearch.addEventListener('input', () => renderIdeas(ideaClusters));
   elements.graphSearch.addEventListener('input', renderGraph);
   elements.graphTags.addEventListener('change', renderGraph);

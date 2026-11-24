@@ -7,7 +7,7 @@ Style rule for this file: Plain English (ASD-STE100) as the norm. Technical term
 
 1. **Readable**: A tired founder can read a full week of problems in one sitting and hold the set in mind.
 2. **Non-obstructive**: The design adds no step, banner, or prompt between the user and the problems. Help appears when asked, not before.
-3. **Exploratory**: The product rewards wandering — across tags, geographies, and lanes — as much as ranking. Discovery is a first-class path, not a leftover.
+3. **Exploratory**: The product rewards wandering — across tags and geographies — as much as ranking. Discovery is a first-class path, not a leftover.
 
 ## 2. Principles
 
@@ -23,11 +23,11 @@ P5. **Unranked start, always.** A new week opens in system order with no ratings
 
 P6. **Trust is visible.** Source name, date, type mark, and trust mark sit on the card, not behind a click. The gate line is on the card, not in a tooltip.
 
-P7. **User control is one step away.** Ratings can be changed and undone. Order can be set by keyboard as well as by drag. Sliders and toggles keep their values. No setting hides in a second product or a support ticket.
+P7. **User control is one step away.** Ratings can be changed and undone. Order can be set by keyboard as well as by drag. Settings keep their values. No setting hides in a second product or a support ticket.
 
 P8. **Plain English is the default voice.** Short sentences. Common words. Any term is defined at first use. Standard English is a user choice (SRS FR-12), never a design accident. Language style and depth are separate controls.
 
-P9. **Exploration has a shape.** Filters (tag, lane, geography) narrow the set. A "wander" order shuffles within the unranked set on request. Cross-links connect a problem to its prior weeks and to same-tag problems. None of these paths change ratings or the Backlog by themselves.
+P9. **Exploration has a shape.** Filters (tag, lane, geography) narrow saved sets. New sets use one legacy lane value, so the lane filter is hidden when it would not narrow the set. A "wander" order shuffles within the unranked set on request. Cross-links connect a problem to its prior weeks and to same-tag problems. None of these paths change ratings or the Backlog by themselves.
 
 P10. **Performance is design.** The main view must feel instant on a home connection (SRS NFR-04). Loading states are plain text, not spinners over content. Empty states say what is not there and give one next action.
 
