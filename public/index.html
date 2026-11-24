@@ -88,7 +88,6 @@
           <section class="panel" id="public-profile-section"><h3>Public profile</h3><div id="public-profile-form"></div></section>
           <section class="panel"><h3>Proposed changes</h3><div id="profile-proposals"></div></section>
           <section class="panel"><h3>Follow-up questions</h3><div id="profile-followup"></div></section>
-          <p id="profile-share-offer" class="quiet" hidden>A profile share change is proposed in <a href="#" data-open-settings>Run settings</a>.</p>
           <section class="panel"><h3>Profile history</h3><div id="profile-history"></div></section>
         </section>
         <section id="profile-edit" class="panel" aria-labelledby="edit-title" hidden>
@@ -144,10 +143,9 @@
           <section id="run-report" class="report panel" aria-labelledby="report-title" hidden>
             <h3 id="report-title">Run check</h3>
             <p id="report-count"></p>
-            <p id="report-lanes"></p>
+            <p id="report-feed" hidden></p>
             <p id="report-roles" hidden></p>
             <p id="report-intents" hidden></p>
-            <p id="report-steering" hidden></p>
             <p id="report-geos"></p>
             <p id="report-gates"></p>
             <p id="report-dates"></p>
@@ -162,6 +160,9 @@
               <ul id="report-facts"></ul>
             </details>
           </section>
+          <label id="lane-filter-wrap" hidden>Filter by lane
+            <select id="lane-filter" aria-label="Filter by lane"><option value="">All lanes</option></select>
+          </label>
           <div id="cards" class="cards" aria-live="polite"></div>
         </section>
         <section id="ideas-view" hidden>
@@ -217,19 +218,7 @@
             <label for="cadence-days">Days between scheduled runs</label>
             <input id="cadence-days" type="number" min="1" max="30" step="1">
             <p id="next-run-date" class="quiet"></p>
-            <label for="profile-share">Profile share</label>
-            <section id="share-offer" class="profile-share-offer" aria-live="polite" hidden>
-              <p id="share-offer-text"></p>
-              <label for="share-offer-value">Proposed value</label>
-              <input id="share-offer-value" type="number" min="50" max="90" step="1">
-              <div id="share-offer-actions" class="button-row"></div>
-            </section>
-            <input id="profile-share" type="range" min="50" max="90" step="5">
-            <p id="profile-share-label"></p>
             <p id="runs-used" class="quiet"></p>
-            <label for="graph-weight"><input id="graph-weight" type="checkbox"> Let my picks shape future sets</label>
-            <p class="quiet">When this is on, tags from projects you picked or wrote weigh more in the profile part of a set. It never changes the open part. It starts after you have recorded 10 decisions.</p>
-            <p id="graph-weight-state" class="quiet" hidden></p>
             <button id="save-settings" class="button button-quiet" type="button">Save settings</button>
             <p id="settings-saved" class="quiet" role="status" hidden>Settings saved.</p>
           </section>

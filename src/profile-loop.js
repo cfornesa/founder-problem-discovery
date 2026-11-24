@@ -265,37 +265,6 @@ export async function answerFollowup(db,userId,followupId,{index,answer,skip=fal
   return {status:'answered',becameAnswered};
 }
 
-export async function determineShareOffer(db,userId,followupId,decisionCount) {
-  const followup=await db.query("SELECT id FROM profile_followups WHERE id=$1 AND user_id=$2 AND status='answered' AND share_offer IS NULL",[followupId,userId]);
-  if(!followup.rowCount)return null;
-  const pending=await db.query("SELECT 1 FROM profile_followups WHERE user_id=$1 AND share_offer->>'status'='offered' LIMIT 1",[userId]);
-  if(pending.rowCount)return null;
-  await db.query('INSERT INTO run_settings(user_id) VALUES($1) ON CONFLICT(user_id) DO NOTHING',[userId]);
-  const [kept,ratings,settings]=await Promise.all([
-    db.query(`SELECT count(DISTINCT p.id)::int AS count FROM problems p
-      LEFT JOIN decisions d ON d.problem_id=p.id AND d.user_id=p.user_id AND d.is_current=true
-      LEFT JOIN ratings r ON r.problem_id=p.id AND r.user_id=p.user_id
-      WHERE p.user_id=$1 AND (d.kind IN ('pick','own') OR (d.id IS NULL AND r.interest IN (4,5)))`,[userId]),
-    db.query('SELECT count(*)::int AS count FROM ratings WHERE user_id=$1',[userId]),
-    db.query('SELECT profile_share FROM run_settings WHERE user_id=$1',[userId]),
-  ]);
-  const keptCount=kept.rows[0].count;
-  const current=settings.rows[0].profile_share;
-  const band=keptCount>=6&&decisionCount>=10?75:decisionCount>0||ratings.rows[0].count>0?70:60;
-  const proposed=current+Math.max(-10,Math.min(10,band-current));
-  if(proposed===current)return null;
-  const rejected=await db.query(`SELECT 1 FROM profile_followups WHERE user_id=$1
-    AND share_offer->>'status'='rejected' AND share_offer->>'current'=$2 AND share_offer->>'proposed'=$3 LIMIT 1`,[userId,String(current),String(proposed)]);
-  if(rejected.rowCount)return null;
-  const reason=band===75?`You hold ${keptCount} kept ideas and ${decisionCount} decisions. That is a rich signal, so sets can lean ${proposed<current?'less':'more'} on your profile.`
-    :band===70?'You have ratings and picks on record. Sets can lean on your profile at the base degree.'
-      :proposed<current?'Your profile signal is still thin. Sets can lean less on your profile for now.'
-        :'Your profile signal is still thin. The share moves toward the base degree for now.';
-  const offer={current,proposed,reason,status:'offered'};
-  const saved=await db.query("UPDATE profile_followups SET share_offer=$3::jsonb WHERE id=$1 AND user_id=$2 AND share_offer IS NULL RETURNING share_offer",[followupId,userId,JSON.stringify(offer)]);
-  return saved.rows[0]?.share_offer||null;
-}
-
 export async function updateProxyWorkingNote(db,userId,followupId,index,note) {
   const result=await db.query("SELECT questions,answers FROM profile_followups WHERE id=$1 AND user_id=$2 AND status='answered'",[followupId,userId]);
   if(!result.rowCount)throw new Error('This answered set was not found.');
