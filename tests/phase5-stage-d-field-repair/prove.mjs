@@ -20,6 +20,27 @@ assert.throws(() => parseStageDReply({ cards: malformed }, candidates), (error) 
   return true;
 });
 
+let shapeCalls = 0;
+const shapeFailures = [];
+await generateStageDOptions(candidates.map((candidate, index) => ({ candidate, total: 1 - index / 10 })), {
+  payload: {},
+  callModel: async (_system, user) => {
+    shapeCalls += 1;
+    const input = JSON.parse(user);
+    if (shapeCalls === 1) return { value: { cards: malformed } };
+    assert.match(input.repair, /candidate-a/);
+    assert.match(input.repair, /text/);
+    assert.match(input.repair, /candidate-b/);
+    assert.match(input.repair, /tools/);
+    return { value: { cards: candidates.map((candidate) => goodCard(candidate.id)) } };
+  },
+  writeStageFailure: async (row) => shapeFailures.push(row),
+});
+assert.equal(shapeCalls, 2);
+assert.deepEqual(shapeFailures[0].dropCounts.option_shape.map((row) => [row.candidateId, row.fields.map((field) => field.field)]), [
+  ['candidate-a', ['text', 'type']], ['candidate-b', ['tools']],
+]);
+
 const mechanismCards = [goodCard(candidates[0].id)];
 mechanismCards[0].options[1].mechanismTag = ' ROUTE-0 ';
 let calls = 0;
@@ -52,4 +73,4 @@ for (const text of [
 ]) assert.ok(prompt.includes(text), `missing prompt rule: ${text}`);
 console.log('P2 PASS: mechanism failure records the candidate and normalized tag; repair names the rule and offending values.');
 console.log('Prompt PASS: all parser shape rules are explicit in the options prompt.');
-console.log('Shape detail PASS: every malformed option field across candidates is recorded by candidate and field.');
+console.log('Shape detail PASS: every malformed option field across candidates is recorded and named in repair text.');
