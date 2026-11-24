@@ -1,6 +1,19 @@
 const lanes = new Set(['Novel', 'Interest', 'Project']);
 const types = new Set(['Digital', 'Physical', 'In-person', 'Hybrid']);
 const scales = new Set(['habits', 'work', 'community', 'world']);
+const optionEnums = {
+  role: ['strong', 'unusual', 'wild'],
+  intent: ['career', 'learning', 'fun', 'community'],
+  type: ['Digital', 'Physical', 'In-person', 'Hybrid'],
+  scale: ['habits', 'work', 'community', 'world'],
+  relation: ['yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new'],
+};
+
+function normalizeOptionEnum(value, allowed) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase().replace(/[ -]+/g, '_');
+  return allowed.find((item) => item.toLowerCase().replace(/[ -]+/g, '_') === normalized) || null;
+}
 
 export const STAGE_B_MAX_TOKENS = 3500;
 export const STAGE_B_BATCH_INPUT_MAX_BYTES = 25000;
@@ -117,24 +130,33 @@ export function parseStageDReply(value, candidates, diagnostics = {}) {
       options = options.slice(0, 3);
       diagnostics.nullRoleExtraOptions = (diagnostics.nullRoleExtraOptions || 0) + 1;
     }
+    const receivedRoles = Array.isArray(options) ? options.map((option) => option?.role ?? null) : [];
+    if (Array.isArray(options)) options.forEach((option) => {
+      const canonical = normalizeOptionEnum(option?.role, optionEnums.role);
+      if (canonical) option.role = canonical;
+    });
     if (!Array.isArray(options) || options.length !== 3 || options.some((option, index) => option?.role !== roles[index])) {
-      roleDetails.push({ candidateId: candidate.id, receivedRoles: Array.isArray(card.options) ? card.options.map((option) => option?.role ?? null) : [] });
+      roleDetails.push({ candidateId: candidate.id, receivedRoles });
       return null;
     }
     const fields = [];
     options.forEach((option, index) => {
-      const field = (name, valid, requirement) => { if (!valid) fields.push({ optionRole: roles[index], field: name, requirement }); };
+      const field = (name, valid, requirement, ...returned) => { if (!valid) fields.push({ optionRole: roles[index], field: name, requirement, ...(returned.length ? { returnedValue: returned[0] } : {}) }); };
       field('text', typeof option.text === 'string' && Boolean(option.text.trim()) && option.text.length <= 200, 'non-empty string of at most 200 characters');
       field('differenceLabel', typeof option.differenceLabel === 'string' && Boolean(option.differenceLabel.trim()), 'non-empty string');
       field('mechanismTag', typeof option.mechanismTag === 'string' && Boolean(option.mechanismTag.trim()), 'non-empty string');
       field('audienceTag', typeof option.audienceTag === 'string' && Boolean(option.audienceTag.trim()), 'non-empty string');
-      field('intent', ['career', 'learning', 'fun', 'community'].includes(option.intent), 'one of career, learning, fun, community');
-      field('type', types.has(option.type), 'one of Digital, Physical, In-person, Hybrid');
-      field('scale', scales.has(option.scale), 'one of habits, work, community, world');
+      for (const name of ['intent', 'type', 'scale']) {
+        const canonical = normalizeOptionEnum(option[name], optionEnums[name]);
+        field(name, Boolean(canonical), `one of ${optionEnums[name].join(', ')}`, option[name]);
+        if (canonical) option[name] = canonical;
+      }
       field('tools', Array.isArray(option.tools) && option.tools.length >= 1 && option.tools.length <= 3, 'array with 1 to 3 tools');
       if (Array.isArray(option.tools)) option.tools.forEach((tool, toolIndex) => {
         field(`tools[${toolIndex}].name`, typeof tool?.name === 'string' && Boolean(tool.name.trim()), 'non-empty string');
-        field(`tools[${toolIndex}].relation`, ['yours_expert', 'yours_known', 'yours_to_learn', 'adjacent', 'new'].includes(tool?.relation), 'one of yours_expert, yours_known, yours_to_learn, adjacent, new');
+        const canonical = normalizeOptionEnum(tool?.relation, optionEnums.relation);
+        field(`tools[${toolIndex}].relation`, Boolean(canonical), `one of ${optionEnums.relation.join(', ')}`, tool?.relation);
+        if (canonical) tool.relation = canonical;
       });
     });
     if (fields.length) optionShapeDetails.push({ candidateId: candidate.id, fields });
