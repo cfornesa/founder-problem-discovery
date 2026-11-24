@@ -59,7 +59,7 @@ export async function readPublicPortfolio(db, handle) {
   const row = profile.rows[0];
   const [answers, projects] = await Promise.all([
     db.query('SELECT question_code,answer_text,position FROM public_profile_answers WHERE user_id=$1 ORDER BY position', [row.user_id]),
-    db.query("SELECT id,title,description,stage,website_url,video_url,video_kind,public_slug,portfolio_order,created_at FROM projects WHERE user_id=$1 AND visibility='public' ORDER BY portfolio_order ASC NULLS LAST,created_at ASC", [row.user_id]),
+    db.query("SELECT id,title,description,stage,website_url,video_url,video_kind,public_slug,portfolio_order,created_at,origin FROM projects WHERE user_id=$1 AND visibility='public' ORDER BY portfolio_order ASC NULLS LAST,(origin='external') DESC,created_at ASC", [row.user_id]),
   ]);
   const [profileLinks, profilePhoto] = await Promise.all([
     db.query("SELECT label,url FROM owner_links WHERE user_id=$1 AND owner_kind='profile' AND owner_id=$1 ORDER BY position", [row.user_id]),
