@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fetchWith429Retry, mapWithConcurrency } from '../../src/search-retry.js';
+import { buildArticlePool } from '../../src/article-pool.js';
 
 const response = (status, retryAfter = null) => ({
   status,
@@ -51,6 +52,11 @@ assert.deepEqual(exhaustedWaits, [5000, 15000, 30000]);
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 assert.match(server, /if \(error\?\.status === 429[\s\S]*?failedQueries \+= 1;[\s\S]*?return \[\];/);
 assert.match(server, /const articleLists = await mapWithConcurrency\(searchTasks, 2, searchTask\)/);
-assert.match(server, /outcome: 'pool_failure'[\s\S]*?searchesFailed: failedQueries[\s\S]*?errorCode: 'SOURCE_POOL_TOO_SMALL'/);
-assert.match(server, /const strongPool = failedQueries === 0 && articles\.length >= 60/);
+assert.match(server, /outcome: 'pool_failure'[\s\S]*?errorCode: 'SOURCE_POOL_TOO_SMALL'/);
+assert.match(server, /source_served, google_searches_failed, brave_requests, fallback_status/);
+const gateGeo = [{ label: 'city', query: 'city' }, { label: 'region', query: 'region' }, { label: 'country', query: 'country' }];
+const gateArticles = gateGeo.map((place, index) => ({ title: `source ${index}`, link: `https://fixture.test/${index}`, date: '2026-11-24', geography: place.query }));
+assert.equal(buildArticlePool([gateArticles], gateGeo, 0).passed, false, 'the existing article floor still requires eight articles');
+const completeGateArticles = Array.from({ length: 60 }, (_, index) => ({ title: `source ${index}`, link: `https://fixture.test/${index}`, date: '2026-11-24', geography: gateGeo[index % 3].query }));
+assert.equal(buildArticlePool([completeGateArticles], gateGeo, 0).passed, true, 'the existing three-place and 60-article gate remains active');
 console.log('News search 429 proofs passed: two 429s recover with backoff, Retry-After is honored, concurrency stays at two, exhausted 429s count as failures, and the existing source-pool gate remains active.');

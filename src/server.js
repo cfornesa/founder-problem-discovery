@@ -19,6 +19,7 @@ import { readPublicPortfolio, readPublicProject, readPublicShowcase, renderPortf
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
 import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
 import { fetchWith429Retry, mapWithConcurrency } from './search-retry.js';
+import { chooseArticlePool, parseBraveNewsResults } from './article-pool.js';
 import { registerManualRunRoutes } from './manual-runs.js';
 
 const { Pool } = pg;
@@ -109,6 +110,27 @@ async function searchArticles(topic, geography, now = new Date(), deadline = Inf
     results.push({ title, link, publisher, date: date.toISOString().slice(0, 10), publishedAt: date.toISOString(), query: publicQuery, geography });
   }
   return results;
+}
+
+async function searchBraveArticles(topic, geography, now = new Date(), deadline = Infinity, executionId = null, onRequest = () => {}) {
+  const query = `${topic} ${geography}`.trim();
+  const url = new URL('https://api.search.brave.com/res/v1/news/search');
+  url.searchParams.set('q', query);
+  url.searchParams.set('freshness', 'pw');
+  url.searchParams.set('count', '20');
+  onRequest();
+  const response = await fetchWith429Retry(url, {
+    headers: { 'X-Subscription-Token': process.env.BRAVE_SEARCH_API_KEY, accept: 'application/json' },
+    signal: AbortSignal.timeout(12000),
+  }, {
+    deadline,
+    onRetry: (retryResponse, attempt) => {
+      onRequest();
+      logSearchFailure(executionId, `brave_429_retry_${attempt}`, Object.assign(new Error(`Brave News search returned HTTP ${retryResponse.status}`), { status: retryResponse.status }));
+    },
+  });
+  if (!response.ok) throw new Error(`Brave News search returned HTTP ${response.status}`);
+  return parseBraveNewsResults(await response.json(), geography, now).map((article) => ({ ...article, query }));
 }
 
 function xmlText(xml, tag) {
@@ -968,8 +990,8 @@ function hasNoProfileText(queries, profile) {
 async function writeRunDiagnostic(db, record) {
   try {
     await db.query(
-      `INSERT INTO run_diagnostics (id, user_id, run_execution_id, trigger_kind, attempt, articles, candidates, valid, drop_counts, outcome, searches_attempted, searches_failed, places_found, reply_keys, reply_chars, tool_snapshot, stage, failure_class, error_code, http_status, error_class, finish_reason, prompt_tokens, completion_tokens, calls_used, cost_usd, guard)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16::jsonb, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
+      `INSERT INTO run_diagnostics (id, user_id, run_execution_id, trigger_kind, attempt, articles, candidates, valid, drop_counts, outcome, searches_attempted, searches_failed, places_found, reply_keys, reply_chars, tool_snapshot, stage, failure_class, error_code, http_status, error_class, finish_reason, prompt_tokens, completion_tokens, calls_used, cost_usd, guard, source_served, google_searches_failed, brave_requests, fallback_status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16::jsonb, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)`,
       [record.id, record.userId, record.runExecutionId, record.trigger, record.attempt, record.articles,
         record.candidates, record.valid, JSON.stringify(record.dropCounts), record.outcome,
         record.searchesAttempted || 0, record.searchesFailed || 0, record.placesFound || 0,
@@ -977,7 +999,8 @@ async function writeRunDiagnostic(db, record) {
         record.stage || 'candidates', record.failureClass || 'none', record.errorCode || null,
         record.httpStatus ?? null, record.errorClass || null, record.finishReason || null,
         record.promptTokens ?? null, record.completionTokens ?? null, record.callsUsed || 0,
-        record.costUsd || 0, record.guard || null],
+        record.costUsd || 0, record.guard || null, record.sourceServed || 'google_news', record.googleSearchesFailed || 0,
+        record.braveRequests || 0, record.fallbackStatus || 'not_needed'],
     );
   } catch {
     console.warn('Run diagnostic write failed.');
@@ -1061,7 +1084,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
   let currentStage = 'pool';
   let currentAttempt = 1;
   const runBudget = { callsUsed: 0, reservedUsd: 0 };
-  const progress = { searchesAttempted: 0, searchesFailed: 0, articles: 0, places: 0, candidates: 0, valid: 0, dropCounts: {}, callsUsed: 0, costUsd: 0 };
+  const progress = { searchesAttempted: 0, searchesFailed: 0, articles: 0, places: 0, candidates: 0, valid: 0, dropCounts: {}, callsUsed: 0, costUsd: 0, sourceServed: 'google_news', googleSearchesFailed: 0, braveRequests: 0, fallbackStatus: 'not_needed' };
   let manualRunLock = false;
   const failureResult = async (status, error, options = {}) => {
     const outcome = options.outcome || 'request_failure';
@@ -1080,6 +1103,8 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       promptTokens: options.promptTokens ?? cause?.promptTokens ?? null,
       completionTokens: options.completionTokens ?? cause?.completionTokens ?? null,
       callsUsed: progress.callsUsed, costUsd: progress.costUsd, guard: options.guard || null,
+      sourceServed: progress.sourceServed, googleSearchesFailed: progress.googleSearchesFailed,
+      braveRequests: progress.braveRequests, fallbackStatus: progress.fallbackStatus,
     });
     return { status, body: { outcome, executionId: runExecutionId, error, counts: { ...progress } }, ...(options.skippedAtLimit ? { skippedAtLimit: true } : {}) };
   };
@@ -1169,26 +1194,51 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         articleLists.push(await searchTask(task));
       }
     }
-    progress.searchesAttempted = searchTasks.length;
-    const articles = [...new Map(articleLists.flat().map((item) => [item.link, item])).values()]
-      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 80);
-    const coveredGeos = [...new Set(articles.map((article) => geo.find((entry) => entry.query === article.geography)?.label).filter(Boolean))];
-    Object.assign(progress, { searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length });
-    const strongPool = failedQueries === 0 && articles.length >= 60;
-    const placeFloor = coveredGeos.length === 2 && strongPool ? 2 : 3;
-    if (articles.length < 8 || coveredGeos.length < placeFloor) {
+    const googleFailures = failedQueries;
+    const braveAvailable = Boolean(process.env.BRAVE_SEARCH_API_KEY);
+    let braveHttpRequests = 0;
+    const poolChoice = await chooseArticlePool({
+      googleLists: articleLists, googleFailures, searchTasks, geo, braveAvailable,
+      braveSearch: async ({ topic, geography }) => {
+        try { return await searchBraveArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId, () => { braveHttpRequests += 1; }); }
+        catch (error) {
+          logSearchFailure(runExecutionId, 'brave_first_try', error);
+          if (error?.status === 429 || error?.httpStatus === 429 || /HTTP 429\b/.test(String(error?.message || ''))) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          try { return await searchBraveArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId, () => { braveHttpRequests += 1; }); }
+          catch (retryError) { logSearchFailure(runExecutionId, 'brave_retry', retryError); throw retryError; }
+        }
+      },
+    });
+    poolChoice.braveRequests = braveHttpRequests;
+    const articles = poolChoice.articles;
+    const coveredGeos = poolChoice.coveredPlaces;
+    const poolFailedQueries = poolChoice.source === 'brave_news' ? poolChoice.braveFailures : googleFailures;
+    const poolSearchesAttempted = searchTasks.length + poolChoice.braveRequests;
+    failedQueries = googleFailures + poolChoice.braveFailures;
+    const dropCounts = searchErrorDropCounts(firstSearchError, googleFailures);
+    Object.assign(progress, {
+      searchesAttempted: poolSearchesAttempted, searchesFailed: googleFailures + poolChoice.braveFailures,
+      articles: articles.length, places: coveredGeos.length, sourceServed: poolChoice.source,
+      googleSearchesFailed: googleFailures, braveRequests: poolChoice.braveRequests,
+      fallbackStatus: braveAvailable ? (googleFailures || !poolChoice.passed ? (poolChoice.braveRequests ? 'attempted' : 'not_needed') : 'not_needed') : (!poolChoice.passed ? 'unavailable' : 'not_needed'),
+    });
+    const poolDiagnostic = { sourceServed: poolChoice.source, googleSearchesFailed: googleFailures,
+      braveRequests: poolChoice.braveRequests, fallbackStatus: progress.fallbackStatus };
+    const placeFloor = coveredGeos.length === 2 && poolFailedQueries === 0 && articles.length >= 60 ? 2 : 3;
+    if (!poolChoice.passed) {
       console.log(`Run pool short: articles=${articles.length} geographies=${coveredGeos.length} failedQueries=${failedQueries}`);
       await writeRunDiagnostic(pool, {
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
-        articles: articles.length, candidates: 0, valid: 0, dropCounts: searchErrorDropCounts(firstSearchError, failedQueries), outcome: 'pool_failure',
-        searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
+        articles: articles.length, candidates: 0, valid: 0, dropCounts, outcome: 'pool_failure',
+        searchesAttempted: poolSearchesAttempted, searchesFailed: googleFailures + poolChoice.braveFailures, placesFound: coveredGeos.length,
+        sourceServed: poolChoice.source, googleSearchesFailed: googleFailures, braveRequests: poolChoice.braveRequests, fallbackStatus: progress.fallbackStatus,
         stage: 'pool', failureClass: 'pool', errorCode: 'SOURCE_POOL_TOO_SMALL', guard: null,
       });
       const error = coveredGeos.length < 3
         ? `We found sources in ${coveredGeos.length} of the 3 places a set needs.`
         : 'There were not enough recent articles for a set.';
-      const dropCounts = searchErrorDropCounts(firstSearchError, failedQueries);
-      return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articles.length, places: coveredGeos.length, candidates: 0, valid: 0, dropCounts } } };
+      return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: poolSearchesAttempted, searchesFailed: googleFailures + poolChoice.braveFailures, googleSearchesFailed: googleFailures, braveRequests: poolChoice.braveRequests, sourceServed: poolChoice.source, articles: articles.length, places: coveredGeos.length, candidates: 0, valid: 0, dropCounts } } };
     }
     const activation = await client.query('SELECT graph_weight_enabled FROM run_settings WHERE user_id = $1', [userId]);
     const decisionCount = await currentDecisionCount(client, userId);
@@ -1227,6 +1277,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     }
     const writeStageFailure = async (row) => {
       return writeRunDiagnostic(pool, {
+        ...poolDiagnostic,
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: row.attempt || 1,
         articles: articles.length, candidates: row.candidates || 0, valid: row.valid || 0,
         dropCounts: row.dropCounts || {}, outcome: row.outcome || 'invalid_json',
@@ -1254,7 +1305,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       writeStageFailure,
       writePreStageD: async ({ stageB, scored, scoringDiagnostics }) => {
         currentStage = 'options';
-        const base = { userId, runExecutionId, trigger, articles: articles.length,
+        const base = { ...poolDiagnostic, userId, runExecutionId, trigger, articles: articles.length,
           searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length };
         await writeRunDiagnostic(pool, { ...base, id: crypto.randomUUID(), attempt: stageB.attempts,
           candidates: stageB.candidateCount, valid: stageB.candidates.length, dropCounts: stageB.dropCounts, outcome: 'stage_completed',
@@ -1306,6 +1357,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     ]) {
       const isJudgeFailure = stage === 'support' && generated.stages.E.error;
       await writeRunDiagnostic(pool, {
+        ...poolDiagnostic,
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: stage === 'candidates' ? generated.stages.B.attempts : stage === 'options' ? generated.stages.D.attempts : 1,
         articles: articles.length, candidates, valid, dropCounts, outcome: isJudgeFailure ? 'instrument_error' : 'stage_completed',
         searchesAttempted: searchTasks.length, searchesFailed: failedQueries, placesFound: coveredGeos.length,
@@ -1380,6 +1432,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const problems = selection.problems;
     const selectedGeographies = [...new Set(problems.map((problem) => problem.geography))];
     await writeRunDiagnostic(pool, {
+      ...poolDiagnostic,
       id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1, articles: articles.length,
       candidates: attemptReports[0].candidates, valid: problemsFromStages.length,
       dropCounts: { validCardCount: problemsFromStages.length, coveredPlacesCount: coveredGeos.length, selectedCount: problems.length, selectedGeographies, placeFloor }, outcome: 'floor_passed',
@@ -1392,6 +1445,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     if (problems.length < 4 || new Set(problems.map((problem) => problem.geography)).size < placeFloor) {
       const lastAttempt = attemptReports.at(-1);
       await writeRunDiagnostic(pool, {
+        ...poolDiagnostic,
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
         articles: articles.length, candidates: lastAttempt?.candidates || 0, valid: problems.length,
         dropCounts: { selectedCount: problems.length, selectedGeographies, placeFloor }, outcome: 'floor_failure', searchesAttempted: searchTasks.length,
@@ -1480,6 +1534,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       dropCounts: qualityDrops,
     };
     await writeRunDiagnostic(pool, {
+      ...poolDiagnostic,
       id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
       articles: articles.length, candidates: attemptReports.reduce((sum, item) => sum + item.candidates, 0),
       valid: problems.length, dropCounts: runDropCounts, outcome: 'set_saved',

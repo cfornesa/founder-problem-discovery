@@ -317,6 +317,10 @@ async function ensureSchema(pool) {
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS reply_keys text[] NOT NULL DEFAULT '{}';
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS reply_chars integer NOT NULL DEFAULT 0;
     ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS tool_snapshot jsonb NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS source_served text NOT NULL DEFAULT 'google_news';
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS google_searches_failed integer NOT NULL DEFAULT 0;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS brave_requests integer NOT NULL DEFAULT 0;
+    ALTER TABLE run_diagnostics ADD COLUMN IF NOT EXISTS fallback_status text NOT NULL DEFAULT 'not_needed';
     CREATE INDEX IF NOT EXISTS run_diagnostics_user_created_idx ON run_diagnostics(user_id, created_at, id);
     CREATE TABLE IF NOT EXISTS run_candidate_diagnostics (
       id text PRIMARY KEY,
