@@ -1,8 +1,12 @@
-# Founder Problem Discovery
+# My Own Making
 
-Working label only. The product name is not decided.
+"Your Kind of Problem."
 
-A weekly tool that gives a founder problems that need their specific mix, from this week's real events, with a first move they can do in under two hours.
+My Own Making is a weekly tool that gives a founder problems matched to their specific mix, drawn from real events. Each problem comes with a first move that takes under two hours.
+
+**Live site:** https://myownmaking.com
+
+This repository holds the product's code. It was developed under the working name Founder Problem Discovery.
 
 ## Document map
 
