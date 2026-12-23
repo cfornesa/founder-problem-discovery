@@ -862,10 +862,11 @@ function renderChoiceBlock(problem, card, modeOverride = '') {
     }
     const details = document.createElement('span'); details.className = 'option-details';
     const title = decision?.kind === 'pick' && decision.optionId === option.id ? 'Your pick · ' : '';
-    appendText(details, 'strong', `${title}${roleLabels[option.role] || option.role} · ${option.differenceLabel}`);
+    appendText(details, 'strong', `${title}${roleLabels[option.role] || option.role}${typeof option.differenceLabel === 'string' && option.differenceLabel.trim() ? ` · ${option.differenceLabel}` : ''}`);
     appendText(details, 'span', option.currentText, 'option-text');
     for(const tool of option.tools||[])appendText(details,'span',toolDisplayLine(tool),'option-tool');
-    appendText(details, 'span', `${option.mechanismTag} · ${option.audienceTag}`, 'option-tags');
+    const tags = [option.mechanismTag, option.audienceTag].filter((tag) => typeof tag === 'string' && tag.trim());
+    if (tags.length) appendText(details, 'span', tags.join(' · '), 'option-tags');
     const cue = appendText(details, 'span', option.cue || '', 'option-cue'); cue.hidden = !option.cue; cue.dataset.optionCue = option.id;
     row.append(details); group.append(row);
     if (decision?.kind === 'pick' && decision.optionId === option.id && mode !== 'change') {
