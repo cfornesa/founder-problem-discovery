@@ -1,3 +1,5 @@
+import { isFeedCard } from './feed-rule.js';
+
 const questionBank = {
   free_month: 'What problem would you solve with one free month?',
   master_tool: 'What tool do you want to master this year?',
@@ -29,7 +31,11 @@ export async function readPublicShowcase(db) {
       (SELECT json_agg(json_build_object('title',s.title,'type',s.type,'publisher',s.publisher,'date',s.source_date,'link',s.link,'paywall',s.paywall) ORDER BY s.is_lead DESC,s.source_date DESC NULLS LAST,s.created_at) FROM problem_sources s WHERE s.problem_id=p.id AND s.user_id=p.user_id) AS sources,
       (SELECT json_agg(json_build_object('role',o.role,'text',COALESCE((SELECT e.after_text FROM option_edits e JOIN decisions d ON d.id=e.decision_id WHERE d.problem_id=p.id AND d.user_id=p.user_id AND d.is_current=true AND d.kind='pick' AND d.option_id=o.id ORDER BY e.created_at DESC LIMIT 1),o.text),'picked',EXISTS(SELECT 1 FROM decisions d WHERE d.problem_id=p.id AND d.user_id=p.user_id AND d.is_current=true AND d.kind='pick' AND d.option_id=o.id)) ORDER BY CASE o.role WHEN 'strong' THEN 1 WHEN 'unusual' THEN 2 WHEN 'wild' THEN 3 END) FROM options o WHERE o.problem_id=p.id AND o.user_id=p.user_id AND o.origin='model') AS options
       FROM problems p WHERE p.week_id=$1 AND p.user_id=$2 ORDER BY p.created_at,p.id`, [week.id,userId]);
-    const cards = result.rows.filter(card => card.title && card.who_has_it && card.statement && card.direction && card.deliverable && card.first_move && Array.isArray(card.gate_facts) && card.gate_facts.length && Array.isArray(card.sources) && card.sources.some(source => source.title && href(source.link)) && Array.isArray(card.options) && card.options.length === 3 && card.options.every(option => option.text?.trim()) && ['strong','unusual','wild'].every(role => card.options.some(option => option.role === role)));
+    const cards = result.rows.filter((card) => isFeedCard({
+      title: card.title, whoHasIt: card.who_has_it, statement: card.statement,
+      direction: card.direction, deliverable: card.deliverable, firstMove: card.first_move,
+      gateFacts: card.gate_facts, sources: card.sources, options: card.options,
+    }));
     if (cards.length >= 4) sets.push({ date: week.week_start instanceof Date ? week.week_start.toISOString().slice(0,10) : String(week.week_start).slice(0,10), cards: cards.map(card => ({
       title: card.title, problem: `${card.who_has_it} — ${card.statement}`, gate: `This needs ${card.gate_facts.join(' and ')}.`, direction: card.direction, deliverable: card.deliverable, firstMove: card.first_move,
       sources: card.sources.map(source => ({ title: source.title, type: sourceTypes[source.type] || source.type, publisher: source.publisher || 'Publisher unknown', date: source.date, link: href(source.link), trust: source.paywall ? 'Paywall' : (trustNotes[source.type] || '') })).filter(source => source.link),

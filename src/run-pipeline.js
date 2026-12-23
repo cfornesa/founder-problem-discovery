@@ -1,3 +1,5 @@
+import { isFeedCard } from './feed-rule.js';
+
 const types = new Set(['Digital', 'Physical', 'In-person', 'Hybrid']);
 const scales = new Set(['habits', 'work', 'community', 'world']);
 const roles = ['strong', 'unusual', 'wild'];
@@ -7,10 +9,10 @@ export const GENERATION_PROBLEM_AIM = 12;
 export const GENERATION_REPAIR_COUNT = 8;
 
 export function publicFeedEligibility(problems, articles) {
-  const count = problems.filter((problem) => problem.gateFacts?.length > 0
-    && problem.pairingSources?.some((index) => articles[index]?.title && articles[index]?.link)
-    && problem.options?.length === 3
-    && problem.options.every((option, index) => option.role === roles[index] && option.text)).length;
+  const count = problems.filter((problem) => isFeedCard({
+    ...problem,
+    sources: Array.isArray(problem.pairingSources) ? problem.pairingSources.map((index) => articles[index]) : [],
+  })).length;
   return {
     publicFeedCardCount: count,
     publicFeedLine: count < 4

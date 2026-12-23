@@ -177,11 +177,11 @@ assert.equal(Object.hasOwn(fiveRun.body.report, 'partialReason'), false);
 assert.doesNotMatch(JSON.stringify(fiveRun.body.report), /partial/);
 console.log('P4 PASS: a five-card set is ready and has no partial state or reason.');
 
-const noFactsCards = Array.from({ length: 5 }, (_, index) => ({ gateFacts: [], pairingSources: [0], options: candidate(index).options }));
+const noFactsCards = Array.from({ length: 5 }, (_, index) => ({ ...candidate(index), firstMove: 'Ask staff.', gateFacts: [], pairingSources: [0] }));
 const feedNone = publicFeedEligibility(noFactsCards, single.articles);
 assert.equal(feedNone.publicFeedCardCount, 0);
 assert.match(feedNone.publicFeedLine, /will not enter the public feed.*fact references/s);
-const factCards = Array.from({ length: 5 }, (_, index) => ({ gateFacts: ['Fact A'], pairingSources: [0], options: candidate(index).options }));
+const factCards = Array.from({ length: 5 }, (_, index) => ({ ...candidate(index), firstMove: 'Ask staff.', gateFacts: ['Fact A'], pairingSources: [0] }));
 const feedEligible = publicFeedEligibility(factCards, single.articles);
 assert.equal(feedEligible.publicFeedCardCount, 5);
 assert.equal(feedEligible.publicFeedLine, null);
@@ -265,5 +265,106 @@ assert.match(appSource, /elements\.laneFilter\.value \|\| item\.lane === element
 const publicSource = await readFile(new URL('../../src/public-pages.js', import.meta.url), 'utf8');
 assert.match(publicSource, /state IN \('ready','partial'\)/);
 const baselinePublicSource = execFileSync('git', ['show', '01977bbf3b60016bd8420dc91812464a39c0a2b2:src/public-pages.js'], { encoding: 'utf8' });
-assert.equal(publicSource, baselinePublicSource, 'public feed implementation is byte-for-byte unchanged');
-console.log('P8 PASS: old partial set read kept lane and state, rendered the legacy notice, accepted a decision, and retained identical feed output.');
+const oldFilter = baselinePublicSource.split('\n').find((line) => line.includes('const cards = result.rows.filter('));
+const adaptedFilter = publicSource.match(/    const cards = result\.rows\.filter\(\(card\) => isFeedCard\(\{[\s\S]*?\}\)\);/)?.[0];
+assert.ok(oldFilter && adaptedFilter, 'public feed filter is present');
+assert.equal(publicSource.replace("import { isFeedCard } from './feed-rule.js';\n\n", '').replace(adaptedFilter, oldFilter),
+  baselinePublicSource, 'public feed implementation outside the shared filter is unchanged');
+console.log('P8 PASS: old partial set read kept lane and state, rendered the legacy notice, accepted a decision, and kept the public page code unchanged outside the shared filter.');
+
+// Step 7 shared feed rule proofs.
+{
+  const { isFeedCard } = await import('../../src/feed-rule.js');
+  const { readPublicShowcase } = await import('../../src/public-pages.js');
+  const valid = {
+    title: 'Clinic forms', whoHasIt: 'Clinic staff', statement: 'Staff repeat forms.',
+    direction: 'Map repeated fields.', deliverable: 'A form map', firstMove: 'Ask staff.',
+    gateFacts: ['Clinic work'], sources: [{ title: 'Clinic report', link: 'https://example.test/report' }],
+    options: ['strong', 'unusual', 'wild'].map((role) => ({ role, text: role + ' test' })),
+  };
+
+  // Expected shared verdict and the three pin verdicts in pipeline, showcase, report order.
+  // The pipeline at the pin accepts some cards that cannot be saved.
+  const cases = [
+    ['valid', valid, true, [true, true, true]],
+    ['no gate facts', { ...valid, gateFacts: [] }, false, [false, false, false]],
+    ['no source title', { ...valid, sources: [{ title: '', link: valid.sources[0].link }] }, false, [false, false, false]],
+    ['non-http link', { ...valid, sources: [{ title: 'Report', link: 'ftp://example.test/report' }] }, false, [true, false, false]],
+    ['two options', { ...valid, options: valid.options.slice(0, 2) }, false, [false, false, false]],
+    ['duplicate role', { ...valid, options: [valid.options[0], valid.options[0], valid.options[2]] }, false, [false, false, false]],
+    ['blank option', { ...valid, options: [{ role: 'strong', text: '  ' }, ...valid.options.slice(1)] }, false, [true, false, false]],
+    ['empty statement', { ...valid, statement: '' }, false, [true, false, false]],
+    ['reordered options', { ...valid, options: [...valid.options].reverse() }, true, [false, true, true]],
+  ];
+
+  function pinVerdicts(card) {
+    const webLink = (value) => {
+      try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; }
+    };
+    const fields = card.title && card.whoHasIt && card.statement && card.direction && card.deliverable && card.firstMove;
+    const facts = Array.isArray(card.gateFacts) && card.gateFacts.length > 0;
+    const source = Array.isArray(card.sources) && card.sources.some((item) => item.title && webLink(item.link));
+    const roles = ['strong', 'unusual', 'wild'];
+    const three = Array.isArray(card.options) && card.options.length === 3;
+    return [
+      Boolean(facts && card.sources.some((item) => item.title && item.link) && three
+        && card.options.every((option, index) => option.role === roles[index] && option.text)),
+      Boolean(fields && facts && source && three && card.options.every((option) => option.text?.trim())
+        && roles.every((role) => card.options.some((option) => option.role === role))),
+      Boolean(fields && facts && source && three
+        && roles.every((role) => card.options.some((option) => option.role === role && option.text?.trim()))),
+    ];
+  }
+
+  function row(card) {
+    return {
+      title: card.title, who_has_it: card.whoHasIt, statement: card.statement,
+      direction: card.direction, deliverable: card.deliverable, first_move: card.firstMove,
+      gate_facts: card.gateFacts, sources: card.sources, options: card.options,
+    };
+  }
+
+  const previousUser = process.env.PUBLIC_SHOWCASE_USER_ID;
+  process.env.PUBLIC_SHOWCASE_USER_ID = 'fixture';
+  try {
+    for (const [name, card, expected, pinVerdictsExpected] of cases) {
+      assert.deepEqual(pinVerdicts(card), pinVerdictsExpected, 'pin ' + name);
+      assert.equal(isFeedCard(card), expected, 'P1 ' + name);
+      const problem = { ...card, pairingSources: card.sources.map((_, index) => index) };
+      const result = publicFeedEligibility(Array(4).fill(problem), card.sources);
+      assert.equal(result.publicFeedCardCount, expected ? 4 : 0, 'P2 ' + name);
+      assert.equal(result.publicFeedLine === null, expected, 'P2 line ' + name);
+      let queries = 0;
+      const db = { async query() {
+        queries++;
+        return { rows: queries === 1 ? [{ id: 'week', week_start: '2026-01-01' }] : Array(4).fill(row(card)) };
+      } };
+      const showcase = await readPublicShowcase(db);
+      assert.equal(Boolean(showcase), expected, 'P3 ' + name);
+      if (expected) assert.equal(showcase[0].cards.length, 4, 'P3 cards ' + name);
+      console.log(name, { expected, pinVerdicts: pinVerdictsExpected });
+    }
+  } finally {
+    if (previousUser === undefined) delete process.env.PUBLIC_SHOWCASE_USER_ID;
+    else process.env.PUBLIC_SHOWCASE_USER_ID = previousUser;
+  }
+
+  const read = (name) => readFile(new URL('../../src/' + name, import.meta.url), 'utf8');
+  const [server, pages, pipeline] = await Promise.all(['server.js', 'public-pages.js', 'run-pipeline.js'].map(read));
+  function section(source, start, end) {
+    const a = source.indexOf(start), b = source.indexOf(end, a);
+    assert.ok(a >= 0 && b > a, start);
+    return source.slice(a, b);
+  }
+  const report = section(server, "app.get('/api/weeks/:id/report'", "app.get(/^");
+  const showcase = section(pages, 'export async function readPublicShowcase', 'function showcaseCards');
+  const eligibility = section(pipeline, 'export function publicFeedEligibility', 'const cleanText');
+  for (const [part, variable] of [[report, 'item'], [showcase, 'card'], [eligibility, 'problem']]) {
+    const start = part.indexOf('.filter((' + variable + ') => isFeedCard(');
+    const end = part.indexOf('}))', start);
+    assert.ok(start >= 0 && end > start, 'shared filter for ' + variable);
+    const filter = part.slice(start, end);
+    assert.doesNotMatch(filter, /[&|]|\.some\(|\.every\(|\.length/);
+  }
+  console.log('P1 EXERCISED, P2 EXERCISED, P3 EXERCISED, P4 PASS (source proof)');
+}

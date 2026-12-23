@@ -1,3 +1,4 @@
+import { isFeedCard } from './feed-rule.js';
 import './load-env.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -1967,11 +1968,11 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
     const counts = await optionCounts(req.userId, all.map((item) => item.id));
     const geos = [...new Set(all.map((item) => item.geography))];
     const validLink = (value) => { try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; } };
-    const eligible = all.filter((item) => item.title && item.who_has_it && item.statement && item.direction && item.deliverable && item.first_move
-      && Array.isArray(item.gate_facts) && item.gate_facts.length > 0
-      && Array.isArray(item.sources) && item.sources.some((source) => source.title && validLink(source.link))
-      && Array.isArray(item.options) && item.options.length === 3
-      && ['strong', 'unusual', 'wild'].every((role) => item.options.some((option) => option.role === role && option.text?.trim())));
+    const eligible = all.filter((item) => isFeedCard({
+      title: item.title, whoHasIt: item.who_has_it, statement: item.statement,
+      direction: item.direction, deliverable: item.deliverable, firstMove: item.first_move,
+      gateFacts: item.gate_facts, sources: item.sources, options: item.options,
+    }));
     const publicFeedLine = eligible.length < 4
       ? `This saved set will not enter the public feed. Only ${eligible.length} of the 4 required cards have a fact reference and a titled, linked source.`
       : null;
