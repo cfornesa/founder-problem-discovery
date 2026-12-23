@@ -1,4 +1,4 @@
-modules = ["nodejs-20"]
+modules = ["nodejs-20", "postgresql-16"]
 run = "npm start"
 entrypoint = "src/server.js"
 
@@ -9,3 +9,6 @@ externalPort = 80
 [deployment]
 run = ["npm", "start"]
 deploymentTarget = "autoscale"
+
+[nix]
+channel = "stable-25_05"
