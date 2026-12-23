@@ -11,6 +11,7 @@ let sequence = 0;
 let runCount = 0;
 let searchPhaseCount = 0;
 let behavior = { delays: [], failAt: null };
+let releaseProvider;
 const doneByExecution = new Map();
 
 const pool = {
@@ -47,6 +48,18 @@ async function runForUser(founderId, trigger, _seed, executionId) {
   doneByExecution.set(executionId, { done, resolve: resolveDone });
   searchPhaseCount += 1;
   try {
+    if (behavior.holdProvider) {
+      await writeRunDiagnostic(pool, {
+        userId: founderId, runExecutionId: executionId, outcome: 'provider_error', stage: 'candidates',
+      });
+      await new Promise((resolve) => { releaseProvider = resolve; });
+      if (!behavior.leaveProvider) {
+        await writeRunDiagnostic(pool, {
+          userId: founderId, runExecutionId: executionId, outcome: 'request_failure', stage: 'candidates',
+        });
+      }
+      return;
+    }
     const stages = ['pool', 'candidates', 'options', 'support', 'select'];
     for (const [index, stage] of stages.entries()) {
       if (behavior.delays[index]) await new Promise((resolve) => setTimeout(resolve, behavior.delays[index]));
@@ -177,6 +190,28 @@ try {
   assert.equal(firstStart.executionId, secondStart.executionId, 'second request returns the in-flight execution');
   await doneByExecution.get(firstStart.executionId).done;
   console.log('A4 EXERCISED: two concurrent HTTP starts returned one execution ID; one pipeline and one search phase began.');
+
+  behavior = { holdProvider: true };
+  const held = await request('/api/run', { method: 'POST', body: '{}' });
+  assert.equal((await request(`/api/run/${held.executionId}`)).outcome, 'running');
+  console.log('Provider poll 1 EXERCISED: active provider error returns running.');
+  releaseProvider();
+  await doneByExecution.get(held.executionId).done;
+  await wait(0);
+  const finalFailure = await request(`/api/run/${held.executionId}`);
+  assert.equal(finalFailure.outcome, 'request_failure');
+  assert.equal(finalFailure.error, 'The run could not finish. Try again later.');
+  console.log('Provider poll 3 EXERCISED: later request failure is returned.');
+
+  behavior = { holdProvider: true, leaveProvider: true };
+  const abandoned = await request('/api/run', { method: 'POST', body: '{}' });
+  releaseProvider();
+  await doneByExecution.get(abandoned.executionId).done;
+  await wait(0);
+  const providerFailure = await request(`/api/run/${abandoned.executionId}`);
+  assert.equal(providerFailure.outcome, 'provider_error');
+  assert.equal(providerFailure.error, 'The run could not finish. Try again later.');
+  console.log('Provider poll 2 EXERCISED: inactive provider error returns failure.');
 } finally {
   await new Promise((resolve) => server.close(resolve));
 }

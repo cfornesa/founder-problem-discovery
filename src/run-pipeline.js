@@ -101,18 +101,29 @@ function repairText(parsed, lengthCut) {
   return `The prior reply ${lengthCut ? 'was cut off by the output limit' : `had fewer than 4 saveable problems. Failed field classes: ${failures}`}. Return a full fresh set of ${count} complete problems. Do not repair or refer to the prior candidates.`;
 }
 
-export async function generateProblems({ payload, articles, callModel, writeAttempt, notMeRepeat }) {
+export async function generateProblems({ payload, articles, callModel, writeAttempt, notMeRepeat, providerRetries = 0 }) {
   if (typeof callModel !== 'function') throw new TypeError('Generation requires the run-budgeted model caller.');
   let previous = null;
   let totalCostUsd = 0;
+  let retriesLeft = providerRetries;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     let response;
     let parsed = { problems: [], dropCounts: {}, candidateCount: 0 };
     const lengthCut = attempt === 2 && previous?.lengthCut;
     try {
-      response = await callModel(generationSystemPrompt(lengthCut ? GENERATION_REPAIR_COUNT : GENERATION_PROBLEM_AIM),
-        JSON.stringify({ ...payload, articles, ...(attempt > 1 ? { repair: repairText(previous, previous?.lengthCut) } : {}) }),
-        { maxTokens: GENERATION_MAX_OUTPUT_TOKENS });
+      const system = generationSystemPrompt(lengthCut ? GENERATION_REPAIR_COUNT : GENERATION_PROBLEM_AIM);
+      const user = JSON.stringify({ ...payload, articles, ...(attempt > 1 ? { repair: repairText(previous, previous?.lengthCut) } : {}) });
+      while (true) {
+        try {
+          response = await callModel(system, user, { maxTokens: GENERATION_MAX_OUTPUT_TOKENS });
+          break;
+        } catch (error) {
+          if (attempt === 2 || retriesLeft < 1 || error?.code === 'GENERATION_REPLY' || error?.code === 'GENERATION_FLOOR' || error?.code === 'MODEL_CONTENT_JSON_PARSE') throw error;
+          await writeAttempt?.({ attempt, response, parsed, outcome: 'provider_error', failureClass: 'instrument', errorCode: error?.code, errorClass: error?.name || 'Error', error });
+          totalCostUsd += error?.costUsd || 0;
+          retriesLeft -= 1;
+        }
+      }
       totalCostUsd += response?.costUsd || 0;
       if (response?.finishReason === 'length') throw Object.assign(new Error('The reply reached the output limit.'), { code: 'GENERATION_REPLY', fieldClasses: ['output_length'], lengthCut: true });
       parsed = parseGenerationReply(response?.value, articles, notMeRepeat);

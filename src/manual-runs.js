@@ -83,6 +83,7 @@ export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sam
       const row = result.rows[0];
       if (!row) return res.status(404).json({ error: 'This run was not found.' });
       if (row.outcome === 'running' || row.outcome === 'stage_completed' || row.outcome === 'floor_passed' || row.outcome === 'instrument_error'
+        || (row.outcome === 'provider_error' && manualRunsInFlight.get(req.userId) === req.params.executionId)
         || row.outcome === 'generation_retry' || row.outcome === 'generation_passed') {
         if (Date.now() - new Date(row.created_at).getTime() > manualRunOrphanMs) {
           const recorded = await writeRunDiagnostic(pool, {

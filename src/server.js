@@ -1279,6 +1279,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     };
     const generated = await generateProblems({
       payload: userPayload, articles: userPayload.articles,
+      providerRetries: trigger === 'manual' ? 1 : 0,
       callModel: async (system, user, options = {}) => {
         try {
           const response = await callForUser(userId, 'run', system, user, options.maxTokens, { runBudget });
