@@ -119,7 +119,7 @@ export async function generateProblems({ payload, articles, callModel, writeAtte
         throw error;
       }
       parsed.errorClass = error?.fieldClasses?.join(', ') || (error.code === 'MODEL_CONTENT_JSON_PARSE' ? 'invalid_json' : 'reply_shape');
-      parsed.lengthCut = error?.lengthCut === true;
+      parsed.lengthCut = error?.lengthCut === true || error?.finishReason === 'length';
       if (!response) totalCostUsd += error?.costUsd || 0;
       await writeAttempt?.({ attempt, response, parsed, outcome: 'generation_retry', failureClass: 'instrument', errorCode: error.code, errorClass: error.name, error });
       previous = parsed;
