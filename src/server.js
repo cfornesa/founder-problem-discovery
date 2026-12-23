@@ -1314,8 +1314,14 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       const placeParts = (value) => String(value || '').toLowerCase().split(',')
         .map((part) => part.trim()).filter((part) => part && part !== 'global');
       const cardPlaces = new Set(placeParts(geography));
+      const stopWords = new Set('the this that with from will would about into over after before their there these those news week city state local area people could should more than then them they your yours have has had not but and for are was were who how why what when where which while during new first'.split(' '));
+      const topicWords = (value) => String(value || '').toLowerCase().split(/[^a-z]+/)
+        .filter((word) => word.length >= 4 && !stopWords.has(word));
+      const cardWords = new Set(topicWords([candidate.title, candidate.whoHasIt, candidate.statement,
+        ...(Array.isArray(candidate.tags) ? candidate.tags : [])].join(' ')));
       const sourceIndexes = [sourceIndex, ...candidate.pairing.sources.filter((index) => index !== sourceIndex
-        && placeParts(userPayload.articles[index]?.geography).some((part) => cardPlaces.has(part)))].slice(0, 3);
+        && placeParts(userPayload.articles[index]?.geography).some((part) => cardPlaces.has(part))
+        && topicWords(userPayload.articles[index]?.title).some((word) => cardWords.has(word)))].slice(0, 3);
       return {
         id: null, candidateIndex, title: candidate.title, whoHasIt: candidate.whoHasIt,
         statement: candidate.statement, direction: candidate.direction, deliverable: candidate.deliverable,
