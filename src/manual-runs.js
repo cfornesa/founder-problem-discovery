@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 
+// Search retries end at 19 minutes. Model calls and the save finish within 30 minutes.
+const manualRunOrphanMs = 30 * 60 * 1000;
+
 function runFailureMessage(row) {
   if (row.outcome === 'pool_failure') {
     const counts = row.searches_failed > 0 ? `${row.searches_failed} of ${row.searches_attempted} searches failed. The run needs recent sources.` : '';
@@ -12,6 +15,7 @@ function runFailureMessage(row) {
     const places = row.places_found < 3 ? `The run found sources in ${row.places_found || 0} of the 3 places a set needs.` : '';
     return [problems, places, 'Try again later.'].filter(Boolean).join(' ');
   }
+  if (row.error_code === 'RUN_ORPHANED') return 'The run stopped before it finished. Try again later.';
   if (row.error_code === 'MANUAL_RUN_IN_FLIGHT') return 'A run is already in progress. Wait for it to finish.';
   if (row.outcome === 'guard_refusal') return 'The run could not finish. Try again later.';
   return row.error_code === 'PROFILE_REQUIRED' ? 'Save your profile before you run your week.'
@@ -71,7 +75,7 @@ export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sam
   app.get('/api/run/:executionId', requireDb, requireUser, async (req, res, next) => {
     try {
       const result = await pool.query(
-        `SELECT outcome, stage, failure_class, error_code, http_status, error_class, searches_attempted, searches_failed,
+        `SELECT outcome, stage, failure_class, error_code, http_status, error_class, created_at, searches_attempted, searches_failed,
                 articles, candidates, valid, places_found, drop_counts
          FROM run_diagnostics WHERE user_id=$1 AND run_execution_id=$2 AND trigger_kind='manual'
          ORDER BY created_at DESC, id DESC LIMIT 1`,
@@ -81,6 +85,17 @@ export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sam
       if (!row) return res.status(404).json({ error: 'This run was not found.' });
       if (row.outcome === 'running' || row.outcome === 'stage_completed' || row.outcome === 'floor_passed' || row.outcome === 'instrument_error'
         || row.outcome === 'generation_retry' || row.outcome === 'generation_passed') {
+        if (Date.now() - new Date(row.created_at).getTime() > manualRunOrphanMs) {
+          const recorded = await writeRunDiagnostic(pool, {
+            id: crypto.randomUUID(), userId: req.userId, runExecutionId: req.params.executionId, trigger: 'manual', attempt: 1,
+            articles: 0, candidates: 0, valid: 0, dropCounts: {}, outcome: 'request_failure', stage: row.stage,
+            failureClass: 'instrument', errorCode: 'RUN_ORPHANED',
+          });
+          if (!recorded) return res.status(503).json({ error: 'The run status could not be saved. Try again later.' });
+          if (manualRunsInFlight.get(req.userId) === req.params.executionId) manualRunsInFlight.delete(req.userId);
+          return res.json({ outcome: 'request_failure', executionId: req.params.executionId,
+            error: 'The run stopped before it finished. Try again later.' });
+        }
         return res.json({ outcome: 'running', executionId: req.params.executionId, stage: row.stage });
       }
       if (row.outcome === 'set_saved') {

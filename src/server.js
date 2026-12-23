@@ -1368,7 +1368,12 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       throw error;
     } finally { client.release(); }
     void evaluateFollowups(pool,userId).catch(()=>{});
-    const counts = await optionCounts(userId, problems.map((problem) => problem.id));
+    let counts;
+    try {
+      counts = await optionCounts(userId, problems.map((problem) => problem.id));
+    } catch {
+      counts = { roleCounts: { strong: 0, unusual: 0, wild: 0 }, intentCounts: { career: 0, learning: 0, fun: 0, community: 0 } };
+    }
     const report = {
       weekId: id, weekStart, version, cadenceDays: settings.cadence_days, intentLine,
       count: problems.length, state: 'ready', publicFeedCardCount, publicFeedLine,
