@@ -56,10 +56,13 @@ export function parseGenerationReply(value, articles, notMeRepeat = () => false)
   const dropCounts = {};
   const problems = [];
   const seen = new Set();
+  let candidateCount = 0;
   for (const raw of value.problems) {
+    candidateCount += 1;
     const failed = fieldClass(raw, articles, notMeRepeat);
     if (failed.length) {
-      for (const field of failed) dropCounts[field] = (dropCounts[field] || 0) + 1;
+      const field = failed[0];
+      dropCounts[field] = (dropCounts[field] || 0) + 1;
       continue;
     }
     const sourceLink = articles[raw.pairing.lead].link;
@@ -84,7 +87,7 @@ export function parseGenerationReply(value, articles, notMeRepeat = () => false)
     });
     if (problems.length === GENERATION_PROBLEM_AIM) break;
   }
-  return { problems, dropCounts, candidateCount: value.problems.length };
+  return { problems, dropCounts, candidateCount, unreadCount: value.problems.length - candidateCount };
 }
 
 function repairText(parsed, lengthCut) {
@@ -124,8 +127,11 @@ export async function generateProblems({ payload, articles, callModel, writeAtte
       await writeAttempt?.({ attempt, response, parsed, outcome: 'generation_retry', failureClass: 'instrument', errorCode: error.code, errorClass: error.name, error });
       previous = parsed;
       if (attempt === 2) throw Object.assign(new Error('The run did not produce four complete problems.'), {
-        code: 'GENERATION_FAILED', attempts: 2, candidates: parsed.candidateCount, valid: 0,
+        code: 'GENERATION_FAILED', attempts: 2, candidates: parsed.candidateCount, valid: parsed.problems.length,
         dropCounts: parsed.dropCounts, costUsd: totalCostUsd, runCostRecorded: true,
+        finishReason: response?.finishReason ?? error?.finishReason ?? null,
+        promptTokens: response?.promptTokens ?? response?.usage?.prompt_tokens ?? error?.promptTokens ?? null,
+        completionTokens: response?.completionTokens ?? response?.usage?.completion_tokens ?? error?.completionTokens ?? null,
       });
     }
   }

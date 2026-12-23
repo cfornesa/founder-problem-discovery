@@ -12,8 +12,7 @@ function runFailureMessage(row) {
   }
   if (row.outcome === 'floor_failure') {
     const problems = row.valid < 4 ? `The run found ${row.valid || 0} valid problems. A set needs 4.` : '';
-    const places = row.places_found < 3 ? `The run found sources in ${row.places_found || 0} of the 3 places a set needs.` : '';
-    return [problems, places, 'Try again later.'].filter(Boolean).join(' ');
+    return [problems, 'Try again later.'].filter(Boolean).join(' ');
   }
   if (row.error_code === 'RUN_ORPHANED') return 'The run stopped before it finished. Try again later.';
   if (row.error_code === 'MANUAL_RUN_IN_FLIGHT') return 'A run is already in progress. Wait for it to finish.';

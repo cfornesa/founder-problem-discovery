@@ -1271,8 +1271,8 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         replyChars: response?.replyChars || 0, stage: 'candidates', failureClass,
         errorCode: errorCode || null, errorClass: errorClass || null,
         finishReason: response?.finishReason ?? detail.finishReason ?? null,
-        promptTokens: response?.usage?.prompt_tokens ?? detail.promptTokens ?? null,
-        completionTokens: response?.completionTokens ?? response?.usage?.completion_tokens ?? detail.completionTokens ?? null,
+        promptTokens: response?.promptTokens ?? response?.usage?.prompt_tokens ?? detail.promptTokens ?? detail.usage?.prompt_tokens ?? null,
+        completionTokens: response?.completionTokens ?? response?.usage?.completion_tokens ?? detail.completionTokens ?? detail.usage?.completion_tokens ?? null,
         callsUsed: runBudget.callsUsed, costUsd: response?.costUsd ?? error?.costUsd ?? 0,
       });
     };
@@ -1318,7 +1318,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     });
     const { publicFeedCardCount, publicFeedLine } = publicFeedEligibility(problems, userPayload.articles);
     const attemptReports = [{ attempt: generated.attempts, articles: articlesForRun.length, candidates: generated.candidateCount,
-      valid: problems.length, dropped: generated.candidateCount - problems.length, drops: generated.dropCounts,
+      valid: problems.length, dropped: generated.candidateCount - problems.length, unread: generated.unreadCount, drops: generated.dropCounts,
       publicFeedCardCount, replyKeys: Object.keys(generated.response?.value || {}), replyChars: generated.response?.replyChars || 0,
       finishReason: generated.response?.finishReason || null,
       completionTokens: generated.response?.completionTokens ?? generated.response?.usage?.completion_tokens ?? null }];
@@ -1388,6 +1388,9 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       dropCounts: runDropCounts, outcome: 'set_saved', searchesAttempted: searchTasks.length,
       searchesFailed: failedQueries, placesFound: coveredGeos.length, stage: 'save', failureClass: 'none',
       callsUsed: runBudget.callsUsed, costUsd: totalCostUsd,
+      finishReason: generated.response?.finishReason ?? null,
+      promptTokens: generated.response?.promptTokens ?? generated.response?.usage?.prompt_tokens ?? null,
+      completionTokens: generated.response?.completionTokens ?? generated.response?.usage?.completion_tokens ?? null,
     });
     return { status: 201, body: { outcome: 'set_saved', executionId: runExecutionId,
       counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articlesForRun.length,
