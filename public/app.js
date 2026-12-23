@@ -1,7 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 const profileTemplate = `Short summary:\n[Write a few lines]\n\nSkills:\n[One fact per line]\n\nWork history:\n[One role or fact per line]\n\nEducation:\n[One fact per line]\n\nTraits:\n[One trait per line]\n\nInterests:\n[One interest per line]\n\nProjects:\n[One project you have worked on per line: its name, what it is, a link]\n\nLimits:\n[One limit per line]\n\nPlaces:\n[Country, region, or city]\n\nTools:\n[One tool per line, with level: want to learn, understands, or expert]\n\nPurposes:\n[Career or income, learning or study, fun, and/or community]\n\nLeave out passwords and private facts about other people.`;
 const elements = {
-  publicHome: $('#public-home'), appHeader: $('#app-header'),
+  appHeader: $('#app-header'),
   signIn: $('#sign-in-view'), app: $('#app-view'), profileStart: $('#profile-start'), profileEdit: $('#profile-edit'),
   week: $('#week-view'), source: $('#profile-source'), draft: $('#make-draft'), notice: $('#notice'), cards: $('#cards'),
   profileView: $('#profile-loop-view'), profileCurrent: $('#profile-current'), profileTools: $('#profile-tools'), profileProposals: $('#profile-proposals'), profileHistory: $('#profile-history'), profileFollowup: $('#profile-followup'), profileVersion: $('#profile-version'),
@@ -1478,8 +1478,19 @@ async function onRun() {
 
 async function setup() {
   const status = await fetch('/api/status').then((response) => response.json()).catch(() => ({}));
+  function showSignIn() {
+    elements.app.hidden = true;
+    elements.appHeader.hidden = true;
+    elements.signIn.hidden = false;
+    if (clerk) {
+      const link = document.createElement('a');
+      link.href = clerk.buildSignInUrl({ signInForceRedirectUrl: new URL('/app', window.location.origin).href });
+      link.textContent = 'Sign in';
+      $('#clerk-sign-in').replaceChildren(link);
+    }
+  }
   if (!window.APP_CONFIG?.clerkPublishableKey || !window.Clerk) {
-    loadHomeShowcase();
+    showSignIn();
     return;
   }
   clerk = window.Clerk;
@@ -1487,19 +1498,11 @@ async function setup() {
   const refresh = async () => {
     if (!clerk.user) {
       loadedUserId = null;
-      elements.app.hidden = true;
-      elements.signIn.hidden = true;
-      elements.publicHome.hidden = false;
-      elements.appHeader.hidden = true;
-      loadHomeShowcase();
-      const link = $('#public-sign-in');
-      link.href = clerk.buildSignInUrl({ redirectUrl: window.location.origin });
-      link.textContent = 'Sign in';
+      showSignIn();
       return;
     }
     $('#delete-done')?.remove();
     elements.signIn.hidden = true;
-    elements.publicHome.hidden = true;
     elements.appHeader.hidden = false;
     if (!$('#app-tagline')) {
       const tagline = document.createElement('p');
@@ -1618,21 +1621,6 @@ async function setup() {
   clerk.addListener(() => refresh());
   await refresh();
 }
-let homeShowcaseLoaded = false;
-async function loadHomeShowcase() {
-  if (homeShowcaseLoaded) return;
-  homeShowcaseLoaded = true;
-  try {
-    const response = await fetch('/showcase/home');
-    if (!response.ok) return;
-    const markup = await response.text();
-    if (!markup.trim()) return;
-    $('#home-showcase-cards').innerHTML = markup;
-    $('#home-showcase').hidden = false;
-    document.querySelectorAll('#public-home .example-link').forEach((link) => { link.hidden = false; });
-  } catch {}
-}
-
 setup().catch((error) => {
   console.error(`App startup failed (${error?.name || 'Error'}).`);
   $('#setup-state').hidden = false;

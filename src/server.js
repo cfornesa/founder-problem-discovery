@@ -477,8 +477,8 @@ if (!(process.env.NODE_ENV !== 'production' && process.env.ALLOW_LOCAL_TEST_USER
 app.use(setSecurityHeaders);
 app.use(express.json({ limit: '8mb' }));
 
-app.get('/', (_req, res, next) => {
-  fs.readFile(path.join(root, 'public/index.html'), 'utf8', (error, html) => {
+function servePage(file, res, next) {
+  fs.readFile(path.join(root, 'public', file), 'utf8', (error, html) => {
     if (error) return next(error);
     const versions = {
       'config.js': configScriptVersion,
@@ -489,7 +489,9 @@ app.get('/', (_req, res, next) => {
       (_match, script) => `src="/${script}?v=${versions[script]}"`);
     res.type('html').send(page);
   });
-});
+}
+app.get('/', (_req, res, next) => servePage('home.html', res, next));
+app.get('/app', (_req, res, next) => servePage('index.html', res, next));
 
 app.get('/config.js', (_req, res) => {
   res.type('application/javascript').send(configScript());
@@ -2011,7 +2013,7 @@ app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return re
 app.get('/showcase/home', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(''); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(''); return res.type('html').send(renderShowcase(showcase,true)); } catch(error) { next(error); } });
 app.get('/showcase/*path', (_req,res) => res.status(404).type('html').send(renderNotFound()));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'That action is not available.' }));
-app.use(express.static(path.join(root, 'public'), { index: 'index.html', maxAge: 0 }));
+app.use(express.static(path.join(root, 'public'), { index: false, maxAge: 0 }));
 
 app.use((error, _req, res, _next) => {
   const status = Number(error.status) || 500;
