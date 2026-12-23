@@ -512,6 +512,45 @@ async function request(path, options = {}) {
   return result;
 }
 
+async function loadHomeEditor(userId) {
+  const panel = $('#home-content-panel');
+  panel.hidden = true;
+  try {
+    const content = await request('/api/site-content');
+    if (loadedUserId !== userId) return;
+    $('#content-hero-title').value = content.heroTitle;
+    $('#content-tagline').value = content.tagline;
+    $('#content-intro').value = content.introText;
+    $('#content-showcase-link').value = content.showcaseLinkText;
+    $('#content-showcase-on').checked = content.showcaseOn === 'true';
+    $('#home-content-status').textContent = '';
+    panel.hidden = false;
+  } catch {}
+}
+
+async function saveHomeEditor(event) {
+  event.preventDefault();
+  const status = $('#home-content-status');
+  const button = event.currentTarget.querySelector('button');
+  const fields = {
+    heroTitle: $('#content-hero-title').value,
+    tagline: $('#content-tagline').value,
+    introText: $('#content-intro').value,
+    showcaseLinkText: $('#content-showcase-link').value,
+    showcaseOn: String($('#content-showcase-on').checked),
+  };
+  button.disabled = true;
+  status.textContent = '';
+  try {
+    await request('/api/site-content', { method: 'POST', body: JSON.stringify(fields) });
+    status.textContent = 'Home page text saved.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function fillProfile(profile = {}) {
   $('[data-profile-field="summary"]').value = profile.summary || '';
   document.querySelectorAll('[data-profile-lines]').forEach((field) => {
@@ -1498,6 +1537,7 @@ async function setup() {
   const refresh = async () => {
     if (!clerk.user) {
       loadedUserId = null;
+      $('#home-content-panel').hidden = true;
       showSignIn();
       return;
     }
@@ -1515,6 +1555,7 @@ async function setup() {
     const accountChanged = clerk.user.id !== loadedUserId;
     if (accountChanged) {
       loadedUserId = clerk.user.id;
+      loadHomeEditor(loadedUserId);
       savedProfile = null;
       elements.profileStart.hidden = true;
       elements.profileEdit.hidden = true;
@@ -1546,6 +1587,7 @@ async function setup() {
     else if (!status.generation) showNotice('The AI provider is not set up yet.');
   };
   $('#sign-out').addEventListener('click', () => clerk.signOut());
+  $('#home-content-form').addEventListener('submit', saveHomeEditor);
   $('#profile-template').value = profileTemplate;
   $('#profile-path-form').addEventListener('click', () => {
     showProfileEditor(profileForEdit || {});

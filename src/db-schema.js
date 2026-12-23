@@ -42,6 +42,11 @@ export const validationRecordsSchema = `
 
 async function ensureSchema(pool) {
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS site_content (
+      key text PRIMARY KEY,
+      value text NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS profiles (
       user_id text PRIMARY KEY,
       profile_json jsonb NOT NULL,

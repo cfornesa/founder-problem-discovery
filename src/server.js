@@ -8,6 +8,7 @@ import express from 'express';
 import { clerkClient, clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
+import { readContent, saveContent } from './site-content.js';
 import { generateProblems, publicFeedEligibility } from './run-pipeline.js';
 import { computeQueue as readQueue, computeGauge as readGauge } from './learning.js';
 import { readGraph, readGraphProblem, cueForOption } from './graph.js';
@@ -2012,6 +2013,19 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
 });
 
 app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
+app.get('/api/home-content', requireDb, async (_req, res, next) => {
+  try { res.json(await readContent(pool)); } catch (error) { next(error); }
+});
+app.get('/api/site-content', requireDb, requireUser, async (req, res, next) => {
+  const adminId = String(process.env.PUBLIC_SHOWCASE_USER_ID || '').trim();
+  if (!adminId || req.userId !== adminId) return res.status(403).json({ error: 'Admin access is required.' });
+  try { res.json(await readContent(pool)); } catch (error) { next(error); }
+});
+app.post('/api/site-content', sameOrigin, requireDb, requireUser, async (req, res, next) => {
+  const adminId = String(process.env.PUBLIC_SHOWCASE_USER_ID || '').trim();
+  if (!adminId || req.userId !== adminId) return res.status(403).json({ error: 'Admin access is required.' });
+  try { res.json(await saveContent(pool, req.body)); } catch (error) { next(error); }
+});
 app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"); return res.type('html').send(renderShowcase(showcase)); } catch(error) { next(error); } });
 app.get('/showcase/home', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(''); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(''); return res.type('html').send(renderShowcase(showcase,true)); } catch(error) { next(error); } });
 app.get('/showcase/*path', (_req,res) => res.status(404).type('html').send(renderNotFound()));
