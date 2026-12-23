@@ -1160,7 +1160,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const searchRetryDeadline = runStartedAt + 19 * 60 * 1000;
     const searchTask = async ({ topic, geography }) => {
       try {
-        return await searchArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId);
+        return (await searchArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId)).map((article) => ({ ...article, topic }));
       } catch (error) {
         logSearchFailure(runExecutionId, 'first_try', error);
         if (error?.status === 429 || error?.httpStatus === 429 || /HTTP 429\b/.test(String(error?.message || ''))) {
@@ -1171,7 +1171,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         }
         await new Promise((resolve) => setTimeout(resolve, 1000));
         try {
-          return await searchArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId);
+          return (await searchArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId)).map((article) => ({ ...article, topic }));
         } catch (error) {
           logSearchFailure(runExecutionId, 'retry', error);
           const detail = searchErrorDetail(error);
@@ -1197,12 +1197,12 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const poolChoice = await chooseArticlePool({
       googleLists: articleLists, googleFailures, searchTasks, geo, braveAvailable,
       braveSearch: async ({ topic, geography }) => {
-        try { return await searchBraveArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId, () => { braveHttpRequests += 1; }); }
+        try { return (await searchBraveArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId, () => { braveHttpRequests += 1; })).map((article) => ({ ...article, topic })); }
         catch (error) {
           logSearchFailure(runExecutionId, 'brave_first_try', error);
           if (error?.status === 429 || error?.httpStatus === 429 || /HTTP 429\b/.test(String(error?.message || ''))) throw error;
           await new Promise((resolve) => setTimeout(resolve, 1000));
-          try { return await searchBraveArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId, () => { braveHttpRequests += 1; }); }
+          try { return (await searchBraveArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId, () => { braveHttpRequests += 1; })).map((article) => ({ ...article, topic })); }
           catch (retryError) { logSearchFailure(runExecutionId, 'brave_retry', retryError); throw retryError; }
         }
       },
@@ -1304,6 +1304,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     progress.callsUsed = runBudget.callsUsed;
     progress.costUsd = totalCostUsd;
     const factIndexes = new Map(profile.facts.map((fact, index) => [factLabel(index), index]));
+    let leadWordMisses = 0;
     const problems = generated.problems.map((candidate, candidateIndex) => {
       const sourceIndex = candidate.pairing.lead;
       const article = userPayload.articles[sourceIndex];
@@ -1321,7 +1322,9 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         .filter((word) => word.length >= 4 && !stopWords.has(word));
       const cardWords = new Set(topicWords([candidate.title, candidate.whoHasIt, candidate.statement,
         ...(Array.isArray(candidate.tags) ? candidate.tags : [])].join(' ')));
+      if (!topicWords(article?.title).some((word) => cardWords.has(word))) leadWordMisses += 1;
       const sourceIndexes = [sourceIndex, ...candidate.pairing.sources.filter((index) => index !== sourceIndex
+        && articles[index]?.topic === articles[sourceIndex]?.topic
         && placeParts(userPayload.articles[index]?.geography).some((part) => cardPlaces.has(part))
         && topicWords(userPayload.articles[index]?.title).some((word) => cardWords.has(word)))].slice(0, 3);
       return {
@@ -1341,7 +1344,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       finishReason: generated.response?.finishReason || null,
       completionTokens: generated.response?.completionTokens ?? generated.response?.usage?.completion_tokens ?? null }];
     Object.assign(progress, { candidates: generated.candidateCount, valid: problems.length, dropCounts: generated.dropCounts });
-    const diagnostics = JSON.stringify({ attempts: attemptReports, dropCounts: generated.dropCounts, publicFeedLine,
+    const diagnostics = JSON.stringify({ attempts: attemptReports, dropCounts: generated.dropCounts, publicFeedLine, leadWordMisses,
       ...(trigger === 'manual' && generated.providerRetryRecovered ? { providerRetryRecovered: true } : {}) });
     const runDropCounts = { ...generated.dropCounts };
 
