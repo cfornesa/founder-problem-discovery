@@ -1071,15 +1071,19 @@ async function runForUser(userId, trigger, userSeed = null, executionId = null) 
   return result;
 }
 
+const runsInFlight = new Set();
+
 async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted = () => {}, executionId = null) {
   const runExecutionId = executionId || crypto.randomUUID();
   const runStartedAt = Date.now();
-  let client;
-  let transactionOpen = false;
+  const queryStep = async (sql, params) => {
+    const client = await pool.connect();
+    try { return await client.query(sql, params); }
+    finally { client.release(); }
+  };
   let currentStage = 'pool';
   const runBudget = { callsUsed: 0, reservedUsd: 0 };
   const progress = { searchesAttempted: 0, searchesFailed: 0, articles: 0, places: 0, candidates: 0, valid: 0, dropCounts: {}, callsUsed: 0, costUsd: 0, sourceServed: 'google_news', googleSearchesFailed: 0, braveRequests: 0, fallbackStatus: 'not_needed' };
-  let manualRunLock = false;
   const failureResult = async (status, error, options = {}) => {
     const outcome = options.outcome || 'request_failure';
     const cause = options.error || null;
@@ -1102,16 +1106,12 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     });
     return { status, body: { outcome, executionId: runExecutionId, error, counts: { ...progress } }, ...(options.skippedAtLimit ? { skippedAtLimit: true } : {}) };
   };
+  if (runsInFlight.has(userId)) return await failureResult(409, 'A run is already in progress. Wait for it to finish.', {
+    outcome: 'guard_refusal', failureClass: 'guard', errorCode: 'MANUAL_RUN_IN_FLIGHT', stage: 'pool',
+  });
+  runsInFlight.add(userId);
   try {
-    client = await pool.connect();
-    if (trigger === 'manual') {
-      const lock = await client.query("SELECT pg_try_advisory_lock(hashtext($1), hashtext('manual-run')) AS acquired", [userId]);
-      manualRunLock = Boolean(lock.rows[0]?.acquired);
-      if (!manualRunLock) return await failureResult(409, 'A run is already in progress. Wait for it to finish.', {
-        outcome: 'guard_refusal', failureClass: 'guard', errorCode: 'MANUAL_RUN_IN_FLIGHT', stage: 'pool',
-      });
-    }
-    const profileResult = await client.query('SELECT profile_json FROM profiles WHERE user_id = $1', [userId]);
+    const profileResult = await queryStep('SELECT profile_json FROM profiles WHERE user_id = $1', [userId]);
     const profile = profileResult.rows[0]?.profile_json;
     if (!profile) return await failureResult(409, 'Save your profile before you run your week.', { failureClass: 'guard', errorCode: 'PROFILE_REQUIRED', guard: 'profile_required', stage: 'pool' });
     if (!profile.facts || profile.facts.filter(Boolean).length < 2) return await failureResult(409, 'Add at least two profile facts, then save your profile.', { failureClass: 'guard', errorCode: 'PROFILE_FACTS_REQUIRED', guard: 'profile_facts', stage: 'pool' });
@@ -1120,18 +1120,18 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     }
     if (!configReady()) return await failureResult(503, 'The run cannot start because its AI service is not set up. Ask an administrator to check the setup.');
 
-    const userToolsResult = await client.query(`SELECT name,level FROM user_tools WHERE user_id=$1
+    const userToolsResult = await queryStep(`SELECT name,level FROM user_tools WHERE user_id=$1
       ORDER BY CASE level WHEN 'expert' THEN 1 WHEN 'understands' THEN 2 ELSE 3 END,name_key LIMIT 12`, [userId]);
     const userTools = userToolsResult.rows;
 
-    await client.query(`INSERT INTO run_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId]);
-    const settingResult = await client.query('SELECT cadence_days, window_start FROM run_settings WHERE user_id = $1', [userId]);
+    await queryStep(`INSERT INTO run_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId]);
+    const settingResult = await queryStep('SELECT cadence_days, window_start FROM run_settings WHERE user_id = $1', [userId]);
     const settings = settingResult.rows[0];
     const today = new Date().toISOString().slice(0, 10);
     const oldWindow = settings.window_start ? new Date(settings.window_start).toISOString().slice(0, 10) : null;
     const opensWindow = !oldWindow || today >= addDays(oldWindow, settings.cadence_days);
     const weekStart = opensWindow ? today : oldWindow;
-    const versionResult = await client.query('SELECT COALESCE(MAX(version), 0)::int AS max_version FROM weeks WHERE user_id = $1 AND week_start = $2', [userId, weekStart]);
+    const versionResult = await queryStep('SELECT COALESCE(MAX(version), 0)::int AS max_version FROM weeks WHERE user_id = $1 AND week_start = $2', [userId, weekStart]);
     const version = opensWindow ? 1 : versionResult.rows[0].max_version + 1;
     const nextRunAt = opensWindow ? new Date(`${addDays(weekStart, settings.cadence_days)}T00:00:00.000Z`) : null;
     const geo = geographies(profile);
@@ -1328,41 +1328,45 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
 
     currentStage = 'save';
     const id = crypto.randomUUID();
-    await client.query('BEGIN');
-    transactionOpen = true;
     const intentLine = composeIntentLine(profile);
-    await client.query(
-      'INSERT INTO weeks (id, user_id, week_start, version, state, cost_usd, search_queries, reason, steering_facts, intent_line) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10)',
-      [id, userId, weekStart, version, 'ready', totalCostUsd, JSON.stringify(searchQueries), diagnostics, null, intentLine],
-    );
-    for (const problem of problems) {
-      const leadArticle = userPayload.articles[problem.sourceIndex];
-      problem.id = crypto.randomUUID();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
       await client.query(
-        `INSERT INTO problems (id, week_id, user_id, title, who_has_it, statement, deliverable, first_move, direction, gate_facts, lane, geography, tags, lead_article, reach, intent, type, scale, durability)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13::jsonb, $14::jsonb, $15, $16, $17, $18, $19)`,
-        [problem.id, id, userId, problem.title, problem.whoHasIt, problem.statement, problem.deliverable, problem.firstMove,
-          problem.direction, JSON.stringify(problem.gateFacts), 'Novel', problem.geography,
-          JSON.stringify(problem.tags), JSON.stringify(leadArticle), problem.reach, problem.intent, problem.type, problem.scale, problem.durability],
+        'INSERT INTO weeks (id, user_id, week_start, version, state, cost_usd, search_queries, reason, steering_facts, intent_line) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10)',
+        [id, userId, weekStart, version, 'ready', totalCostUsd, JSON.stringify(searchQueries), diagnostics, null, intentLine],
       );
-      for (const [index, option] of problem.options.entries()) {
-        await client.query(`INSERT INTO options (id, user_id, problem_id, role, origin, position, text, difference_label, mechanism_tag, audience_tag, intent, type, scale)
-          VALUES ($1, $2, $3, $4, 'model', $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [crypto.randomUUID(), userId, problem.id, option.role, index + 1, option.text, option.differenceLabel,
-          option.mechanismTag, option.audienceTag, option.intent, option.type, option.scale]);
+      for (const problem of problems) {
+        const leadArticle = userPayload.articles[problem.sourceIndex];
+        problem.id = crypto.randomUUID();
+        await client.query(
+          `INSERT INTO problems (id, week_id, user_id, title, who_has_it, statement, deliverable, first_move, direction, gate_facts, lane, geography, tags, lead_article, reach, intent, type, scale, durability)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13::jsonb, $14::jsonb, $15, $16, $17, $18, $19)`,
+          [problem.id, id, userId, problem.title, problem.whoHasIt, problem.statement, problem.deliverable, problem.firstMove,
+            problem.direction, JSON.stringify(problem.gateFacts), 'Novel', problem.geography,
+            JSON.stringify(problem.tags), JSON.stringify(leadArticle), problem.reach, problem.intent, problem.type, problem.scale, problem.durability],
+        );
+        for (const [index, option] of problem.options.entries()) {
+          await client.query(`INSERT INTO options (id, user_id, problem_id, role, origin, position, text, difference_label, mechanism_tag, audience_tag, intent, type, scale)
+            VALUES ($1, $2, $3, $4, 'model', $5, $6, $7, $8, $9, $10, $11, $12)`,
+          [crypto.randomUUID(), userId, problem.id, option.role, index + 1, option.text, option.differenceLabel,
+            option.mechanismTag, option.audienceTag, option.intent, option.type, option.scale]);
+        }
+        const seenLinks = new Set();
+        for (const [index, sourceArticle] of problem.pairingSources.map((sourceIndex) => userPayload.articles[sourceIndex]).entries()) {
+          if (!sourceArticle?.link || seenLinks.has(sourceArticle.link)) continue;
+          seenLinks.add(sourceArticle.link);
+          await client.query(`INSERT INTO problem_sources (id, user_id, problem_id, title, type, publisher, source_date, link, is_lead)
+            VALUES ($1, $2, $3, $4, 'news_article', $5, $6::date, $7, $8) ON CONFLICT DO NOTHING`,
+          [crypto.randomUUID(), userId, problem.id, sourceArticle.title || 'Untitled source', sourceArticle.publisher || null,
+            (sourceArticle.publishedAt || sourceArticle.date || '').slice(0, 10) || null, sourceArticle.link, index === 0]);
+        }
       }
-      const seenLinks = new Set();
-      for (const [index, sourceArticle] of problem.pairingSources.map((sourceIndex) => userPayload.articles[sourceIndex]).entries()) {
-        if (!sourceArticle?.link || seenLinks.has(sourceArticle.link)) continue;
-        seenLinks.add(sourceArticle.link);
-        await client.query(`INSERT INTO problem_sources (id, user_id, problem_id, title, type, publisher, source_date, link, is_lead)
-          VALUES ($1, $2, $3, $4, 'news_article', $5, $6::date, $7, $8) ON CONFLICT DO NOTHING`,
-        [crypto.randomUUID(), userId, problem.id, sourceArticle.title || 'Untitled source', sourceArticle.publisher || null,
-          (sourceArticle.publishedAt || sourceArticle.date || '').slice(0, 10) || null, sourceArticle.link, index === 0]);
-      }
-    }
-    await client.query('COMMIT');
-    transactionOpen = false;
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
     void evaluateFollowups(pool,userId).catch(()=>{});
     const counts = await optionCounts(userId, problems.map((problem) => problem.id));
     const report = {
@@ -1384,7 +1388,6 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       counts: { searchesAttempted: searchTasks.length, searchesFailed: failedQueries, articles: articlesForRun.length,
         places: coveredGeos.length, candidates: generated.candidateCount, valid: problems.length, dropCounts: runDropCounts }, report } };
   } catch (error) {
-    if (transactionOpen) await client.query('ROLLBACK').catch(() => {});
     if (error.code === 'GENERATION_FAILED') {
       progress.candidates = error.candidates || 0;
       progress.valid = error.valid || 0;
@@ -1409,8 +1412,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       skippedAtLimit: error.code === 'RUN_ALLOWANCE_REACHED' && trigger === 'scheduled',
     });
   } finally {
-    if (manualRunLock) await client.query("SELECT pg_advisory_unlock(hashtext($1), hashtext('manual-run'))", [userId]).catch(() => {});
-    client?.release();
+    runsInFlight.delete(userId);
   }
 }
 
