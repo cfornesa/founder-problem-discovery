@@ -1333,7 +1333,8 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       finishReason: generated.response?.finishReason || null,
       completionTokens: generated.response?.completionTokens ?? generated.response?.usage?.completion_tokens ?? null }];
     Object.assign(progress, { candidates: generated.candidateCount, valid: problems.length, dropCounts: generated.dropCounts });
-    const diagnostics = JSON.stringify({ attempts: attemptReports, dropCounts: generated.dropCounts, publicFeedLine });
+    const diagnostics = JSON.stringify({ attempts: attemptReports, dropCounts: generated.dropCounts, publicFeedLine,
+      ...(trigger === 'manual' && generated.providerRetryRecovered ? { providerRetryRecovered: true } : {}) });
     const runDropCounts = { ...generated.dropCounts };
 
     currentStage = 'save';
@@ -1504,6 +1505,10 @@ function readPublicFeedLine(reason) {
   try { return JSON.parse(String(reason || '')).publicFeedLine || null; } catch { return null; }
 }
 
+function readProviderRetryRecovered(reason) {
+  try { return JSON.parse(String(reason || '')).providerRetryRecovered === true; } catch { return false; }
+}
+
 function factLabel(index) {
   let value = index + 1;
   let label = '';
@@ -1633,7 +1638,7 @@ async function readWeek(userId, id) {
   for (const count of reasonCounts.rows) notMeCounts[count.not_me_reason] = count.count;
   let partialReason = null;
   try { partialReason = JSON.parse(row.reason || '{}').partialReason || null; } catch {}
-  return { week: { ...row, partialReason, placeLabel: readPlaceLabel(row.reason), publicFeedLine: readPublicFeedLine(row.reason), dropCounts: readQualityDropCounts(row.reason), problems: problems.rows }, notMeCounts };
+  return { week: { ...row, partialReason, placeLabel: readPlaceLabel(row.reason), publicFeedLine: readPublicFeedLine(row.reason), dropCounts: readQualityDropCounts(row.reason), providerRetryRecovered: readProviderRetryRecovered(row.reason), problems: problems.rows }, notMeCounts };
 }
 
 async function optionCounts(userId, problemIds) {

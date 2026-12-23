@@ -106,6 +106,7 @@ export async function generateProblems({ payload, articles, callModel, writeAtte
   let previous = null;
   let totalCostUsd = 0;
   let retriesLeft = providerRetries;
+  let providerRetryRecovered = false;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     let response;
     let parsed = { problems: [], dropCounts: {}, candidateCount: 0 };
@@ -122,6 +123,7 @@ export async function generateProblems({ payload, articles, callModel, writeAtte
           await writeAttempt?.({ attempt, response, parsed, outcome: 'provider_error', failureClass: 'instrument', errorCode: error?.code, errorClass: error?.name || 'Error', error });
           totalCostUsd += error?.costUsd || 0;
           retriesLeft -= 1;
+          providerRetryRecovered = true;
         }
       }
       totalCostUsd += response?.costUsd || 0;
@@ -129,7 +131,7 @@ export async function generateProblems({ payload, articles, callModel, writeAtte
       parsed = parseGenerationReply(response?.value, articles, notMeRepeat);
       if (parsed.problems.length < 4) throw Object.assign(new Error('Fewer than four problems passed the save check.'), { code: 'GENERATION_FLOOR', fieldClasses: parsed.failedClasses ?? Object.keys(parsed.dropCounts) });
       await writeAttempt?.({ attempt, response, parsed, outcome: 'generation_passed', failureClass: 'none' });
-      return { ...parsed, attempts: attempt, response, responses: response ? [response] : [], costUsd: totalCostUsd };
+      return { ...parsed, attempts: attempt, response, responses: response ? [response] : [], costUsd: totalCostUsd, providerRetryRecovered };
     } catch (error) {
       if (response && !response.costUsd) totalCostUsd += error?.costUsd || 0;
       if (error?.code !== 'GENERATION_REPLY' && error?.code !== 'GENERATION_FLOOR' && error?.code !== 'MODEL_CONTENT_JSON_PARSE') {

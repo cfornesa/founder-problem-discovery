@@ -1262,6 +1262,9 @@ function showReport(week) {
   const feedLine = $('#report-feed');
   feedLine.textContent = week.publicFeedLine || '';
   feedLine.hidden = !week.publicFeedLine;
+  const retryLine = $('#report-retry');
+  retryLine.textContent = 'Recovered after a provider failure.';
+  retryLine.hidden = week.providerRetryRecovered !== true;
   const optionRows = problems.flatMap((problem) => problem.options || []);
   const roleCounts = week.roleCounts || Object.fromEntries(['strong', 'unusual', 'wild'].map((role) => [role, optionRows.filter((option) => option.role === role).length]));
   const intentCounts = week.intentCounts || Object.fromEntries(optionIntents.map((intent) => [intent, optionRows.filter((option) => option.intent === intent).length]));
