@@ -1310,13 +1310,18 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         return match?.[1] || match?.[2];
       }))].filter((label) => factIndexes.has(label));
       const gateFacts = factRefs.map((label) => profile.facts[factIndexes.get(label)]).filter(Boolean);
-      const sourceIndexes = [sourceIndex, ...candidate.pairing.sources.filter((index) => index !== sourceIndex)].slice(0, 3);
+      const geography = candidate.geography || article?.geography || '';
+      const placeParts = (value) => String(value || '').toLowerCase().split(',')
+        .map((part) => part.trim()).filter((part) => part && part !== 'global');
+      const cardPlaces = new Set(placeParts(geography));
+      const sourceIndexes = [sourceIndex, ...candidate.pairing.sources.filter((index) => index !== sourceIndex
+        && placeParts(userPayload.articles[index]?.geography).some((part) => cardPlaces.has(part)))].slice(0, 3);
       return {
         id: null, candidateIndex, title: candidate.title, whoHasIt: candidate.whoHasIt,
         statement: candidate.statement, direction: candidate.direction, deliverable: candidate.deliverable,
         firstMove: `First move: ${candidate.firstMove.action} — target: ${candidate.firstMove.target} — ${candidate.firstMove.minutes} minutes.`,
         sourceIndex, articleDate: article?.publishedAt || article?.date, lane: 'Novel',
-        geography: candidate.geography || article?.geography || '', pairingSources: sourceIndexes,
+        geography, pairingSources: sourceIndexes,
         gateFacts, tags: [], reach: null, intent: null, type: candidate.type, scale: candidate.scale,
         durability: candidate.durability, options: candidate.options,
       };
