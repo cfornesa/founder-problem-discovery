@@ -79,7 +79,8 @@ export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sam
       );
       const row = result.rows[0];
       if (!row) return res.status(404).json({ error: 'This run was not found.' });
-      if (row.outcome === 'running' || row.outcome === 'stage_completed' || row.outcome === 'floor_passed' || row.outcome === 'instrument_error') {
+      if (row.outcome === 'running' || row.outcome === 'stage_completed' || row.outcome === 'floor_passed' || row.outcome === 'instrument_error'
+        || row.outcome === 'generation_retry' || row.outcome === 'generation_passed') {
         return res.json({ outcome: 'running', executionId: req.params.executionId, stage: row.stage });
       }
       if (row.outcome === 'set_saved') {
