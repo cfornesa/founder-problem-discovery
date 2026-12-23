@@ -1303,7 +1303,10 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const problems = generated.problems.map((candidate, candidateIndex) => {
       const sourceIndex = candidate.pairing.lead;
       const article = userPayload.articles[sourceIndex];
-      const factRefs = [...new Set(candidate.factRefs)].filter((label) => factIndexes.has(label));
+      const factRefs = [...new Set(candidate.factRefs.map((ref) => {
+        const match = ref.trim().match(/^(?:([A-Z]+)|[Ff][Aa][Cc][Tt] ([A-Z]+):?)$/);
+        return match?.[1] || match?.[2];
+      }))].filter((label) => factIndexes.has(label));
       const gateFacts = factRefs.map((label) => profile.facts[factIndexes.get(label)]).filter(Boolean);
       const sourceIndexes = [sourceIndex, ...candidate.pairing.sources.filter((index) => index !== sourceIndex)].slice(0, 3);
       return {
