@@ -55,6 +55,7 @@ console.log('P1 EXERCISED');
 const bad = { ...cards[0], title: '', direction: '' };
 const parsedBad = parseGenerationReply({ problems: [bad, cards[0], cards[0]] }, articles);
 assert.deepEqual(parsedBad.dropCounts, { problem: 1, exact_duplicate: 1 });
+assert.deepEqual(parsedBad.failedClasses, ['problem', 'direction']);
 assert.equal(parsedBad.candidateCount, 3);
 console.log('P3 EXERCISED');
 const parsed = parseGenerationReply({ problems: cards }, articles);

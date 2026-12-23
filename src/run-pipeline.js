@@ -54,6 +54,7 @@ function normalizedTitle(title) {
 export function parseGenerationReply(value, articles, notMeRepeat = () => false) {
   if (!value || !Array.isArray(value.problems)) throw Object.assign(new Error('The reply did not contain problems.'), { code: 'GENERATION_REPLY', fieldClasses: ['problem'] });
   const dropCounts = {};
+  const failedClasses = new Set();
   const problems = [];
   const seen = new Set();
   let candidateCount = 0;
@@ -61,6 +62,7 @@ export function parseGenerationReply(value, articles, notMeRepeat = () => false)
     candidateCount += 1;
     const failed = fieldClass(raw, articles, notMeRepeat);
     if (failed.length) {
+      for (const field of failed) failedClasses.add(field);
       const field = failed[0];
       dropCounts[field] = (dropCounts[field] || 0) + 1;
       continue;
@@ -87,11 +89,11 @@ export function parseGenerationReply(value, articles, notMeRepeat = () => false)
     });
     if (problems.length === GENERATION_PROBLEM_AIM) break;
   }
-  return { problems, dropCounts, candidateCount, unreadCount: value.problems.length - candidateCount };
+  return { problems, dropCounts, failedClasses: [...failedClasses], candidateCount, unreadCount: value.problems.length - candidateCount };
 }
 
 function repairText(parsed, lengthCut) {
-  const classes = Object.keys(parsed?.dropCounts || {}).filter((key) => key !== 'exact_duplicate');
+  const classes = (parsed?.failedClasses ?? Object.keys(parsed?.dropCounts || {})).filter((key) => key !== 'exact_duplicate');
   const failures = classes.length ? classes.join(', ') : (parsed?.errorClass || 'reply shape');
   const count = lengthCut ? GENERATION_REPAIR_COUNT : GENERATION_PROBLEM_AIM;
   return `The prior reply ${lengthCut ? 'was cut off by the output limit' : `had fewer than 4 saveable problems. Failed field classes: ${failures}`}. Return a full fresh set of ${count} complete problems. Do not repair or refer to the prior candidates.`;
@@ -112,7 +114,7 @@ export async function generateProblems({ payload, articles, callModel, writeAtte
       totalCostUsd += response?.costUsd || 0;
       if (response?.finishReason === 'length') throw Object.assign(new Error('The reply reached the output limit.'), { code: 'GENERATION_REPLY', fieldClasses: ['output_length'], lengthCut: true });
       parsed = parseGenerationReply(response?.value, articles, notMeRepeat);
-      if (parsed.problems.length < 4) throw Object.assign(new Error('Fewer than four problems passed the save check.'), { code: 'GENERATION_FLOOR', fieldClasses: Object.keys(parsed.dropCounts) });
+      if (parsed.problems.length < 4) throw Object.assign(new Error('Fewer than four problems passed the save check.'), { code: 'GENERATION_FLOOR', fieldClasses: parsed.failedClasses ?? Object.keys(parsed.dropCounts) });
       await writeAttempt?.({ attempt, response, parsed, outcome: 'generation_passed', failureClass: 'none' });
       return { ...parsed, attempts: attempt, response, responses: response ? [response] : [], costUsd: totalCostUsd };
     } catch (error) {
