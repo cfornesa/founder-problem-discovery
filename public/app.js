@@ -1300,7 +1300,11 @@ function showReport(week) {
   $('#report-count').textContent = `Count: ${problems.length} (${problems.length >= 4 ? 'pass' : 'check'})`;
   const feedLine = $('#report-feed');
   feedLine.textContent = week.publicFeedLine || '';
-  feedLine.hidden = !week.publicFeedLine;
+  if (week.pairingLine) {
+    if (week.publicFeedLine) feedLine.append(document.createElement('br'));
+    feedLine.append(document.createTextNode(week.pairingLine));
+  }
+  feedLine.hidden = !week.publicFeedLine && !week.pairingLine;
   const retryLine = $('#report-retry');
   retryLine.textContent = 'Recovered after a provider failure.';
   retryLine.hidden = week.providerRetryRecovered !== true;

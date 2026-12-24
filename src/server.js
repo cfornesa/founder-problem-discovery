@@ -1306,9 +1306,11 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     progress.costUsd = totalCostUsd;
     const factIndexes = new Map(profile.facts.map((fact, index) => [factLabel(index), index]));
     let leadWordMisses = 0;
+    let leadSwaps = 0;
+    let leadUnmatched = 0;
     const problems = generated.problems.map((candidate, candidateIndex) => {
-      const sourceIndex = candidate.pairing.lead;
-      const article = userPayload.articles[sourceIndex];
+      const originalLead = candidate.pairing.lead;
+      const article = userPayload.articles[originalLead];
       const factRefs = [...new Set(candidate.factRefs.map((ref) => {
         const match = ref.trim().match(/^(?:([A-Z]+)|[Ff][Aa][Cc][Tt] ([A-Z]+):?)$/);
         return match?.[1] || match?.[2];
@@ -1321,18 +1323,31 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       const stopWords = new Set('the this that with from will would about into over after before their there these those news week city state local area people could should more than then them they your yours have has had not but and for are was were who how why what when where which while during new first'.split(' '));
       const topicWords = (value) => String(value || '').toLowerCase().split(/[^a-z]+/)
         .filter((word) => word.length >= 4 && !stopWords.has(word));
-      const cardWords = new Set(topicWords([candidate.title, candidate.whoHasIt, candidate.statement,
-        ...(Array.isArray(candidate.tags) ? candidate.tags : [])].join(' ')));
-      if (!topicWords(article?.title).some((word) => cardWords.has(word))) leadWordMisses += 1;
-      const sourceIndexes = [sourceIndex, ...candidate.pairing.sources.filter((index) => index !== sourceIndex
-        && articles[index]?.topic === articles[sourceIndex]?.topic
+      const placeWords = new Set(topicWords(Object.values(userPayload.profile.geography || {}).join(' ')));
+      const cardWords = new Set(topicWords([candidate.title, ...(Array.isArray(candidate.tags) ? candidate.tags : [])].join(' '))
+        .filter((word) => !placeWords.has(word)));
+      const wordMatch = (index) => topicWords(userPayload.articles[index]?.title).some((word) => cardWords.has(word));
+      const extras = candidate.pairing.sources.filter((index) => index !== originalLead
+        && articles[index]?.topic === articles[originalLead]?.topic
         && placeParts(userPayload.articles[index]?.geography).some((part) => cardPlaces.has(part))
-        && topicWords(userPayload.articles[index]?.title).some((word) => cardWords.has(word)))].slice(0, 3);
+        && wordMatch(index));
+      let sourceIndex = originalLead;
+      if (!wordMatch(originalLead)) {
+        leadWordMisses += 1;
+        if (extras.length) {
+          sourceIndex = extras[0];
+          leadSwaps += 1;
+        } else {
+          leadUnmatched += 1;
+        }
+      }
+      const sourceIndexes = [sourceIndex, ...extras.filter((index) => index !== sourceIndex)].slice(0, 3);
+      const savedArticle = userPayload.articles[sourceIndex];
       return {
         id: null, candidateIndex, title: candidate.title, whoHasIt: candidate.whoHasIt,
         statement: candidate.statement, direction: candidate.direction, deliverable: candidate.deliverable,
         firstMove: `First move: ${candidate.firstMove.action} — target: ${candidate.firstMove.target} — ${candidate.firstMove.minutes} minutes.`,
-        sourceIndex, articleDate: article?.publishedAt || article?.date, lane: 'Novel',
+        sourceIndex, articleDate: savedArticle?.publishedAt || savedArticle?.date, lane: 'Novel',
         geography, pairingSources: sourceIndexes,
         gateFacts, tags: [], reach: null, intent: null, type: candidate.type, scale: candidate.scale,
         durability: candidate.durability, options: candidate.options,
@@ -1345,7 +1360,9 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       finishReason: generated.response?.finishReason || null,
       completionTokens: generated.response?.completionTokens ?? generated.response?.usage?.completion_tokens ?? null }];
     Object.assign(progress, { candidates: generated.candidateCount, valid: problems.length, dropCounts: generated.dropCounts });
-    const diagnostics = JSON.stringify({ attempts: attemptReports, dropCounts: generated.dropCounts, publicFeedLine, leadWordMisses,
+    const pairingLine = `Pairing: lead swaps ${leadSwaps}, unmatched leads ${leadUnmatched}.`;
+    const diagnostics = JSON.stringify({ attempts: attemptReports, dropCounts: generated.dropCounts, publicFeedLine,
+      leadWordMisses, leadSwaps, leadUnmatched, pairingLine,
       ...(trigger === 'manual' && generated.providerRetryRecovered ? { providerRetryRecovered: true } : {}) });
     const runDropCounts = { ...generated.dropCounts };
 
@@ -1399,7 +1416,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     }
     const report = {
       weekId: id, weekStart, version, cadenceDays: settings.cadence_days, intentLine,
-      count: problems.length, state: 'ready', publicFeedCardCount, publicFeedLine,
+      count: problems.length, state: 'ready', publicFeedCardCount, publicFeedLine, pairingLine,
       ...counts, geographies: [...new Set(problems.map((problem) => problem.geography))],
       searchQueries, profileTextInSearchQueries: !hasNoProfileText(searchQueries, profile),
       problems: problems.map(({ articleDate, pairingSources, candidateIndex, ...problem }) => ({ ...problem, leadArticle: userPayload.articles[problem.sourceIndex] })),
@@ -1515,6 +1532,10 @@ function readQualityDropCounts(reason) {
 
 function readPublicFeedLine(reason) {
   try { return JSON.parse(String(reason || '')).publicFeedLine || null; } catch { return null; }
+}
+
+function readPairingLine(reason) {
+  try { return JSON.parse(String(reason || '')).pairingLine || null; } catch { return null; }
 }
 
 function readProviderRetryRecovered(reason) {
@@ -1650,7 +1671,7 @@ async function readWeek(userId, id) {
   for (const count of reasonCounts.rows) notMeCounts[count.not_me_reason] = count.count;
   let partialReason = null;
   try { partialReason = JSON.parse(row.reason || '{}').partialReason || null; } catch {}
-  return { week: { ...row, partialReason, placeLabel: readPlaceLabel(row.reason), publicFeedLine: readPublicFeedLine(row.reason), dropCounts: readQualityDropCounts(row.reason), providerRetryRecovered: readProviderRetryRecovered(row.reason), problems: problems.rows }, notMeCounts };
+  return { week: { ...row, partialReason, placeLabel: readPlaceLabel(row.reason), publicFeedLine: readPublicFeedLine(row.reason), pairingLine: readPairingLine(row.reason), dropCounts: readQualityDropCounts(row.reason), providerRetryRecovered: readProviderRetryRecovered(row.reason), problems: problems.rows }, notMeCounts };
 }
 
 async function optionCounts(userId, problemIds) {
@@ -2004,7 +2025,7 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
       sourcePass: Array.isArray(item.sources) && item.sources.some((source) => source.title && validLink(source.link)) }));
     res.json({ report: {
       weekId: req.params.id, count: all.length, countPass: all.length >= 4,
-      publicFeedCardCount: eligible.length, publicFeedLine, ...counts, geographies: geos,
+      publicFeedCardCount: eligible.length, publicFeedLine, pairingLine: readPairingLine(week.rows[0].reason), ...counts, geographies: geos,
       checks, searchQueries: week.rows[0].search_queries,
       dropCounts: readQualityDropCounts(week.rows[0].reason),
       profileTextInSearchQueries: !hasNoProfileText(week.rows[0].search_queries, (await pool.query('SELECT profile_json FROM profiles WHERE user_id = $1', [req.userId])).rows[0]?.profile_json || {}),
