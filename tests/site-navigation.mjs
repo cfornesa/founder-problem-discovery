@@ -53,7 +53,7 @@ try {
   assert.equal(home.hasLogo, 'false');
   assert.equal('logo' in home, false);
   assert.equal((await fetch(`${base}/site-logo`)).status, 404);
-  for (const path of ['/', '/app', '/showcase']) {
+  for (const path of ['/', '/app', '/admin', '/showcase']) {
     const page = await fetch(base + path);
     assert.equal(page.status, 200, path);
     const html = await page.text();
@@ -61,7 +61,7 @@ try {
     assert.match(html, /class="site-brand" href="\/"/);
     assert.match(html, /href="\/nav\.css(?:\?v=[a-f0-9]+)?"/);
     assert.match(html, /src="\/nav\.js(?:\?v=[a-f0-9]+)?"/);
-    if (path === '/app') {
+    if (path === '/admin') {
       for (const id of ['content-logo', 'content-logo-preview', 'remove-content-logo', 'content-logo-display']) {
         assert.ok(html.includes(`id="${id}"`), id);
       }
@@ -123,6 +123,10 @@ async function harness(mode, hasLogo, signedIn) {
   assert.equal(probes, signedIn ? 1 : 0);
   assert.deepEqual(menu.children.map(item => item.children[0].textContent),
     signedIn ? ['Home', 'Showcase', 'Dashboard', 'Admin', 'Sign out'] : ['Home', 'Showcase', 'Sign in']);
+  if (signedIn) {
+    assert.equal(menu.children.find(item => item.children[0].textContent === 'Admin').children[0].href, '/admin');
+    assert.equal(menu.children.find(item => item.children[0].textContent === 'Dashboard').children[0].href, '/app');
+  }
   return brand;
 }
 assert.equal((await harness('name', true, false)).textContent, 'My Own Making');

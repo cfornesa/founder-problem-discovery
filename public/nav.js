@@ -56,7 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const admin = await probe;
     if (version !== renderVersion || clerk.user !== user) return;
-    if (admin) addItem('Admin', '/app');
+    if (admin) addItem('Admin', '/admin');
     addItem('Sign out', null, async () => {
       await clerk.signOut();
       window.location.assign('/');

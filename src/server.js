@@ -487,11 +487,12 @@ function servePage(file, res, next) {
       'config.js': configScriptVersion,
       'manual-run-poll.js': manualRunPollScriptVersion,
       'app.js': appScriptVersion,
+      'admin.js': appScriptVersion,
       'nav.js': scriptVersion(fs.readFileSync(path.join(root, 'public/nav.js'))),
       'nav.css': scriptVersion(fs.readFileSync(path.join(root, 'public/nav.css'))),
       'theme.js': scriptVersion(fs.readFileSync(path.join(root, 'public/theme.js'))),
     };
-    const page = html.replace(/(src|href)="\/(config\.js|manual-run-poll\.js|app\.js|theme\.js|nav\.js|nav\.css)\?v=__SERVER_VERSION__"/g,
+    const page = html.replace(/(src|href)="\/(config\.js|manual-run-poll\.js|app\.js|admin\.js|theme\.js|nav\.js|nav\.css)\?v=__SERVER_VERSION__"/g,
       (_match, attr, script) => `${attr}="/${script}?v=${versions[script]}"`)
       .replaceAll('__SITE_APPEARANCE__', siteAppearance);
     res.type('html').send(page);
@@ -503,6 +504,7 @@ function withSiteAppearance(html) {
 }
 app.get('/', (_req, res, next) => servePage('home.html', res, next));
 app.get('/app', (_req, res, next) => servePage('index.html', res, next));
+app.get('/admin', (_req, res, next) => servePage('admin.html', res, next));
 
 app.get('/config.js', (_req, res) => {
   res.type('application/javascript').send(configScript());
