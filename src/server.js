@@ -1337,7 +1337,15 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       let sourceIndex = originalLead;
       if (!leadMatchesWords) leadWordMisses += 1;
       if (!leadMatchesWords || leadAlreadyUsed) {
-        const replacement = extras.find((index) => !usedLeadIndexes.has(index));
+        const ownExtraReplacement = extras.find((index) => !usedLeadIndexes.has(index));
+        const ownSources = new Set(candidate.pairing.sources);
+        const poolReplacement = userPayload.articles.findIndex((poolArticle, index) => index !== originalLead
+          && !ownSources.has(index) && !usedLeadIndexes.has(index)
+          && poolArticle?.topic === article?.topic
+          && placeParts(poolArticle?.geography).some((part) => cardPlaces.has(part))
+          && wordMatch(index));
+        const replacement = ownExtraReplacement !== undefined ? ownExtraReplacement
+          : poolReplacement >= 0 ? poolReplacement : undefined;
         if (replacement !== undefined) {
           sourceIndex = replacement;
           leadSwaps += 1;
