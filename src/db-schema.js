@@ -264,6 +264,7 @@ async function ensureSchema(pool) {
       actual_usd numeric(12,6) NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, month_start)
     );
+    ALTER TABLE monthly_usage ADD COLUMN IF NOT EXISTS brave_requests integer NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS profile_draft_log (
       id text PRIMARY KEY,
       user_id text NOT NULL,

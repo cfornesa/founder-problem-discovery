@@ -37,6 +37,9 @@ const perRunCallBudget = 2;
 const perRunMoneyBudget = 0.03;
 const monthlyRunCallLimit = monthlyRunAllowance * perRunCallBudget;
 const monthlyCostCap = 1.00;
+const braveMonthlyCap = 1000;
+// This reserved ID is outside the Clerk user ID namespace.
+const braveUsageId = ':app:brave';
 const testRunExemptAccounts = new Set(String(process.env.TEST_RUN_EXEMPT_ACCOUNTS || '')
   .split(',').map((account) => account.trim().toLowerCase()).filter(Boolean));
 const monthlyProfileCallCap = 8;
@@ -132,14 +135,25 @@ async function searchBraveArticles(topic, geography, now = new Date(), deadline 
   url.searchParams.set('q', query);
   url.searchParams.set('freshness', 'pw');
   url.searchParams.set('count', '20');
-  onRequest();
   const response = await fetchWith429Retry(url, {
     headers: { 'X-Subscription-Token': process.env.BRAVE_SEARCH_API_KEY, accept: 'application/json' },
     signal: AbortSignal.timeout(12000),
   }, {
     deadline,
-    onRetry: (retryResponse, attempt) => {
+    fetchImpl: async (...args) => {
+      const month = currentMonthStart();
+      const reserved = await pool.query(
+        `INSERT INTO monthly_usage (user_id, month_start, brave_requests) VALUES ($1,$2,1)
+         ON CONFLICT (user_id, month_start) DO UPDATE
+         SET brave_requests = monthly_usage.brave_requests + 1
+         WHERE monthly_usage.brave_requests < $3 RETURNING brave_requests`,
+        [braveUsageId, month, braveMonthlyCap],
+      );
+      if (!reserved.rowCount) throw Object.assign(new Error('Brave request cap reached.'), { code: 'BRAVE_CAP' });
       onRequest();
+      return fetch(...args);
+    },
+    onRetry: (retryResponse, attempt) => {
       logSearchFailure(executionId, `brave_429_retry_${attempt}`, Object.assign(new Error(`Brave News search returned HTTP ${retryResponse.status}`), { status: retryResponse.status }));
     },
   });
@@ -1052,7 +1066,7 @@ async function refundRunAllowance(pool, userId, monthStart, runExecutionId, admi
     [userId, runExecutionId],
   );
   const final = diagnostic.rows[0];
-  if (!final || !(final.failure_class === 'instrument' || final.failure_class === 'guard' || final.outcome === 'floor_failure')) return false;
+  if (!final || !(final.failure_class === 'instrument' || final.failure_class === 'guard' || final.failure_class === 'pool' || final.outcome === 'floor_failure')) return false;
   const refunded = await pool.query(
     `UPDATE monthly_usage SET run_count = GREATEST(0, run_count - 1)
      WHERE user_id = $1 AND month_start = $2 AND run_count > 0`,
@@ -1168,6 +1182,13 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       : topicSeeds.map((topic, index) => ({ topic, geography: geo[index % geo.length] }));
     const searchQueries = searchTasks.map(({ topic, geography }) => `${topic} ${geography.query} when:7d`);
     if (!hasNoProfileText(searchQueries, profile)) return await failureResult(500, 'The search check did not pass. No search was sent. Try again later.', { failureClass: 'guard', errorCode: 'PROFILE_PRIVACY_GUARD', guard: 'profile_privacy', stage: 'pool' });
+    const monthStart = currentMonthStart();
+    const exempt = await isTestRunExempt(userId);
+    const runReserved = await reserveMonthlyRun(pool, userId, monthStart, exempt);
+    if (!runReserved) {
+      return await failureResult(429, 'You have used all 30 runs this month. They start again on the first of next month.', { skippedAtLimit: trigger === 'scheduled', stage: 'candidates', failureClass: 'guard', errorCode: 'RUN_ALLOWANCE_REACHED', guard: 'RUN_ALLOWANCE_REACHED' });
+    }
+    onAdmitted(exempt, monthStart);
     let failedQueries = 0;
     let firstSearchError = null;
     const searchRetryDeadline = runStartedAt + 19 * 60 * 1000;
@@ -1213,7 +1234,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         try { return (await searchBraveArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId, () => { braveHttpRequests += 1; })).map((article) => ({ ...article, topic })); }
         catch (error) {
           logSearchFailure(runExecutionId, 'brave_first_try', error);
-          if (error?.status === 429 || error?.httpStatus === 429 || /HTTP 429\b/.test(String(error?.message || ''))) throw error;
+          if (error?.code === 'BRAVE_CAP' || error?.status === 429 || error?.httpStatus === 429 || /HTTP 429\b/.test(String(error?.message || ''))) throw error;
           await new Promise((resolve) => setTimeout(resolve, 1000));
           try { return (await searchBraveArticles(topic, geography.query, new Date(), searchRetryDeadline, runExecutionId, () => { braveHttpRequests += 1; })).map((article) => ({ ...article, topic })); }
           catch (retryError) { logSearchFailure(runExecutionId, 'brave_retry', retryError); throw retryError; }
@@ -1235,6 +1256,10 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const poolDiagnostic = { sourceServed: poolChoice.source, googleSearchesFailed: googleFailures,
       braveRequests: poolChoice.braveRequests, fallbackStatus: progress.fallbackStatus };
     if (!poolChoice.passed) {
+      if (trigger === 'scheduled') {
+        await pool.query('UPDATE run_settings SET next_run_at = $2, updated_at = now() WHERE user_id = $1',
+          [userId, new Date(Date.now() + dayMs)]);
+      }
       console.log(`Run pool short: articles=${articles.length} geographies=${coveredGeos.length} failedQueries=${failedQueries}`);
       await writeRunDiagnostic(pool, {
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
@@ -1248,13 +1273,6 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         : 'There were not enough recent articles for a set.';
       return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: poolSearchesAttempted, searchesFailed: googleFailures + poolChoice.braveFailures, googleSearchesFailed: googleFailures, braveRequests: poolChoice.braveRequests, sourceServed: poolChoice.source, articles: articles.length, places: coveredGeos.length, candidates: 0, valid: 0, dropCounts } } };
     }
-    const monthStart = currentMonthStart();
-    const exempt = await isTestRunExempt(userId);
-    const runReserved = await reserveMonthlyRun(pool, userId, monthStart, exempt);
-    if (!runReserved) {
-      return await failureResult(429, 'You have used all 30 runs this month. They start again on the first of next month.', { skippedAtLimit: trigger === 'scheduled', stage: 'candidates', failureClass: 'guard', errorCode: 'RUN_ALLOWANCE_REACHED', guard: 'RUN_ALLOWANCE_REACHED' });
-    }
-    onAdmitted(exempt, monthStart);
     if (opensWindow) {
       await pool.query(`UPDATE run_settings SET window_start = $2, next_run_at = $3, updated_at = now() WHERE user_id = $1`, [userId, weekStart, nextRunAt]);
     }

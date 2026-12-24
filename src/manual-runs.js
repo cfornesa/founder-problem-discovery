@@ -14,6 +14,7 @@ function runFailureMessage(row) {
     const problems = row.valid < 4 ? `The run found ${row.valid || 0} valid problems. A set needs 4.` : '';
     return [problems, 'Try again later.'].filter(Boolean).join(' ');
   }
+  if (row.error_code === 'RUN_ALLOWANCE_REACHED') return 'You have used all 30 runs this month. They start again on the first of next month.';
   if (row.error_code === 'RUN_ORPHANED') return 'The run stopped before it finished. Try again later.';
   if (row.error_code === 'MANUAL_RUN_IN_FLIGHT') return 'A run is already in progress. Wait for it to finish.';
   if (row.outcome === 'guard_refusal') return 'The run could not finish. Try again later.';
