@@ -1521,27 +1521,43 @@ async function onRun() {
   }
 }
 
+function buildSignInUrl() {
+  const key = window.APP_CONFIG?.clerkPublishableKey;
+  const host = atob(key.replace(/^pk_(test|live)_/, '')).replace(/\$$/, '');
+  return `https://${host}/sign-in?redirect_url=${encodeURIComponent(`${window.location.origin}/app`)}`;
+}
+
 async function setup() {
   const status = await fetch('/api/status').then((response) => response.json()).catch(() => ({}));
+  let clerkLoaded = false;
   function showSignIn() {
     elements.app.hidden = true;
     elements.appHeader.hidden = true;
     elements.signIn.hidden = false;
-    if (clerk) {
+    if (clerkLoaded) {
       const theme = document.documentElement.dataset.theme;
       const styles = getComputedStyle(document.documentElement);
       const palette = (name) => styles.getPropertyValue(name).trim();
-      clerk.mountSignIn($('#clerk-sign-in'), {
-        appearance: {
-          variables: {
-            colorBackground: palette('--surface-card'),
-            colorText: palette('--text-main'),
-            colorPrimary: palette('--accent'),
-            colorInputBackground: palette('--surface-card'),
-            colorInputText: palette('--text-main'),
+      try {
+        clerk.mountSignIn($('#clerk-sign-in'), {
+          appearance: {
+            variables: {
+              colorBackground: palette('--surface-card'),
+              colorText: palette('--text-main'),
+              colorPrimary: palette('--accent'),
+              colorInputBackground: palette('--surface-card'),
+              colorInputText: palette('--text-main'),
+            },
           },
-        },
-      });
+        });
+        return;
+      } catch { /* Offer the hosted sign-in if mounting fails. */ }
+    }
+    if (window.APP_CONFIG?.clerkPublishableKey) {
+      const link = document.createElement('a');
+      link.href = buildSignInUrl();
+      link.textContent = 'Sign in';
+      $('#clerk-sign-in').replaceChildren(link);
     }
   }
   if (!window.APP_CONFIG?.clerkPublishableKey || !window.Clerk) {
@@ -1549,7 +1565,13 @@ async function setup() {
     return;
   }
   clerk = window.Clerk;
-  await clerk.load();
+  try {
+    await clerk.load();
+    clerkLoaded = true;
+  } catch {
+    showSignIn();
+    return;
+  }
   const refresh = async () => {
     if (!clerk.user) {
       loadedUserId = null;

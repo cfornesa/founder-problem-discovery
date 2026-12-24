@@ -56,7 +56,9 @@ try {
   const appScript = await (await fetch(`${base}/app.js`)).text();
   assert.doesNotMatch(homeScript, /buildSignInUrl/, 'Served /home.js still builds a hosted sign-in URL.');
   assert.match(appScript, /mountSignIn\s*\(\s*\$\('#clerk-sign-in'\)/, 'Served /app.js does not mount sign-in on #clerk-sign-in.');
-  assert.doesNotMatch(appScript, /buildSignInUrl/, 'Served /app.js still builds a hosted sign-in URL.');
+  assert.match(appScript, /function buildSignInUrl\(\)[\s\S]*?clerkPublishableKey[\s\S]*?atob\(key\.replace\(\/\^pk_\(test\|live\)_\//, 'Served /app.js does not derive the host from the publishable key.');
+  assert.match(appScript, /\/sign-in\?redirect_url=\$\{encodeURIComponent\(`\$\{window\.location\.origin\}\/app`\)\}/, 'Served /app.js is missing the app redirect.');
+  assert.match(appScript, /try\s*\{\s*await clerk\.load\(\);[\s\S]*?\}\s*catch\s*\{\s*showSignIn\(\);\s*return;/, 'Served /app.js does not route a Clerk load failure to sign-in.');
   console.log('P4 PASS /app night meta and versioned theme script; no localStorage theme script.');
   const current = await readContent(pool);
   const savedResponse = await fetch(`${base}/api/site-content`, {
