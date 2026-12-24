@@ -7,7 +7,7 @@ async function startHome() {
   await clerk.load();
   const refresh = () => {
     link.textContent = clerk.user ? 'Dashboard' : 'Sign in';
-    link.href = clerk.user ? '/app' : clerk.buildSignInUrl({ signInForceRedirectUrl: new URL('/app', window.location.origin).href });
+    link.href = '/app';
   };
   clerk.addListener(refresh);
   refresh();

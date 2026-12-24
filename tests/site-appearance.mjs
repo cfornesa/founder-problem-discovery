@@ -51,6 +51,12 @@ try {
   assert.equal(appAppearanceMeta?.[1], 'night', 'Served /app page did not replace the appearance token with night.');
   assert.ok(/<script src="\/theme\.js\?v=(?!__SERVER_VERSION__)[a-f0-9]+"><\/script>/.test(app), 'Served /app theme script version is still the token.');
   assert.doesNotMatch(app, /localStorage\.getItem\(['"]ykc-appearance['"]\)/, 'Served /app still has an inline localStorage theme script.');
+  assert.match(app, /<label for="content-appearance">Site appearance<\/label>/, 'Served /app is missing the Site appearance label.');
+  const homeScript = await (await fetch(`${base}/home.js`)).text();
+  const appScript = await (await fetch(`${base}/app.js`)).text();
+  assert.doesNotMatch(homeScript, /buildSignInUrl/, 'Served /home.js still builds a hosted sign-in URL.');
+  assert.match(appScript, /mountSignIn\s*\(\s*\$\('#clerk-sign-in'\)/, 'Served /app.js does not mount sign-in on #clerk-sign-in.');
+  assert.doesNotMatch(appScript, /buildSignInUrl/, 'Served /app.js still builds a hosted sign-in URL.');
   console.log('P4 PASS /app night meta and versioned theme script; no localStorage theme script.');
   const current = await readContent(pool);
   const savedResponse = await fetch(`${base}/api/site-content`, {

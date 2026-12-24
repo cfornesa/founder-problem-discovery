@@ -1528,10 +1528,20 @@ async function setup() {
     elements.appHeader.hidden = true;
     elements.signIn.hidden = false;
     if (clerk) {
-      const link = document.createElement('a');
-      link.href = clerk.buildSignInUrl({ signInForceRedirectUrl: new URL('/app', window.location.origin).href });
-      link.textContent = 'Sign in';
-      $('#clerk-sign-in').replaceChildren(link);
+      const theme = document.documentElement.dataset.theme;
+      const styles = getComputedStyle(document.documentElement);
+      const palette = (name) => styles.getPropertyValue(name).trim();
+      clerk.mountSignIn($('#clerk-sign-in'), {
+        appearance: {
+          variables: {
+            colorBackground: palette('--surface-card'),
+            colorText: palette('--text-main'),
+            colorPrimary: palette('--accent'),
+            colorInputBackground: palette('--surface-card'),
+            colorInputText: palette('--text-main'),
+          },
+        },
+      });
     }
   }
   if (!window.APP_CONFIG?.clerkPublishableKey || !window.Clerk) {
