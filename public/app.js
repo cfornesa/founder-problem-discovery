@@ -1524,7 +1524,10 @@ async function onRun() {
 function buildSignInUrl() {
   const key = window.APP_CONFIG?.clerkPublishableKey;
   const host = atob(key.replace(/^pk_(test|live)_/, '')).replace(/\$$/, '');
-  return `https://${host}/sign-in?redirect_url=${encodeURIComponent(`${window.location.origin}/app`)}`;
+  const portalHost = host.endsWith('.clerk.accounts.dev')
+    ? host.replace(/\.clerk\.accounts\.dev$/, '.accounts.dev')
+    : host.startsWith('clerk.') ? host.replace(/^clerk\./, 'accounts.') : host;
+  return `https://${portalHost}/sign-in?redirect_url=${encodeURIComponent(`${window.location.origin}/app`)}`;
 }
 
 async function setup() {

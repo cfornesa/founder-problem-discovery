@@ -57,6 +57,8 @@ try {
   assert.doesNotMatch(homeScript, /buildSignInUrl/, 'Served /home.js still builds a hosted sign-in URL.');
   assert.match(appScript, /mountSignIn\s*\(\s*\$\('#clerk-sign-in'\)/, 'Served /app.js does not mount sign-in on #clerk-sign-in.');
   assert.match(appScript, /function buildSignInUrl\(\)[\s\S]*?clerkPublishableKey[\s\S]*?atob\(key\.replace\(\/\^pk_\(test\|live\)_\//, 'Served /app.js does not derive the host from the publishable key.');
+  assert.ok(appScript.includes("host.endsWith('.clerk.accounts.dev')") && appScript.includes("host.replace(/\\.clerk\\.accounts\\.dev$/, '.accounts.dev')"), 'Served /app.js is missing the development portal mapping.');
+  assert.ok(appScript.includes("host.startsWith('clerk.')") && appScript.includes("host.replace(/^clerk\\./, 'accounts.')"), 'Served /app.js is missing the production portal mapping.');
   assert.match(appScript, /\/sign-in\?redirect_url=\$\{encodeURIComponent\(`\$\{window\.location\.origin\}\/app`\)\}/, 'Served /app.js is missing the app redirect.');
   assert.match(appScript, /try\s*\{\s*await clerk\.load\(\);[\s\S]*?\}\s*catch\s*\{\s*showSignIn\(\);\s*return;/, 'Served /app.js does not route a Clerk load failure to sign-in.');
   console.log('P4 PASS /app night meta and versioned theme script; no localStorage theme script.');
