@@ -18,6 +18,7 @@ async function request(path, options = {}) {
 
 
 let pendingLogo = '';
+let loadedLogo = '';
 let logoError = '';
 let logoReading = false;
 let logoReadVersion = 0;
@@ -47,7 +48,7 @@ function readLogoFile(event) {
     logoReading = false;
     const value = String(reader.result);
     if (value.length > 350000 || !value.startsWith(`data:${file.type};base64,`)) {
-      logoError = 'The logo must be a supported image of at most 350000 data URL characters.';
+      logoError = 'The logo is too large. Choose an image under about 0.25 MB.';
       status.textContent = logoError;
       return;
     }
@@ -95,7 +96,10 @@ async function saveHomeEditor(event) {
   status.textContent = '';
   try {
     await request('/api/site-content', { method: 'POST', body: JSON.stringify(fields) });
-    status.textContent = 'Home page text saved.';
+    status.textContent = fields.logo === loadedLogo
+      ? 'Home page text saved.'
+      : fields.logo ? 'Home page text saved. Logo updated.' : 'Home page text saved. Logo removed.';
+    loadedLogo = fields.logo;
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -136,6 +140,7 @@ async function startAdmin() {
     $('#content-showcase-on').checked = content.showcaseOn === 'true';
     $('#content-appearance').value = content.appearance;
     pendingLogo = content.logo;
+    loadedLogo = content.logo;
     $('#content-logo').value = '';
     $('#content-logo-display').value = content.logoDisplay;
     showLogoPreview(Boolean(content.logo));

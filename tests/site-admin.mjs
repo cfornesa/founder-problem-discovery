@@ -50,6 +50,11 @@ try {
 }
 
 const script = await readFile(new URL('../public/admin.js', import.meta.url), 'utf8');
+for (const text of [
+  'The logo is too large. Choose an image under about 0.25 MB.',
+  'Home page text saved. Logo updated.',
+  'Home page text saved. Logo removed.',
+]) assert.ok(script.includes(text));
 const content = {
   heroTitle: 'Title', tagline: 'Tag', introText: 'Intro', showcaseLinkText: 'Link',
   showcaseOn: 'true', appearance: 'day', logo: 'data:image/png;base64,YQ==', logoDisplay: 'both',
