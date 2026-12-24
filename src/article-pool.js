@@ -26,7 +26,7 @@ export function buildArticlePool(articleLists, geo, failedQueries) {
     if (!groups.has(topic)) groups.set(topic, []);
     groups.get(topic).push(article);
   }
-  const floor = new Set([...groups.values()].flatMap((group) => group.slice(0, 5)));
+  const floor = new Set([...groups.values()].flatMap((group) => group.slice(0, 6)));
   const floorArticles = deduped.filter((article) => floor.has(article)).slice(0, 80);
   const remaining = deduped.filter((article) => !floor.has(article));
   const articles = [...floorArticles, ...remaining.slice(0, 80 - floorArticles.length)];
