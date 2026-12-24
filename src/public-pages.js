@@ -56,7 +56,11 @@ export function renderShowcase(showcase, home = false) {
   const newest = showcase[0];
   if (home) return `<p class="permission-note">${publicFeedNotice}</p><div class="cards">${showcaseCards(newest, 2)}</div>`;
   const sections = showcase.map(set => `<section class="showcase-set"><h2>Set date: ${esc(new Date(`${set.date}T12:00:00Z`).toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}))}</h2><div class="cards">${showcaseCards(set)}</div></section>`).join('');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Own Making — Your Kind of Problem.</title><link rel="stylesheet" href="/styles.css?v=showcase-2"></head><body data-public-page="showcase"><main class="public-page"><header class="public-header"><p>My Own Making</p><p class="public-tagline">Your Kind of Change</p><h1>Your Kind of Problem.</h1><p>Real problem sets from the founder's own account, shown with his permission.</p></header><p class="permission-note">${publicFeedNotice}</p>${sections}</main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Own Making — Your Kind of Problem.</title><link rel="stylesheet" href="/styles.css?v=showcase-2"><link rel="stylesheet" href="/nav.css"></head><body data-public-page="showcase"><header class="site-navigation">
+      <a class="site-brand" href="/">My Own Making</a>
+      <button class="site-menu-toggle" type="button" aria-controls="site-menu" aria-expanded="false" aria-label="Menu">☰</button>
+      <nav aria-label="Site navigation"><ul id="site-menu" class="site-menu"></ul></nav>
+    </header><main class="public-page"><header class="public-header"><p>My Own Making</p><p class="public-tagline">Your Kind of Change</p><h1>Your Kind of Problem.</h1><p>Real problem sets from the founder's own account, shown with his permission.</p></header><p class="permission-note">${publicFeedNotice}</p>${sections}</main><script src="/config.js"></script><script src="/vendor/clerk.js?v=iteration-1-5" defer></script><script src="/nav.js" defer></script></body></html>`;
 }
 
 export async function readPublicPortfolio(db, handle) {

@@ -8,12 +8,19 @@
     <meta name="site-appearance" content="__SITE_APPEARANCE__">
     <script src="/theme.js?v=__SERVER_VERSION__"></script>
     <link rel="stylesheet" href="/styles.css?v=appearance-20261115">
+    <link rel="stylesheet" href="/nav.css?v=__SERVER_VERSION__">
     <script src="/config.js?v=__SERVER_VERSION__"></script>
+    <script src="/nav.js?v=__SERVER_VERSION__" defer></script>
     <script src="/vendor/clerk.js?v=iteration-1-5" defer></script>
     <script src="/manual-run-poll.js?v=__SERVER_VERSION__" defer></script>
     <script src="/app.js?v=__SERVER_VERSION__" defer></script>
   </head>
   <body>
+    <header class="site-navigation">
+      <a class="site-brand" href="/">My Own Making</a>
+      <button class="site-menu-toggle" type="button" aria-controls="site-menu" aria-expanded="false" aria-label="Menu">☰</button>
+      <nav aria-label="Site navigation"><ul id="site-menu" class="site-menu"></ul></nav>
+    </header>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <main class="page" id="main-content">
       <header id="app-header" class="page-header" hidden>
@@ -61,6 +68,15 @@
             <label><input id="content-showcase-on" type="checkbox"> Show the showcase</label>
             <label for="content-appearance">Site appearance</label>
             <select id="content-appearance"><option value="day">Day</option><option value="night">Night</option><option value="system">System</option></select>
+            <fieldset>
+              <legend>Site logo</legend>
+              <label for="content-logo">Upload logo</label>
+              <input id="content-logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml">
+              <img id="content-logo-preview" alt="Site logo preview" hidden style="max-height:80px;max-width:100%">
+              <button id="remove-content-logo" class="button button-quiet" type="button">Remove logo</button>
+              <label for="content-logo-display">Brand display</label>
+              <select id="content-logo-display"><option value="name">Name</option><option value="logo">Logo</option><option value="both">Logo and name</option></select>
+            </fieldset>
             <button class="button" type="submit">Save</button>
             <p id="home-content-status" class="quiet" role="status" aria-live="polite"></p>
           </form>

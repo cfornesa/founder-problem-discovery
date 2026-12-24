@@ -487,10 +487,12 @@ function servePage(file, res, next) {
       'config.js': configScriptVersion,
       'manual-run-poll.js': manualRunPollScriptVersion,
       'app.js': appScriptVersion,
+      'nav.js': scriptVersion(fs.readFileSync(path.join(root, 'public/nav.js'))),
+      'nav.css': scriptVersion(fs.readFileSync(path.join(root, 'public/nav.css'))),
       'theme.js': scriptVersion(fs.readFileSync(path.join(root, 'public/theme.js'))),
     };
-    const page = html.replace(/src="\/(config\.js|manual-run-poll\.js|app\.js|theme\.js)\?v=__SERVER_VERSION__"/g,
-      (_match, script) => `src="/${script}?v=${versions[script]}"`)
+    const page = html.replace(/(src|href)="\/(config\.js|manual-run-poll\.js|app\.js|theme\.js|nav\.js|nav\.css)\?v=__SERVER_VERSION__"/g,
+      (_match, attr, script) => `${attr}="/${script}?v=${versions[script]}"`)
       .replaceAll('__SITE_APPEARANCE__', siteAppearance);
     res.type('html').send(page);
   });
@@ -2056,7 +2058,21 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
 
 app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
 app.get('/api/home-content', requireDb, async (_req, res, next) => {
-  try { res.json(await readContent(pool)); } catch (error) { next(error); }
+  try {
+    const { logo, ...content } = await readContent(pool);
+    res.json({ ...content, hasLogo: String(Boolean(logo)) });
+  } catch (error) { next(error); }
+});
+app.get('/site-logo', requireDb, async (_req, res, next) => {
+  try {
+    const { logo } = await readContent(pool);
+    if (!logo) return res.sendStatus(404);
+    const match = /^data:(image\/(?:png|jpeg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/]+={0,2})$/.exec(logo);
+    if (!match) return res.sendStatus(404);
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Content-Security-Policy', "script-src 'none'");
+    res.type(match[1]).send(Buffer.from(match[2], 'base64'));
+  } catch (error) { next(error); }
 });
 app.get('/api/site-content', requireDb, requireUser, async (req, res, next) => {
   const adminId = String(process.env.PUBLIC_SHOWCASE_USER_ID || '').trim();
@@ -2072,7 +2088,7 @@ app.post('/api/site-content', sameOrigin, requireDb, requireUser, async (req, re
     res.json(content);
   } catch (error) { next(error); }
 });
-app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"); return res.type('html').send(withSiteAppearance(renderShowcase(showcase))); } catch(error) { next(error); } });
+app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com; style-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com; img-src 'self' data: https://img.clerk.com; font-src 'self' https://*.clerk.accounts.dev https://*.clerk.com; connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com wss://*.clerk.accounts.dev wss://*.clerk.com; frame-src https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"); return res.type('html').send(withSiteAppearance(renderShowcase(showcase))); } catch(error) { next(error); } });
 app.get('/showcase/home', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(''); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(''); return res.type('html').send(renderShowcase(showcase,true)); } catch(error) { next(error); } });
 app.get('/showcase/*path', (_req,res) => res.status(404).type('html').send(renderNotFound()));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'That action is not available.' }));

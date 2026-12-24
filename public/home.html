@@ -8,11 +8,18 @@
     <meta name="site-appearance" content="__SITE_APPEARANCE__">
     <script src="/theme.js?v=__SERVER_VERSION__"></script>
     <link rel="stylesheet" href="/styles.css?v=appearance-20261115">
+    <link rel="stylesheet" href="/nav.css?v=__SERVER_VERSION__">
     <script src="/config.js?v=__SERVER_VERSION__"></script>
+    <script src="/nav.js?v=__SERVER_VERSION__" defer></script>
     <script src="/vendor/clerk.js?v=iteration-1-5" defer></script>
     <script src="/home.js" defer></script>
   </head>
   <body>
+    <header class="site-navigation">
+      <a class="site-brand" href="/">My Own Making</a>
+      <button class="site-menu-toggle" type="button" aria-controls="site-menu" aria-expanded="false" aria-label="Menu">☰</button>
+      <nav aria-label="Site navigation"><ul id="site-menu" class="site-menu"></ul></nav>
+    </header>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <main class="page" id="main-content">
       <section id="public-home" class="public-home" aria-labelledby="public-home-title">
