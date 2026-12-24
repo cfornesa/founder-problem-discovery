@@ -46,6 +46,12 @@ try {
   const themeScript = home.match(/<script src="\/theme\.js\?v=([a-f0-9]+)"><\/script>/);
   assert.ok(themeScript?.[1], 'Served home page did not replace the theme script version token.');
   console.log(`P4 PASS night meta and theme script version ${themeScript[1]}.`);
+  let app = await (await fetch(`${base}/app`)).text();
+  let appAppearanceMeta = app.match(/<meta name="site-appearance" content="([^"]+)">/);
+  assert.equal(appAppearanceMeta?.[1], 'night', 'Served /app page did not replace the appearance token with night.');
+  assert.ok(/<script src="\/theme\.js\?v=(?!__SERVER_VERSION__)[a-f0-9]+"><\/script>/.test(app), 'Served /app theme script version is still the token.');
+  assert.doesNotMatch(app, /localStorage\.getItem\(['"]ykc-appearance['"]\)/, 'Served /app still has an inline localStorage theme script.');
+  console.log('P4 PASS /app night meta and versioned theme script; no localStorage theme script.');
   const current = await readContent(pool);
   const savedResponse = await fetch(`${base}/api/site-content`, {
     method: 'POST',
@@ -58,6 +64,12 @@ try {
   assert.equal(appearanceMeta?.[1], 'system', 'Served home page did not replace the appearance token with system.');
   assert.ok(/<script src="\/theme\.js\?v=(?!__SERVER_VERSION__)[a-f0-9]+"><\/script>/.test(home), 'Served theme script version is still the token.');
   console.log('P4 PASS system meta and versioned theme script.');
+  app = await (await fetch(`${base}/app`)).text();
+  appAppearanceMeta = app.match(/<meta name="site-appearance" content="([^"]+)">/);
+  assert.equal(appAppearanceMeta?.[1], 'system', 'Served /app page did not replace the appearance token with system.');
+  assert.ok(/<script src="\/theme\.js\?v=(?!__SERVER_VERSION__)[a-f0-9]+"><\/script>/.test(app), 'Served /app theme script version is still the token.');
+  assert.doesNotMatch(app, /localStorage\.getItem\(['"]ykc-appearance['"]\)/, 'Served /app still has an inline localStorage theme script.');
+  console.log('P4 PASS /app system meta and versioned theme script; no localStorage theme script.');
 
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /<a class="button button-quiet" href="\/">View home<\/a>/);
