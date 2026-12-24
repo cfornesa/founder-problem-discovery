@@ -487,8 +487,9 @@ function servePage(file, res, next) {
       'config.js': configScriptVersion,
       'manual-run-poll.js': manualRunPollScriptVersion,
       'app.js': appScriptVersion,
+      'theme.js': scriptVersion(fs.readFileSync(path.join(root, 'public/theme.js'))),
     };
-    const page = html.replace(/src="\/(config\.js|manual-run-poll\.js|app\.js)\?v=__SERVER_VERSION__"/g,
+    const page = html.replace(/src="\/(config\.js|manual-run-poll\.js|app\.js|theme\.js)\?v=__SERVER_VERSION__"/g,
       (_match, script) => `src="/${script}?v=${versions[script]}"`)
       .replaceAll('__SITE_APPEARANCE__', siteAppearance);
     res.type('html').send(page);

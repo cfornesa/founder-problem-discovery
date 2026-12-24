@@ -41,9 +41,11 @@ try {
   console.log('P3 PASS: /api/home-content returns the stored appearance value night.');
 
   let home = await (await fetch(`${base}/`)).text();
-  let themeLine = home.split('\n').find((line) => line.includes("const raw='night'"));
-  assert.ok(themeLine, 'Served home page did not replace the appearance token with night.');
-  console.log(`P4 PASS night served line: ${themeLine.trim()}`);
+  let appearanceMeta = home.match(/<meta name="site-appearance" content="([^"]+)">/);
+  assert.equal(appearanceMeta?.[1], 'night', 'Served home page did not replace the appearance token with night.');
+  const themeScript = home.match(/<script src="\/theme\.js\?v=([a-f0-9]+)"><\/script>/);
+  assert.ok(themeScript?.[1], 'Served home page did not replace the theme script version token.');
+  console.log(`P4 PASS night meta and theme script version ${themeScript[1]}.`);
   const current = await readContent(pool);
   const savedResponse = await fetch(`${base}/api/site-content`, {
     method: 'POST',
@@ -52,9 +54,10 @@ try {
   });
   assert.equal(savedResponse.status, 200);
   home = await (await fetch(`${base}/`)).text();
-  themeLine = home.split('\n').find((line) => line.includes("const raw='system'"));
-  assert.ok(themeLine, 'Served home page did not replace the appearance token with system.');
-  console.log(`P4 PASS system served line: ${themeLine.trim()}`);
+  appearanceMeta = home.match(/<meta name="site-appearance" content="([^"]+)">/);
+  assert.equal(appearanceMeta?.[1], 'system', 'Served home page did not replace the appearance token with system.');
+  assert.ok(/<script src="\/theme\.js\?v=(?!__SERVER_VERSION__)[a-f0-9]+"><\/script>/.test(home), 'Served theme script version is still the token.');
+  console.log('P4 PASS system meta and versioned theme script.');
 
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /<a class="button button-quiet" href="\/">View home<\/a>/);
