@@ -1308,6 +1308,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     let leadWordMisses = 0;
     let leadSwaps = 0;
     let leadUnmatched = 0;
+    const usedLeadIndexes = new Set();
     const problems = generated.problems.map((candidate, candidateIndex) => {
       const originalLead = candidate.pairing.lead;
       const article = userPayload.articles[originalLead];
@@ -1331,16 +1332,20 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         && articles[index]?.topic === articles[originalLead]?.topic
         && placeParts(userPayload.articles[index]?.geography).some((part) => cardPlaces.has(part))
         && wordMatch(index));
+      const leadMatchesWords = wordMatch(originalLead);
+      const leadAlreadyUsed = usedLeadIndexes.has(originalLead);
       let sourceIndex = originalLead;
-      if (!wordMatch(originalLead)) {
-        leadWordMisses += 1;
-        if (extras.length) {
-          sourceIndex = extras[0];
+      if (!leadMatchesWords) leadWordMisses += 1;
+      if (!leadMatchesWords || leadAlreadyUsed) {
+        const replacement = extras.find((index) => !usedLeadIndexes.has(index));
+        if (replacement !== undefined) {
+          sourceIndex = replacement;
           leadSwaps += 1;
         } else {
           leadUnmatched += 1;
         }
       }
+      usedLeadIndexes.add(sourceIndex);
       const sourceIndexes = [sourceIndex, ...extras.filter((index) => index !== sourceIndex)].slice(0, 3);
       const savedArticle = userPayload.articles[sourceIndex];
       return {

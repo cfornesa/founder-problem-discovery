@@ -17,8 +17,19 @@ export function parseBraveNewsResults(payload, geography, now = new Date()) {
 }
 
 export function buildArticlePool(articleLists, geo, failedQueries) {
-  const articles = [...new Map(articleLists.flat().map((item) => [item.link, item])).values()]
-    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 80);
+  const deduped = [...new Map(articleLists.flat().map((item) => [item.link, item])).values()]
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const groups = new Map();
+  const noTopic = Symbol('no topic');
+  for (const article of deduped) {
+    const topic = article.topic == null ? noTopic : article.topic;
+    if (!groups.has(topic)) groups.set(topic, []);
+    groups.get(topic).push(article);
+  }
+  const floor = new Set([...groups.values()].flatMap((group) => group.slice(0, 5)));
+  const floorArticles = deduped.filter((article) => floor.has(article)).slice(0, 80);
+  const remaining = deduped.filter((article) => !floor.has(article));
+  const articles = [...floorArticles, ...remaining.slice(0, 80 - floorArticles.length)];
   const coveredPlaces = [...new Set(articles.map((article) => geo.find((entry) => entry.query === article.geography)?.label).filter(Boolean))];
   const strongPool = failedQueries === 0 && articles.length >= 60;
   const placeFloor = coveredPlaces.length === 2 && strongPool ? 2 : 3;
