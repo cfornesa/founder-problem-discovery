@@ -523,6 +523,7 @@ async function loadHomeEditor(userId) {
     $('#content-intro').value = content.introText;
     $('#content-showcase-link').value = content.showcaseLinkText;
     $('#content-showcase-on').checked = content.showcaseOn === 'true';
+    $('#content-appearance').value = content.appearance;
     $('#home-content-status').textContent = '';
     panel.hidden = false;
   } catch {}
@@ -538,6 +539,7 @@ async function saveHomeEditor(event) {
     introText: $('#content-intro').value,
     showcaseLinkText: $('#content-showcase-link').value,
     showcaseOn: String($('#content-showcase-on').checked),
+    appearance: $('#content-appearance').value,
   };
   button.disabled = true;
   status.textContent = '';

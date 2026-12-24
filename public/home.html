@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>My Own Making</title>
-    <script>try{const p=localStorage.getItem('ykc-appearance')||'system';const dark=p==='night'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'night':'day';}catch{document.documentElement.dataset.theme='day';}</script>
+    <script>try{const raw='__SITE_APPEARANCE__';const p=['day','night','system'].includes(raw)?raw:'system';const dark=p==='night'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'night':'day';}catch{document.documentElement.dataset.theme='day';}</script>
     <link rel="stylesheet" href="/styles.css?v=appearance-20261115">
     <script src="/config.js?v=__SERVER_VERSION__"></script>
     <script src="/vendor/clerk.js?v=iteration-1-5" defer></script>

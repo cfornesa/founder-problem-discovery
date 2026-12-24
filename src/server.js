@@ -50,6 +50,7 @@ const pool = process.env.DATABASE_URL
   ? new Pool({ connectionString: process.env.DATABASE_URL, max: 2, idleTimeoutMillis: 10000, allowExitOnIdle: true })
   : null;
 let dbReady = false;
+let siteAppearance = 'system';
 
 function scriptVersion(content) {
   return crypto.createHash('sha256').update(content).digest('hex').slice(0, 12);
@@ -419,6 +420,7 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
 async function initDb() {
   if (!pool) throw new Error('DATABASE_URL is not set.');
   await ensureSchema(pool);
+  siteAppearance = (await readContent(pool)).appearance;
   dbReady = true;
 }
 
@@ -487,9 +489,14 @@ function servePage(file, res, next) {
       'app.js': appScriptVersion,
     };
     const page = html.replace(/src="\/(config\.js|manual-run-poll\.js|app\.js)\?v=__SERVER_VERSION__"/g,
-      (_match, script) => `src="/${script}?v=${versions[script]}"`);
+      (_match, script) => `src="/${script}?v=${versions[script]}"`)
+      .replaceAll('__SITE_APPEARANCE__', siteAppearance);
     res.type('html').send(page);
   });
+}
+function withSiteAppearance(html) {
+  const appearanceScript = `<script>try{const raw='${siteAppearance}';const p=['day','night','system'].includes(raw)?raw:'system';const dark=p==='night'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'night':'day';}catch{document.documentElement.dataset.theme='day';}</script>`;
+  return html.replace('<head>', `<head>${appearanceScript}`);
 }
 app.get('/', (_req, res, next) => servePage('home.html', res, next));
 app.get('/app', (_req, res, next) => servePage('index.html', res, next));
@@ -2058,9 +2065,13 @@ app.get('/api/site-content', requireDb, requireUser, async (req, res, next) => {
 app.post('/api/site-content', sameOrigin, requireDb, requireUser, async (req, res, next) => {
   const adminId = String(process.env.PUBLIC_SHOWCASE_USER_ID || '').trim();
   if (!adminId || req.userId !== adminId) return res.status(403).json({ error: 'Admin access is required.' });
-  try { res.json(await saveContent(pool, req.body)); } catch (error) { next(error); }
+  try {
+    const content = await saveContent(pool, req.body);
+    siteAppearance = content.appearance;
+    res.json(content);
+  } catch (error) { next(error); }
 });
-app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"); return res.type('html').send(renderShowcase(showcase)); } catch(error) { next(error); } });
+app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"); return res.type('html').send(withSiteAppearance(renderShowcase(showcase))); } catch(error) { next(error); } });
 app.get('/showcase/home', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(''); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(''); return res.type('html').send(renderShowcase(showcase,true)); } catch(error) { next(error); } });
 app.get('/showcase/*path', (_req,res) => res.status(404).type('html').send(renderNotFound()));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'That action is not available.' }));

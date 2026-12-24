@@ -4,6 +4,7 @@ const defaults = {
   introText: 'Each week, My Own Making finds real problems that fit your skills, interests, and limits.',
   showcaseLinkText: "See the founder's problem sets",
   showcaseOn: 'true',
+  appearance: 'system',
 };
 
 const caps = { heroTitle: 120, tagline: 80, introText: 300, showcaseLinkText: 80 };
@@ -19,6 +20,7 @@ export async function saveContent(db, fields) {
     const value = fields?.[key];
     if (typeof value !== 'string' ||
         (key === 'showcaseOn' ? !['true', 'false'].includes(value)
+          : key === 'appearance' ? !['day', 'night', 'system'].includes(value)
           : value.length > caps[key] || /[\u0000-\u001f\u007f]|<[^>]*>/.test(value))) {
       const error = new Error('Use plain text within the field limits.');
       error.status = 400;
