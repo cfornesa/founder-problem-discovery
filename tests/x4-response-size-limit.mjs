@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { performance } from 'node:perf_hooks';
-import { readWebsitePages, WEBSITE_REVIEW_MAX_BYTES } from '../src/website-review.js';
+import { readWebsitePages, WEBSITE_REVIEW_MAX_MB } from '../src/website-review.js';
 
-const cap = WEBSITE_REVIEW_MAX_BYTES;
-assert.equal(cap, 1000000);
+const cap = WEBSITE_REVIEW_MAX_MB * 1024 * 1024;
+assert.equal(WEBSITE_REVIEW_MAX_MB, 1);
 const records = new Map();
 const small = '<html><main>Normal page text.</main></html>';
 const server = http.createServer((req, res) => {
