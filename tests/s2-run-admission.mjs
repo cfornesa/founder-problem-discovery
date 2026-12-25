@@ -21,7 +21,8 @@ const program = slice('function currentMonthStart(', 'async function isTestRunEx
   + 'async function isTestRunExempt() { return false; }\n'
   + slice('async function reserveMonthlyRun(', 'async function callForUser(')
   + slice('async function writeRunDiagnostic(', 'const runsInFlight = new Set();')
-  + slice('const runsInFlight = new Set();', 'registerManualRunRoutes(app,')
+  + slice('const runsInFlight = new Set();', 'async function recoverStaleRuns(')
+  + slice('async function runDueUsers(', 'registerManualRunRoutes(app,')
   + '\nglobalThis.run = runForUser; globalThis.due = runDueUsers;';
 let gate = null;
 function park() {
@@ -50,7 +51,7 @@ const contexts = pools.slice(0, 2).map((pool, instance) => {
     },
   };
   const context = vm.createContext({
-    crypto, pool: wrapped, dbReady: true, console, Date, Promise, Set, Buffer, RegExp,
+    crypto, pool: wrapped, dbReady: true, recoverStaleRuns: async () => new Set(), console, Date, Promise, Set, Buffer, RegExp,
     monthlyRunAllowance: 30, dayMs: 86400000, topicSeeds: ['clinic'],
     configReady: () => true, hasNoProfileText: () => true,
     geographies: () => [{ query: 'City', label: 'City' }],
@@ -124,7 +125,7 @@ try {
   const wait = new Promise(resolve => { release = resolve; });
   let failQuery = false, failRun = false;
   const scheduler = vm.createContext({
-    Date, console: { info() {} }, dbReady: true,
+    Date, console: { info() {} }, dbReady: true, recoverStaleRuns: async () => new Set(),
     pool: { async query() {
       queries++;
       if (failQuery) { failQuery = false; throw new Error('fixture'); }
@@ -137,7 +138,7 @@ try {
       return { status: 200 };
     },
   });
-  vm.runInContext(slice('let schedulerPassRunning = false;', 'registerManualRunRoutes(app,') + '\nglobalThis.due = runDueUsers;', scheduler);
+  vm.runInContext(slice('let schedulerPassRunning = false;', 'async function recoverStaleRuns(') + slice('async function runDueUsers(', 'registerManualRunRoutes(app,') + '\nglobalThis.due = runDueUsers;', scheduler);
   const first = scheduler.due();
   await started;
   await scheduler.due();

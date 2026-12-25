@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 // Search retries end at 19 minutes. Model calls and the save finish within 30 minutes.
-const manualRunOrphanMs = 30 * 60 * 1000;
+export const manualRunOrphanMs = Number(process.env.MANUAL_RUN_ORPHAN_MS || 30 * 60 * 1000);
 
 function runFailureMessage(row) {
   if (row.outcome === 'pool_failure') {
