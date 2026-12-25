@@ -1455,7 +1455,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
         firstMove: `First move: ${candidate.firstMove.action} — target: ${candidate.firstMove.target} — ${candidate.firstMove.minutes} minutes.`,
         sourceIndex, articleDate: savedArticle?.publishedAt || savedArticle?.date, lane: 'Novel',
         geography, pairingSources: sourceIndexes,
-        gateFacts, tags: [], reach: null, intent: null, type: candidate.type, scale: candidate.scale,
+        gateFacts, tags: [...new Set((Array.isArray(candidate.tags) ? candidate.tags : []).filter((tag) => typeof tag === 'string').map((tag) => tag.trim()).filter(Boolean))], reach: null, intent: null, type: candidate.type, scale: candidate.scale,
         durability: candidate.durability, options: candidate.options,
       };
     });
