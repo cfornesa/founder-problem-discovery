@@ -1,3 +1,5 @@
+import { keptByDecisionOrRating } from './kept-option.js';
+
 function tagValue(tag) {
   return String(typeof tag === 'string' ? tag : tag?.tag ?? tag?.name ?? '').trim();
 }
@@ -7,9 +9,7 @@ function titleCase(tag) {
 }
 
 function kept(problem, option) {
-  if (problem.decision?.kind === 'pick') return problem.decision.optionId === option.id;
-  if (problem.decision?.kind === 'own') return problem.decision.optionId === option.id && option.origin === 'user';
-  return !problem.decision && [4, 5].includes(problem.rating);
+  return keptByDecisionOrRating(problem.decision?.kind, problem.decision?.optionId, option.id, option.origin, problem.rating);
 }
 
 export async function readGraph(db, userId, problemId = null, includeAllVersions = false) {

@@ -6,7 +6,7 @@ export const projectStages = ['ideation','prototype','production','paused','comp
 const norm = (value) => String(value || '').trim().toLocaleLowerCase();
 function slugBase(title){return Array.from(String(title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'')).slice(0,60).join('').replace(/-+$/g,'')||'project';}
 export function optionIsKept(kind, selectedOptionId, optionId, origin) {
-  return selectedOptionId === optionId && (kind === 'pick' || (kind === 'own' && ['user','own'].includes(origin)));
+  return selectedOptionId === optionId && (kind === 'pick' || (kind === 'own' && origin === 'user'));
 }
 
 export function validateProjectPayload(value = {}) {

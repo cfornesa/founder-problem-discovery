@@ -3,11 +3,15 @@ import crypto from 'node:crypto';
 export const MONTHLY_REVIEW_ACT_CAP = 100;
 export const insightKinds = ['gap','conflict','next-step','give-back'];
 
+export async function countMonthlyReviewActs(db, userId) {
+  const count = await db.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')", [userId]);
+  return Number(count.rows[0]?.used || 0);
+}
+
 export async function reserveReviewAct(db,userId,kind,projectId) {
   const client=await db.connect();
   try { await client.query('BEGIN'); await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[userId]);
-    const count=await client.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[userId]);
-    const used=Number(count.rows[0]?.used||0);if(used>=MONTHLY_REVIEW_ACT_CAP)throw Object.assign(new Error(`You used ${MONTHLY_REVIEW_ACT_CAP} of ${MONTHLY_REVIEW_ACT_CAP} reviews this month. Try again next month.`),{status:429});
+    const used=await countMonthlyReviewActs(client,userId);if(used>=MONTHLY_REVIEW_ACT_CAP)throw Object.assign(new Error(`You used ${MONTHLY_REVIEW_ACT_CAP} of ${MONTHLY_REVIEW_ACT_CAP} reviews this month. Try again next month.`),{status:429});
     const id=crypto.randomUUID();await client.query('INSERT INTO review_acts(id,user_id,kind,project_id) VALUES($1,$2,$3,$4)',[id,userId,kind,projectId]);await client.query('COMMIT');return{id,used:used+1};
   } catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;} finally {client.release();}
 }

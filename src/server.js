@@ -1,4 +1,4 @@
-import { isFeedCard } from './feed-rule.js';
+import { isFeedCard, REQUIRED_FEED_CARDS } from './feed-rule.js';
 import './load-env.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,13 +9,13 @@ import { clerkClient, clerkMiddleware, getAuth } from '@clerk/express';
 import pg from 'pg';
 import { ensureSchema } from './db-schema.js';
 import { readContent, saveContent } from './site-content.js';
-import { generateProblems, publicFeedEligibility } from './run-pipeline.js';
+import { generateProblems, publicFeedEligibility, GENERATION_PROBLEM_FLOOR } from './run-pipeline.js';
 import { computeQueue as readQueue, computeGauge as readGauge } from './learning.js';
 import { readGraph, readGraphProblem, cueForOption } from './graph.js';
 import { captureDecision, captureChip, captureRating, captureNotMe, decideProposal, initializeProfileHistory, offerFirstSet, evaluateFollowups, answerFollowup, updateProxyWorkingNote } from './profile-loop.js';
 import { toolLevels, toolNameKey, validateToolFinds, proposeProfileTools, readUserTools, addManualTool, decideToolProposal } from './tools.js';
 import { listProjects, getProject, saveProject, deleteProject, optionIsKept, startProjectFromOption } from './projects.js';
-import { MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt, assembleProjectInput, normalizeInsights, saveInsights, reserveReviewAct, listProjectInsights, rejectProjectInsight } from './project-improvement.js';
+import { countMonthlyReviewActs, MONTHLY_REVIEW_ACT_CAP, improvementSystemPrompt, assembleProjectInput, normalizeInsights, saveInsights, reserveReviewAct, listProjectInsights, rejectProjectInsight } from './project-improvement.js';
 import { WEBSITE_REVIEW_PAGE_LIMIT, performWebsiteReview, listWebsiteReviews } from './website-review.js';
 import { readPublicPortfolio, readPublicProject, readPublicShowcase, renderPortfolio, renderPublicProject, renderShowcase, renderNotFound } from './public-pages.js';
 import { parseMultipart, extractProfileFiles } from './profile-upload.js';
@@ -582,12 +582,12 @@ app.get('/api/me', requireDb, requireUser, async (req, res, next) => {
 
 app.get('/api/projects', requireDb, requireUser, async (req,res,next)=>{try{res.json(await listProjects(pool,req.userId));}catch(error){next(error);}});
 app.put('/api/projects/order', sameOrigin, requireDb, requireUser, async (req,res,next)=>{const ids=req.body?.ids;if(!Array.isArray(ids))return res.status(400).json({error:'That order does not match your public projects.'});const client=await pool.connect();try{await client.query('BEGIN');const rows=await client.query("SELECT id FROM projects WHERE user_id=$1 AND visibility='public' ORDER BY id FOR UPDATE",[req.userId]);const expected=rows.rows.map(x=>x.id);if(ids.length!==expected.length||new Set(ids).size!==ids.length||ids.some(id=>!expected.includes(id))){await client.query('ROLLBACK');return res.status(400).json({error:'That order does not match your public projects.'});}for(let i=0;i<ids.length;i++)await client.query('UPDATE projects SET portfolio_order=$3 WHERE id=$1 AND user_id=$2',[ids[i],req.userId,i+1]);await client.query('COMMIT');res.json({saved:true});}catch(error){await client.query('ROLLBACK').catch(()=>{});next(error);}finally{client.release();}});
-app.get('/api/projects/:id/insights', requireDb, requireUser, async(req,res,next)=>{try{const [insights,acts]=await Promise.all([listProjectInsights(pool,req.userId,req.params.id),pool.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId])]);res.json({insights,used:Number(acts.rows[0]?.used||0),limit:MONTHLY_REVIEW_ACT_CAP});}catch(e){next(e);}});
+app.get('/api/projects/:id/insights', requireDb, requireUser, async(req,res,next)=>{try{const [insights,acts]=await Promise.all([listProjectInsights(pool,req.userId,req.params.id),countMonthlyReviewActs(pool,req.userId)]);res.json({insights,used:acts,limit:MONTHLY_REVIEW_ACT_CAP});}catch(e){next(e);}});
 app.post('/api/projects/:id/improve', sameOrigin, requireDb, requireUser, generationLimit, async(req,res,next)=>{try{
   const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});
   const input=await assembleProjectInput(pool,req.userId,project);const serialized=JSON.stringify(input);
   let actId=null;const result=await callForUser(req.userId,'run',improvementSystemPrompt,serialized,1800,{countRunCall:false,countProfileCall:false,onCall:async()=>{const act=await reserveReviewAct(pool,req.userId,'project-improvement',project.id);actId=act.id;}});
-  const normalized=normalizeInsights(result.value,input,result.replyChars);await saveInsights(pool,req.userId,project.id,normalized.insights,normalized.counts);await pool.query('UPDATE review_acts SET result=$2::jsonb, cost_usd=$4 WHERE id=$1 AND user_id=$3',[actId,JSON.stringify(normalized.actResult),req.userId,result.costUsd]);const used=await pool.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId]);res.json({insights:normalized.insights,counts:normalized.counts,used:Number(used.rows[0]?.used||0),limit:MONTHLY_REVIEW_ACT_CAP,message:normalized.insights.length?'Review ready.': 'Not enough stated yet.'});
+  const normalized=normalizeInsights(result.value,input,result.replyChars);await saveInsights(pool,req.userId,project.id,normalized.insights,normalized.counts);await pool.query('UPDATE review_acts SET result=$2::jsonb, cost_usd=$4 WHERE id=$1 AND user_id=$3',[actId,JSON.stringify(normalized.actResult),req.userId,result.costUsd]);const used=await countMonthlyReviewActs(pool,req.userId);res.json({insights:normalized.insights,counts:normalized.counts,used,limit:MONTHLY_REVIEW_ACT_CAP,message:normalized.insights.length?'Review ready.': 'Not enough stated yet.'});
 }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
 app.post('/api/projects/:id/insights/:insightId/decision',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{
   const decision=String(req.body?.decision||'');if(!['accept','reject'].includes(decision))return res.status(400).json({error:'Choose accept or reject.'});const row=await pool.query("SELECT * FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='proposed'",[req.params.insightId,req.params.id,req.userId]);if(!row.rowCount)return res.status(404).json({error:'This insight was not found.'});
@@ -611,8 +611,8 @@ app.post('/api/projects/:id/website-review',sameOrigin,requireDb,requireUser, ge
   if(!project.websiteUrl)return res.status(400).json({error:'Add a website address before you review this site.'});
   const readDate=new Date().toISOString().slice(0,10);
   const review=await performWebsiteReview({db:pool,userId:req.userId,projectId:project.id,websiteUrl:project.websiteUrl,project:await assembleProjectInput(pool,req.userId,project),readDate,readOptions:{maxPages:WEBSITE_REVIEW_PAGE_LIMIT},callModel:(system,user,maxTokens,options)=>callForUser(req.userId,'run',system,user,maxTokens,options),reserveAct:()=>reserveReviewAct(pool,req.userId,'website-review',project.id)});
-  const used=await pool.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId]);
-  res.json({...review,used:Number(used.rows[0]?.used||0),limit:MONTHLY_REVIEW_ACT_CAP});
+  const used=await countMonthlyReviewActs(pool,req.userId);
+  res.json({...review,used,limit:MONTHLY_REVIEW_ACT_CAP});
 }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
 app.delete('/api/projects/:id/website-reviews/:reviewId',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const q=await pool.query('UPDATE website_reviews SET dismissed=true WHERE id=$1 AND project_id=$2 AND user_id=$3 AND dismissed=false RETURNING id',[req.params.reviewId,req.params.id,req.userId]);if(!q.rowCount)return res.status(404).json({error:'This review was not found.'});res.json({dismissed:true});}catch(e){next(e);}});
 app.get('/api/projects/:id', requireDb, requireUser, async (req,res,next)=>{try{const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});res.json({project});}catch(error){next(error);}});
@@ -719,6 +719,10 @@ async function deleteProblemRows(client, userId, problemIds) {
   await client.query('DELETE FROM problems WHERE user_id=$1 AND id=ANY($2::text[])', [userId, problemIds]);
 }
 
+async function latestSet(db, userId) {
+  return db.query('SELECT id FROM weeks WHERE user_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1', [userId]);
+}
+
 app.delete('/api/problems/:id', sameOrigin, requireDb, requireUser, async (req,res,next) => {
   const client = await pool.connect();
   try {
@@ -727,7 +731,7 @@ app.delete('/api/problems/:id', sameOrigin, requireDb, requireUser, async (req,r
       FROM problems p JOIN weeks w ON w.id=p.week_id AND w.user_id=p.user_id
       WHERE p.id=$2 AND p.user_id=$1 FOR UPDATE OF p,w`, [req.userId, req.params.id]);
     if (!found.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({error:'This problem was not found.'}); }
-    const latest = await client.query('SELECT id FROM weeks WHERE user_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1', [req.userId]);
+    const latest = await latestSet(client, req.userId);
     if (found.rows[0].week_id !== latest.rows[0]?.id) { await client.query('ROLLBACK'); return res.status(404).json({error:'This problem was not found.'}); }
     await deleteProblemRows(client, req.userId, [found.rows[0].id]);
     await client.query('COMMIT');
@@ -1298,7 +1302,7 @@ async function runForUserPipeline(userId, trigger, onAdmitted = () => {}, execut
     const exempt = await isTestRunExempt(userId);
     const runReserved = await reserveMonthlyRun(pool, userId, monthStart, exempt, profileVersion);
     if (!runReserved) {
-      return await failureResult(429, 'You have used all 30 runs this month. They start again on the first of next month.', { skippedAtLimit: trigger === 'scheduled', stage: 'candidates', failureClass: 'guard', errorCode: 'RUN_ALLOWANCE_REACHED', guard: 'RUN_ALLOWANCE_REACHED' });
+      return await failureResult(429, `You have used all ${monthlyRunAllowance} runs this month. They start again on the first of next month.`, { skippedAtLimit: trigger === 'scheduled', stage: 'candidates', failureClass: 'guard', errorCode: 'RUN_ALLOWANCE_REACHED', guard: 'RUN_ALLOWANCE_REACHED' });
     }
     onAdmitted(exempt, monthStart);
     let failedQueries = 0;
@@ -1778,7 +1782,7 @@ async function settingsPayload(userId) {
   const usage = await pool.query('SELECT run_count FROM monthly_usage WHERE user_id = $1 AND month_start = $2', [userId, monthStart]);
   return { cadenceDays: setting.cadence_days, nextRunAt: setting.next_run_at,
     appearance: setting.appearance || 'system', windowStart: setting.window_start,
-    runsUsed: usage.rows[0]?.run_count || 0, runsAllowed: 30 };
+    runsUsed: usage.rows[0]?.run_count || 0, runsAllowed: monthlyRunAllowance };
 }
 
 app.get('/api/settings', requireDb, requireUser, async (req, res, next) => {
@@ -2040,7 +2044,7 @@ app.get('/api/ideas', requireDb, requireUser, async (req, res, next) => {
 
 app.get('/api/weeks/latest', requireDb, requireUser, async (req, res, next) => {
   try {
-    const latest = await pool.query(`SELECT id FROM weeks WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`, [req.userId]);
+    const latest = await latestSet(pool, req.userId);
     if (!latest.rowCount) return res.json({ week: null });
     const result = await readWeek(req.userId, latest.rows[0].id);
     const graph = await readGraph(pool, req.userId);
@@ -2268,14 +2272,14 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
       direction: item.direction, deliverable: item.deliverable, firstMove: item.first_move,
       gateFacts: item.gate_facts, sources: item.sources, options: item.options,
     }));
-    const publicFeedLine = eligible.length < 4
-      ? `This saved set will not enter the public feed. Only ${eligible.length} of the 4 required cards have a fact reference and a titled, linked source.`
+    const publicFeedLine = eligible.length < REQUIRED_FEED_CARDS
+      ? `This saved set will not enter the public feed. Only ${eligible.length} of the ${REQUIRED_FEED_CARDS} required cards have a fact reference and a titled, linked source.`
       : null;
     const checks = all.map((item) => ({ title: item.title, factsFound: item.gate_facts,
       factReferencePass: Array.isArray(item.gate_facts) && item.gate_facts.length > 0,
       sourcePass: Array.isArray(item.sources) && item.sources.some((source) => source.title && validLink(source.link)) }));
     res.json({ report: {
-      weekId: req.params.id, count: all.length, countPass: all.length >= 4,
+      weekId: req.params.id, count: all.length, countPass: all.length >= GENERATION_PROBLEM_FLOOR,
       publicFeedCardCount: eligible.length, publicFeedLine, pairingLine: readPairingLine(week.rows[0].reason), ...counts, geographies: geos,
       checks, searchQueries: week.rows[0].search_queries,
       dropCounts: readQualityDropCounts(week.rows[0].reason),
