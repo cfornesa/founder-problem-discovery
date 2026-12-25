@@ -591,10 +591,17 @@ app.post('/api/projects/:id/improve', sameOrigin, requireDb, requireUser, async(
 app.post('/api/projects/:id/insights/:insightId/decision',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{
   const decision=String(req.body?.decision||'');if(!['accept','reject'].includes(decision))return res.status(400).json({error:'Choose accept or reject.'});const row=await pool.query("SELECT * FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='proposed'",[req.params.insightId,req.params.id,req.userId]);if(!row.rowCount)return res.status(404).json({error:'This insight was not found.'});
   if(decision==='reject'){if(!await rejectProjectInsight(pool,req.userId,req.params.id,row.rows[0].id))return res.status(404).json({error:'This insight was not found.'});return res.json({rejected:true});}
-  const insight=row.rows[0], change=insight.proposed_change;const edited=String(req.body?.text??insight.text).slice(0,1000);
-  if(change){const project=await getProject(pool,req.userId,req.params.id);const value=req.body?.value??change.value;const payload={...project,[change.field]:value};await saveProject(pool,req.userId,payload,project.id);}
-  else await pool.query("UPDATE project_insights SET state='adopted',text=$2,decided_at=now() WHERE id=$1 AND user_id=$3",[insight.id,edited,req.userId]);
-  if(change)await pool.query("UPDATE project_insights SET state='adopted',text=$2,decided_at=now() WHERE id=$1 AND user_id=$3",[insight.id,edited,req.userId]);res.json({accepted:true});
+  const client=await pool.connect();try{
+    await client.query('BEGIN');
+    const locked=await client.query("SELECT * FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='proposed' FOR UPDATE",[req.params.insightId,req.params.id,req.userId]);
+    if(!locked.rowCount){await client.query('ROLLBACK');return res.status(404).json({error:'This insight was not found.'});}
+    const insight=locked.rows[0],change=insight.proposed_change;
+    const edited=String(req.body?.text??insight.text).slice(0,1000);
+    if(change){const project=await getProject(client,req.userId,req.params.id);const value=req.body?.value??change.value;const payload={...project,[change.field]:value};await saveProject(pool,req.userId,payload,project.id,client);}
+    await client.query("UPDATE project_insights SET state='adopted',text=$2,decided_at=now() WHERE id=$1 AND user_id=$3",[insight.id,edited,req.userId]);
+    await client.query('COMMIT');
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}finally{client.release();}
+  res.json({accepted:true});
 }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
 app.delete('/api/projects/:id/insights/:insightId',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const q=await pool.query("DELETE FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='adopted' RETURNING id",[req.params.insightId,req.params.id,req.userId]);if(!q.rowCount)return res.status(404).json({error:'This note was not found.'});res.json({deleted:true});}catch(e){next(e);}});
 app.get('/api/projects/:id/website-reviews',requireDb,requireUser,async(req,res,next)=>{try{if(!await getProject(pool,req.userId,req.params.id))return res.status(404).json({error:'This project was not found.'});res.json({reviews:await listWebsiteReviews(pool,req.userId,req.params.id)});}catch(e){next(e);}});
@@ -1989,6 +1996,8 @@ app.post('/api/problems/:id/decision', sameOrigin, requireDb, requireUser, async
         if (!optionIntents.includes(body.intent)) return res.status(400).json({ error: 'Choose what this project is for.' });
       }
     }
+    const read = await readWeek(userId, ownedProblem.rows[0].week_id);
+    const problem = read.week.problems.find((item) => item.id === problemId);
     const client = await pool.connect();
     let decisionId;
     try {
@@ -2001,12 +2010,10 @@ app.post('/api/problems/:id/decision', sameOrigin, requireDb, requireUser, async
       decisionId = crypto.randomUUID();
       await client.query(`INSERT INTO decisions (id, user_id, problem_id, kind, option_id) VALUES ($1, $2, $3, $4, $5)`, [decisionId, userId, problemId, body.kind, optionId]);
       for (const chip of chips) await client.query(`INSERT INTO decision_chips (id, user_id, decision_id, chip_kind, chip_value, free_text) VALUES ($1, $2, $3, $4, $5, $6)`, [crypto.randomUUID(), userId, decisionId, chip.kind, chip.value, chip.freeText]);
+      await captureDecision(client, userId, { id: decisionId, kind: body.kind, role: body.kind === 'pick' ? (problem.options.find((item) => item.id === optionId)?.role || 'strong') : null, ownText }, chips, problem);
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; }
     finally { client.release(); }
-    const read = await readWeek(userId, ownedProblem.rows[0].week_id);
-    const problem = read.week.problems.find((item) => item.id === problemId);
-    await captureDecision(pool, userId, { id: decisionId, kind: body.kind, role: body.kind === 'pick' ? (problem.options.find((item) => item.id === optionId)?.role || 'strong') : null, ownText }, chips, problem);
     res.json({ decision: await readDecision(userId, decisionId), options: problem.options });
   } catch (error) { next(error); }
 });
@@ -2019,10 +2026,14 @@ app.post('/api/decisions/:id/chips', sameOrigin, requireDb, requireUser, async (
     if (!['pick_reason', 'pass_reason'].includes(kind) || !chipValues[kind].includes(value)) return res.status(400).json({ error: 'Choose a valid reason.' });
     const old = await pool.query(`SELECT id, chip_kind, chip_value, free_text FROM decision_chips WHERE decision_id = $1 AND user_id = $2 AND chip_kind = $3 AND chip_value = $4 ORDER BY created_at LIMIT 1`, [req.params.id, req.userId, kind, value]);
     if (old.rowCount) return res.json({ chip: { id: old.rows[0].id, kind: old.rows[0].chip_kind, value: old.rows[0].chip_value, freeText: old.rows[0].free_text } });
-    const saved = await pool.query(`INSERT INTO decision_chips (id, user_id, decision_id, chip_kind, chip_value, free_text) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, chip_kind, chip_value, free_text`, [crypto.randomUUID(), req.userId, req.params.id, kind, value, freeText || null]);
-    const row = saved.rows[0];
     const problem = await pool.query('SELECT title FROM problems WHERE id=$1 AND user_id=$2', [decision.rows[0].problem_id, req.userId]);
-    await captureChip(pool, req.userId, req.params.id, kind, value, problem.rows[0]?.title || 'a recent project');
+    const client=await pool.connect();let row;
+    try{await client.query('BEGIN');
+    const saved = await client.query(`INSERT INTO decision_chips (id, user_id, decision_id, chip_kind, chip_value, free_text) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, chip_kind, chip_value, free_text`, [crypto.randomUUID(), req.userId, req.params.id, kind, value, freeText || null]);
+    row = saved.rows[0];
+    await captureChip(client, req.userId, req.params.id, kind, value, problem.rows[0]?.title || 'a recent project');
+      await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
     res.json({ chip: { id: row.id, kind: row.chip_kind, value: row.chip_value, freeText: row.free_text } });
   } catch (error) { next(error); }
 });
@@ -2052,15 +2063,20 @@ app.put('/api/problems/:id/rating', sameOrigin, requireDb, requireUser, async (r
   try {
     const rating = Number(req.body?.rating);
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) return res.status(400).json({ error: 'Choose a rating from 1 to 5.' });
-    const saved = await pool.query(
+    let saved;
+    const client=await pool.connect();
+    try{await client.query('BEGIN');
+    saved = await client.query(
       `INSERT INTO ratings (user_id, problem_id, interest)
        SELECT $1, p.id, $3 FROM problems p WHERE p.id = $2 AND p.user_id = $1
        ON CONFLICT (user_id, problem_id) DO UPDATE SET interest = EXCLUDED.interest, updated_at = now()
        RETURNING interest`, [req.userId, req.params.id, rating],
     );
-    if (!saved.rowCount) return res.status(404).json({ error: 'This problem was not found in your account.' });
-    const problem = await pool.query('SELECT title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
-    await captureRating(pool, req.userId, problem.rows[0], rating);
+    if (!saved.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'This problem was not found in your account.' }); }
+    const problem = await client.query('SELECT title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+    await captureRating(client, req.userId, problem.rows[0], rating);
+    await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
     res.json({ rating: saved.rows[0].interest, saved: true });
   } catch (error) { next(error); }
 });
@@ -2101,7 +2117,10 @@ app.put('/api/problems/:id/not-me', sameOrigin, requireDb, requireUser, async (r
     if (typeof notMe !== 'boolean') return res.status(400).json({ error: 'Choose whether this problem is marked Not me.' });
     const reason = req.body?.reason;
     if (notMe && !notMeReasons.includes(reason)) return res.status(400).json({ error: 'Choose one of the five Not me reasons.' });
-    const saved = await pool.query(
+    let saved;
+    const client=await pool.connect();
+    try{await client.query('BEGIN');
+    saved = await client.query(
       `INSERT INTO ratings (user_id, problem_id, not_me, not_me_reason, not_me_week_start)
        SELECT $1, p.id, $3, $4, CASE WHEN $3 THEN $5::date ELSE NULL END
        FROM problems p WHERE p.id = $2 AND p.user_id = $1
@@ -2111,11 +2130,13 @@ app.put('/api/problems/:id/not-me', sameOrigin, requireDb, requireUser, async (r
        RETURNING not_me, not_me_reason`,
       [req.userId, req.params.id, notMe, notMe ? reason : null, startOfWeek()],
     );
-    if (!saved.rowCount) return res.status(404).json({ error: 'This problem was not found in your account.' });
+    if (!saved.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'This problem was not found in your account.' }); }
     if (notMe) {
-      const problem = await pool.query('SELECT title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
-      await captureNotMe(pool, req.userId, problem.rows[0]);
+      const problem = await client.query('SELECT title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+      await captureNotMe(client, req.userId, problem.rows[0]);
     }
+    await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
     res.json({ notMe: saved.rows[0].not_me, reason: saved.rows[0].not_me_reason, saved: true });
   } catch (error) { next(error); }
 });
