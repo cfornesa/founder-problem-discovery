@@ -31,7 +31,7 @@ function curatedProfileLines(profile) {
   return lines.map(normalize).filter(Boolean);
 }
 
-async function loadLearningRows(db, userId) {
+export async function loadLearningRows(db, userId) {
   const result = await db.query(`
     WITH latest_weeks AS (
       SELECT id, user_id, week_start, version,
@@ -177,8 +177,8 @@ export async function computeQueue(db, userId) {
   return { items: [...items.values()] };
 }
 
-export async function computeGauge(db, userId) {
-  const { problems, profile } = await loadLearningRows(db, userId);
+export async function computeGauge(db, userId, rows) {
+  const { problems, profile } = rows ?? await loadLearningRows(db, userId);
   const profileLines = curatedProfileLines(profile);
   const tags = new Map();
   const ensureTag = (tag) => {
@@ -276,14 +276,15 @@ export async function computeGauge(db, userId) {
   return { tags: tagRows, intents: intentRows };
 }
 
-export async function readStrongTags(db, userId) {
-  const { problems } = await loadLearningRows(db, userId);
+export async function readStrongTags(db, userId, shared) {
+  const rows = shared?.rows ?? await loadLearningRows(db, userId);
+  const { problems } = rows;
   const counts = new Map();
   for (const problem of problems) {
     const tags = new Set(problem.options.filter((option) => isKept(problem, option)).flatMap(tagsOnOption));
     for (const tag of tags) counts.set(tag, (counts.get(tag) || 0) + 1);
   }
-  const gauge = await computeGauge(db, userId);
+  const gauge = shared?.gauge ?? await computeGauge(db, userId, rows);
   const order = new Map(gauge.tags.map((row, index) => [normalize(row.tag), index]));
   return [...counts.entries()]
     .filter(([, count]) => count >= 2)

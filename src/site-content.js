@@ -13,9 +13,13 @@ const caps = { heroTitle: 120, tagline: 80, introText: 300, showcaseLinkText: 80
 const keys = Object.keys(defaults);
 const logoData = /^data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
 
-export async function readContent(db) {
-  const result = await db.query('SELECT key, value FROM site_content WHERE key = ANY($1::text[])', [keys]);
-  return { ...defaults, ...Object.fromEntries(result.rows.map(({ key, value }) => [key, value])) };
+export async function readContent(db, { logoPresenceOnly = false } = {}) {
+  const result = await db.query(`SELECT key, CASE WHEN key = 'logo' AND $2
+    THEN CASE WHEN value <> '' THEN 'true' ELSE '' END ELSE value END AS value
+    FROM site_content WHERE key = ANY($1::text[])`, [keys, logoPresenceOnly]);
+  const content = { ...defaults, ...Object.fromEntries(result.rows.map(({ key, value }) => [key, value])) };
+  if (logoPresenceOnly) content.logo = Boolean(content.logo);
+  return content;
 }
 
 export async function saveContent(db, fields) {

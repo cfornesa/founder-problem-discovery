@@ -2312,7 +2312,7 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
 app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, shareLimit, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
 app.get('/api/home-content', requireDb, shareLimit, async (_req, res, next) => {
   try {
-    const { logo, ...content } = await readContent(pool);
+    const { logo, ...content } = await readContent(pool, { logoPresenceOnly: true });
     res.json({ ...content, hasLogo: String(Boolean(logo)) });
   } catch (error) { next(error); }
 });
