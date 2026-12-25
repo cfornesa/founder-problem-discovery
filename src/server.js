@@ -1236,6 +1236,24 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     outcome: 'guard_refusal', failureClass: 'guard', errorCode: 'MANUAL_RUN_IN_FLIGHT', stage: 'pool',
   });
   runsInFlight.add(userId);
+  let runLockClient;
+  let runLockAcquired;
+  try {
+    runLockClient = await pool.connect();
+    const lock = await runLockClient.query("SELECT pg_try_advisory_lock(hashtext('mom-run:' || $1)) AS locked", [userId]);
+    runLockAcquired = lock.rows[0].locked;
+  } catch (error) {
+    runLockClient?.release(true);
+    runsInFlight.delete(userId);
+    throw error;
+  }
+  if (!runLockAcquired) {
+    runLockClient.release();
+    runsInFlight.delete(userId);
+    return await failureResult(409, 'A run is already in progress. Wait for it to finish.', {
+      outcome: 'guard_refusal', failureClass: 'guard', errorCode: 'MANUAL_RUN_IN_FLIGHT', stage: 'pool',
+    });
+  }
   try {
     const profileResult = await queryStep('SELECT profile_json, xmin::text AS version FROM profiles WHERE user_id = $1', [userId]);
     const profile = profileResult.rows[0]?.profile_json;
@@ -1608,23 +1626,36 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       skippedAtLimit: error.code === 'RUN_ALLOWANCE_REACHED' && trigger === 'scheduled',
     });
   } finally {
+    try {
+      await runLockClient.query("SELECT pg_advisory_unlock(hashtext('mom-run:' || $1))", [userId]);
+      runLockClient.release();
+    } catch {
+      runLockClient.release(true);
+    }
     runsInFlight.delete(userId);
   }
 }
 
+let schedulerPassRunning = false;
+
 async function runDueUsers(now = new Date()) {
-  if (!pool || !dbReady) return;
-  const due = await pool.query('SELECT user_id FROM run_settings WHERE next_run_at <= $1 ORDER BY next_run_at, user_id', [now]);
-  for (const row of due.rows) {
-    try {
-      const result = await runForUser(row.user_id, 'scheduled');
-      if (result.skippedAtLimit) console.info('Scheduled run skipped-at-limit.');
-      else if (result.status >= 400) console.info('Scheduled run failed (RunError).');
-      else console.info('Scheduled run started.');
-    } catch (error) {
-      const name = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(error?.name || '') ? error.name : 'Error';
-      console.info(`Scheduled run failed (${name}).`);
+  if (!pool || !dbReady || schedulerPassRunning) return;
+  schedulerPassRunning = true;
+  try {
+    const due = await pool.query('SELECT user_id FROM run_settings WHERE next_run_at <= $1 ORDER BY next_run_at, user_id', [now]);
+    for (const row of due.rows) {
+      try {
+        const result = await runForUser(row.user_id, 'scheduled');
+        if (result.skippedAtLimit) console.info('Scheduled run skipped-at-limit.');
+        else if (result.status >= 400) console.info('Scheduled run failed (RunError).');
+        else console.info('Scheduled run started.');
+      } catch (error) {
+        const name = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(error?.name || '') ? error.name : 'Error';
+        console.info(`Scheduled run failed (${name}).`);
+      }
     }
+  } finally {
+    schedulerPassRunning = false;
   }
 }
 
