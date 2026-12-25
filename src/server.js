@@ -1118,7 +1118,7 @@ function geographies(profile) {
 }
 
 function hasNoProfileText(queries, profile) {
-  const fields = [profile.sourceText, ...Object.entries(profile).filter(([key, value]) => key !== 'geography' && Array.isArray(value)).flatMap(([, value]) => value)]
+  const fields = [profile.sourceText, profile.summary, ...Object.entries(profile).filter(([key, value]) => key !== 'geography' && Array.isArray(value)).flatMap(([, value]) => value)]
     .map((item) => String(item || '').toLowerCase().trim()).filter((item) => item.length >= 12);
   return !queries.some((query) => fields.some((field) => query.toLowerCase().includes(field)));
 }
