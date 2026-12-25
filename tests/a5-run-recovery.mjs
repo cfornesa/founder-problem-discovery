@@ -109,7 +109,7 @@ async function doomed(user, trigger = 'scheduled') {
   const hold = park(); gate = hold;
   const executionId = crypto.randomUUID();
   // A killed process never resumes its parked provider call.
-  void dead.run(user, trigger, null, executionId).catch(() => {});
+  void dead.run(user, trigger, executionId).catch(() => {});
   await hold.started;
   await sleep();
   return executionId;
