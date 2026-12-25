@@ -137,7 +137,7 @@ function crossUse(rows) {
     if (unpromptedMatched) unprompted += 1;
   }
   const rate = rateLine(crossUsed, people.size);
-  return { participants: people.size, crossUsed: rate, unpromptedCrossUsed: rateLine(unprompted, people.size), proceedAt25Percent: rate.rate === null ? null : rate.rate >= 0.25, killBelow10Percent: rate.rate === null ? null : rate.rate < 0.10 };
+  return { participants: people.size, crossUsed: rate, unpromptedCrossUsed: rateLine(unprompted, people.size), proceedAt25Percent: people.size === 0 ? null : unprompted / people.size >= 0.25, killBelow10Percent: people.size === 0 ? null : unprompted / people.size < 0.10 };
 }
 
 function priceTest(rows) {
