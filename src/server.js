@@ -2206,7 +2206,7 @@ app.put('/api/problems/:id/rating', sameOrigin, requireDb, requireUser, async (r
        RETURNING interest`, [req.userId, req.params.id, rating],
     );
     if (!saved.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'This problem was not found in your account.' }); }
-    const problem = await client.query('SELECT title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+    const problem = await client.query('SELECT id,title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
     await captureRating(client, req.userId, problem.rows[0], rating);
     await client.query('COMMIT');
     }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}finally{client.release();}
@@ -2265,7 +2265,7 @@ app.put('/api/problems/:id/not-me', sameOrigin, requireDb, requireUser, async (r
     );
     if (!saved.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'This problem was not found in your account.' }); }
     if (notMe) {
-      const problem = await client.query('SELECT title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
+      const problem = await client.query('SELECT id,title,tags FROM problems WHERE id=$1 AND user_id=$2', [req.params.id, req.userId]);
       await captureNotMe(client, req.userId, problem.rows[0]);
     }
     await client.query('COMMIT');
