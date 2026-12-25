@@ -701,6 +701,14 @@ app.get('/media/:kind/:id',requireDb, shareLimit,async(req,res,next)=>{try{
 
 async function deleteProblemRows(client, userId, problemIds) {
   if (!problemIds.length) return;
+  const problems = await client.query('SELECT title, tags FROM problems WHERE user_id=$1 AND id=ANY($2::text[])', [userId, problemIds]);
+  const legacyKeys = [...new Set(problems.rows.flatMap((row) => row.tags.flatMap((tag) =>
+    ['rating:high:', 'rating:low:', 'notme:'].map((prefix) => prefix + tag))))];
+  const titles = problems.rows.map((row) => row.title);
+  const legacy = await client.query(`SELECT id FROM signal_ledger WHERE user_id=$1 AND source_id IS NULL
+    AND source_kind IN ('rating','not_me') AND counted_for IS NULL
+    AND signal_key=ANY($2::text[]) AND detail->>'example'=ANY($3::text[])`, [userId, legacyKeys, titles]);
+  const legacyIds = legacy.rows.map((row) => row.id);
   const decisions = await client.query('SELECT id FROM decisions WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
   const options = await client.query('SELECT id FROM options WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
   const decisionIds = decisions.rows.map((row) => row.id);
@@ -713,6 +721,10 @@ async function deleteProblemRows(client, userId, problemIds) {
     SELECT id FROM signal_ledger WHERE user_id=$1 AND
       ((source_kind IN ('rating','not_me') AND source_id=ANY($2::text[])) OR
        (source_kind='decision' AND source_id=ANY($3::text[]))))`, [userId, problemIds, decisionIds]);
+  if (legacyIds.length) {
+    await client.query('DELETE FROM profile_proposals WHERE user_id=$1 AND signal_ids ?| $2::text[]', [userId, legacyIds]);
+    await client.query('DELETE FROM signal_ledger WHERE user_id=$1 AND id=ANY($2::text[])', [userId, legacyIds]);
+  }
   if (projectIds.length) await client.query(`DELETE FROM profile_proposals WHERE user_id=$1 AND signal_ids ?| ARRAY(
     SELECT id FROM signal_ledger WHERE user_id=$1 AND source_kind='project' AND source_id=ANY($2::text[]))`, [userId, projectIds]);
   await client.query(`DELETE FROM signal_ledger WHERE user_id=$1 AND
