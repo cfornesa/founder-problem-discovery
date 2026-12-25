@@ -1,3 +1,5 @@
+export const REQUIRED_FEED_CARDS = 4;
+
 const hasText = (value) => typeof value === 'string' && value.trim().length > 0;
 
 function hasWebLink(value) {

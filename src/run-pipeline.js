@@ -1,4 +1,4 @@
-import { isFeedCard } from './feed-rule.js';
+import { isFeedCard, REQUIRED_FEED_CARDS } from './feed-rule.js';
 
 const types = new Set(['Digital', 'Physical', 'In-person', 'Hybrid']);
 const scales = new Set(['habits', 'work', 'community', 'world']);
@@ -6,6 +6,7 @@ const roles = ['strong', 'unusual', 'wild'];
 
 export const GENERATION_MAX_OUTPUT_TOKENS = 10000;
 export const GENERATION_PROBLEM_AIM = 12;
+export const GENERATION_PROBLEM_FLOOR = 4;
 export const GENERATION_REPAIR_COUNT = 8;
 
 export function publicFeedEligibility(problems, articles) {
@@ -15,8 +16,8 @@ export function publicFeedEligibility(problems, articles) {
   })).length;
   return {
     publicFeedCardCount: count,
-    publicFeedLine: count < 4
-      ? `This saved set will not enter the public feed. It has ${count} of the 4 required cards with fact references and a titled, linked source.`
+    publicFeedLine: count < REQUIRED_FEED_CARDS
+      ? `This saved set will not enter the public feed. It has ${count} of the ${REQUIRED_FEED_CARDS} required cards with fact references and a titled, linked source.`
       : null,
   };
 }
@@ -98,7 +99,7 @@ function repairText(parsed, lengthCut) {
   const classes = (parsed?.failedClasses ?? Object.keys(parsed?.dropCounts || {})).filter((key) => key !== 'exact_duplicate');
   const failures = classes.length ? classes.join(', ') : (parsed?.errorClass || 'reply shape');
   const count = lengthCut ? GENERATION_REPAIR_COUNT : GENERATION_PROBLEM_AIM;
-  return `The prior reply ${lengthCut ? 'was cut off by the output limit' : `had fewer than 4 saveable problems. Failed field classes: ${failures}`}. Return a full fresh set of ${count} complete problems. Do not repair or refer to the prior candidates.`;
+  return `The prior reply ${lengthCut ? 'was cut off by the output limit' : `had fewer than ${GENERATION_PROBLEM_FLOOR} saveable problems. Failed field classes: ${failures}`}. Return a full fresh set of ${count} complete problems. Do not repair or refer to the prior candidates.`;
 }
 
 export async function generateProblems({ payload, articles, callModel, writeAttempt, notMeRepeat, providerRetries = 0 }) {
@@ -129,7 +130,7 @@ export async function generateProblems({ payload, articles, callModel, writeAtte
       totalCostUsd += response?.costUsd || 0;
       if (response?.finishReason === 'length') throw Object.assign(new Error('The reply reached the output limit.'), { code: 'GENERATION_REPLY', fieldClasses: ['output_length'], lengthCut: true });
       parsed = parseGenerationReply(response?.value, articles, notMeRepeat);
-      if (parsed.problems.length < 4) throw Object.assign(new Error('Fewer than four problems passed the save check.'), { code: 'GENERATION_FLOOR', fieldClasses: parsed.failedClasses ?? Object.keys(parsed.dropCounts) });
+      if (parsed.problems.length < GENERATION_PROBLEM_FLOOR) throw Object.assign(new Error('Fewer than four problems passed the save check.'), { code: 'GENERATION_FLOOR', fieldClasses: parsed.failedClasses ?? Object.keys(parsed.dropCounts) });
       await writeAttempt?.({ attempt, response, parsed, outcome: 'generation_passed', failureClass: 'none' });
       return { ...parsed, attempts: attempt, response, responses: response ? [response] : [], costUsd: totalCostUsd, providerRetryRecovered };
     } catch (error) {

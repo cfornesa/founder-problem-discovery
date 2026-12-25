@@ -1,4 +1,4 @@
-import { isFeedCard } from './feed-rule.js';
+import { isFeedCard, REQUIRED_FEED_CARDS } from './feed-rule.js';
 
 const questionBank = {
   free_month: 'What problem would you solve with one free month?',
@@ -36,7 +36,7 @@ export async function readPublicShowcase(db, limit = 5) {
       direction: card.direction, deliverable: card.deliverable, firstMove: card.first_move,
       gateFacts: card.gate_facts, sources: card.sources, options: card.options,
     }));
-    if (cards.length >= 4) sets.push({ date: week.week_start instanceof Date ? week.week_start.toISOString().slice(0,10) : String(week.week_start).slice(0,10), cards: cards.map(card => ({
+    if (cards.length >= REQUIRED_FEED_CARDS) sets.push({ date: week.week_start instanceof Date ? week.week_start.toISOString().slice(0,10) : String(week.week_start).slice(0,10), cards: cards.map(card => ({
       title: card.title, problem: `${card.who_has_it} — ${card.statement}`, gate: `This needs ${card.gate_facts.join(' and ')}.`, direction: card.direction, deliverable: card.deliverable, firstMove: card.first_move,
       sources: card.sources.map(source => ({ title: source.title, type: sourceTypes[source.type] || source.type, publisher: source.publisher || 'Publisher unknown', date: source.date, link: href(source.link), trust: source.paywall ? 'Paywall' : (trustNotes[source.type] || '') })).filter(source => source.link),
       options: card.options.sort((a,b) => ['strong','unusual','wild'].indexOf(a.role)-['strong','unusual','wild'].indexOf(b.role)).map(option => ({ role: option.role, text: option.text, picked: option.picked })),

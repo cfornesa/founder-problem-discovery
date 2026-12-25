@@ -1,3 +1,7 @@
+import { keptByDecisionOrRating } from './kept-option.js';
+
+const queueCurrentSetOrder = 'week_start DESC, version DESC, created_at DESC, id DESC';
+
 const INTENTS = ['career', 'learning', 'fun', 'community'];
 
 function normalize(value) {
@@ -110,9 +114,7 @@ export async function loadLearningRows(db, userId) {
 }
 
 function isKept(problem, option) {
-  if (problem.decisionKind === 'pick') return problem.decisionOptionId === option.id;
-  if (problem.decisionKind === 'own') return problem.decisionOptionId === option.id && option.origin === 'user';
-  return problem.decisionKind == null && (problem.rating === 4 || problem.rating === 5);
+  return keptByDecisionOrRating(problem.decisionKind, problem.decisionOptionId, option.id, option.origin, problem.rating);
 }
 
 function tagsOnProblem(problem) {
@@ -131,7 +133,7 @@ export async function computeQueue(db, userId) {
   const result = await db.query(`
     WITH latest_set AS (
       SELECT id FROM weeks WHERE user_id = $1
-      ORDER BY week_start DESC, version DESC, created_at DESC, id DESC LIMIT 1
+      ORDER BY ${queueCurrentSetOrder} LIMIT 1
     )
     SELECT p.id, p.title, p.statement, p.direction, p.first_move, p.gate_facts,
       p.lane, p.geography, p.tags, p.lead_article, p.created_at, r.priority,
@@ -168,7 +170,7 @@ export async function computeQueue(db, userId) {
   }
   const sourceResult = await db.query(`SELECT s.* FROM problem_sources s JOIN problems p ON p.id = s.problem_id
     JOIN weeks w ON w.id = p.week_id WHERE s.user_id = $1 AND w.id = (SELECT id FROM weeks WHERE user_id = $1
-    ORDER BY week_start DESC, version DESC, created_at DESC, id DESC LIMIT 1) ORDER BY s.created_at, s.id`, [userId]);
+    ORDER BY ${queueCurrentSetOrder} LIMIT 1) ORDER BY s.created_at, s.id`, [userId]);
   for (const source of sourceResult.rows) {
     const item = items.get(source.problem_id);
     if (item) item.sources.push({ id: source.id, title: source.title, type: source.type, publisher: source.publisher,
