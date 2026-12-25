@@ -82,4 +82,19 @@ export async function startProjectFromOption(db,userId,optionId){
   }catch(error){await client.query('ROLLBACK').catch(()=>{});if(error.code==='23505'){const concurrent=await db.query("SELECT id FROM projects WHERE user_id=$1 AND origin='platform' AND option_id=$2",[userId,row.id]);if(concurrent.rowCount)return {project:await fullProject(db,userId,concurrent.rows[0].id),created:false};}throw error;}finally{client.release();}
   return {project:await fullProject(db,userId,id),created:true};
 }
-export async function deleteProject(db,userId,id){const c=await db.connect();try{await c.query('BEGIN');const q=await c.query('DELETE FROM projects WHERE id=$1 AND user_id=$2 RETURNING id',[id,userId]);if(!q.rowCount){await c.query('ROLLBACK');return false;}await c.query("DELETE FROM owner_links WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2",[userId,id]);await c.query("DELETE FROM owner_photos WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2",[userId,id]);await c.query('COMMIT');return true;}catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}}
+export async function deleteProject(db,userId,id){
+  const c=await db.connect();
+  try{
+    await c.query('BEGIN');
+    const q=await c.query('DELETE FROM projects WHERE id=$1 AND user_id=$2 RETURNING id',[id,userId]);
+    if(!q.rowCount){await c.query('ROLLBACK');return false;}
+    await c.query("DELETE FROM owner_links WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2",[userId,id]);
+    await c.query("DELETE FROM owner_photos WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2",[userId,id]);
+    await c.query(`DELETE FROM profile_proposals WHERE user_id=$1 AND signal_ids ?| ARRAY(
+      SELECT id FROM signal_ledger WHERE user_id=$1 AND source_kind='project' AND source_id=$2)`,[userId,id]);
+    await c.query("DELETE FROM signal_ledger WHERE user_id=$1 AND source_kind='project' AND source_id=$2",[userId,id]);
+    await c.query("DELETE FROM tool_proposals WHERE user_id=$1 AND source_kind='project' AND source_id=$2",[userId,id]);
+    await c.query('COMMIT');
+    return true;
+  }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}
+}
