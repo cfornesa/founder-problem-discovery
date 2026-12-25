@@ -24,10 +24,13 @@ function repeatedDirection(key, rows) {
 }
 
 export async function evaluateSignals(db, userId) {
-  const groups = await db.query(`SELECT signal_key, array_agg(id ORDER BY created_at, id) AS ids,
-    jsonb_agg(detail ORDER BY created_at, id) AS details, count(*)::int AS count
-    FROM signal_ledger WHERE user_id=$1 AND signal_class='repeated' AND counted_for IS NULL
-    GROUP BY signal_key HAVING count(*) >= 3`, [userId]);
+  const groups = await db.query(`SELECT s.signal_key, array_agg(s.id ORDER BY s.created_at, s.id) AS ids,
+    jsonb_agg(s.detail ORDER BY s.created_at, s.id) AS details,
+    count(DISTINCT CASE WHEN s.source_kind='decision' THEN d.problem_id ELSE s.source_id END)::int AS count
+    FROM signal_ledger s LEFT JOIN decisions d ON s.source_kind='decision' AND d.id=s.source_id AND d.user_id=s.user_id
+    WHERE s.user_id=$1 AND s.signal_class='repeated' AND s.counted_for IS NULL
+    GROUP BY s.signal_key
+    HAVING count(DISTINCT CASE WHEN s.source_kind='decision' THEN d.problem_id ELSE s.source_id END) >= 3`, [userId]);
   for (const group of groups.rows) {
     const direction = repeatedDirection(group.signal_key, group.details.map((detail) => ({ detail })));
     if (!direction) continue;
