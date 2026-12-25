@@ -50,7 +50,7 @@ process.env.AI_BASE_URL ||= 'https://api.mistral.ai/v1';
 process.env.AI_MODEL ||= 'mistral-small-2603';
 const dayMs = 24 * 60 * 60 * 1000;
 const pool = process.env.DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATABASE_URL, max: 2, idleTimeoutMillis: 10000, allowExitOnIdle: true })
+  ? new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 10000, allowExitOnIdle: true, connectionTimeoutMillis: 5000 })
   : null;
 let dbReady = false;
 let siteAppearance = 'system';
@@ -2209,7 +2209,7 @@ app.post('/api/site-content', sameOrigin, requireDb, requireUser, async (req, re
   } catch (error) { next(error); }
 });
 app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com; style-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com; img-src 'self' data: https://img.clerk.com; font-src 'self' https://*.clerk.accounts.dev https://*.clerk.com; connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com wss://*.clerk.accounts.dev wss://*.clerk.com; frame-src https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"); return res.type('html').send(withSiteAppearance(renderShowcase(showcase))); } catch(error) { next(error); } });
-app.get('/showcase/home', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(''); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(''); return res.type('html').send(renderShowcase(showcase,true)); } catch(error) { next(error); } });
+app.get('/showcase/home', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(''); try { const showcase=await readPublicShowcase(pool,1); if (!showcase) return res.status(404).type('html').send(''); return res.type('html').send(renderShowcase(showcase,true)); } catch(error) { next(error); } });
 app.get('/showcase/*path', (_req,res) => res.status(404).type('html').send(renderNotFound()));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'That action is not available.' }));
 app.use(express.static(path.join(root, 'public'), { index: false, maxAge: 0 }));

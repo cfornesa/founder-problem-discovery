@@ -20,7 +20,7 @@ const notFound = '<!doctype html><html lang="en"><head><meta charset="utf-8"><ti
 const sourceTypes = { news_article: 'News article', research_paper: 'Research paper', journal_article: 'Journal article', press_release: 'Press release', white_paper: 'White paper', policy_report: 'Policy report', art_publication: 'Art publication', social_post: 'Social post', preprint: 'Preprint' };
 const trustNotes = { press_release: 'Publisher statement', white_paper: 'Publisher research', preprint: 'Not peer reviewed' };
 
-export async function readPublicShowcase(db) {
+export async function readPublicShowcase(db, limit = 5) {
   const configuredUserId = String(process.env.PUBLIC_SHOWCASE_USER_ID || '').trim();
   if (!configuredUserId) return null;
   const userId = configuredUserId;
@@ -41,7 +41,7 @@ export async function readPublicShowcase(db) {
       sources: card.sources.map(source => ({ title: source.title, type: sourceTypes[source.type] || source.type, publisher: source.publisher || 'Publisher unknown', date: source.date, link: href(source.link), trust: source.paywall ? 'Paywall' : (trustNotes[source.type] || '') })).filter(source => source.link),
       options: card.options.sort((a,b) => ['strong','unusual','wild'].indexOf(a.role)-['strong','unusual','wild'].indexOf(b.role)).map(option => ({ role: option.role, text: option.text, picked: option.picked })),
     })) });
-    if (sets.length === 5) break;
+    if (sets.length === limit) break;
   }
   return sets.length ? sets : null;
 }
@@ -75,18 +75,19 @@ export async function readPublicPortfolio(db, handle) {
     db.query("SELECT label,url FROM owner_links WHERE user_id=$1 AND owner_kind='profile' AND owner_id=$1 ORDER BY position", [row.user_id]),
     db.query("SELECT alt_text FROM owner_photos WHERE user_id=$1 AND owner_kind='profile' AND owner_id=$1", [row.user_id]),
   ]);
-  const items = [];
-  for (const project of projects.rows) {
-    const [tags, tools] = await Promise.all([
-      db.query('SELECT name FROM project_tags WHERE project_id=$1 ORDER BY position', [project.id]),
-      db.query('SELECT pt.name,ut.level FROM project_tools pt LEFT JOIN user_tools ut ON ut.user_id=$1 AND ut.name_key=pt.tool_key WHERE pt.project_id=$2 ORDER BY pt.position', [row.user_id, project.id]),
-    ]);
-    const [links, photo] = await Promise.all([
-      db.query("SELECT label,url FROM owner_links WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2 ORDER BY position", [row.user_id,project.id]),
-      db.query("SELECT alt_text FROM owner_photos WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2", [row.user_id,project.id]),
-    ]);
-    items.push({ ...project, tags: tags.rows.map(x => x.name), tools: tools.rows, links: links.rows, photo: photo.rows[0] || null });
-  }
+  const ids = projects.rows.map(project => project.id);
+  const [tags, tools, links, photos] = await Promise.all([
+    db.query('SELECT project_id,name FROM project_tags WHERE project_id=ANY($1) ORDER BY position', [ids]),
+    db.query('SELECT pt.project_id,pt.name,ut.level FROM project_tools pt LEFT JOIN user_tools ut ON ut.user_id=$1 AND ut.name_key=pt.tool_key WHERE pt.project_id=ANY($2) ORDER BY pt.position', [row.user_id, ids]),
+    db.query("SELECT owner_id,label,url FROM owner_links WHERE user_id=$1 AND owner_kind='project' AND owner_id=ANY($2) ORDER BY position", [row.user_id, ids]),
+    db.query("SELECT owner_id,alt_text FROM owner_photos WHERE user_id=$1 AND owner_kind='project' AND owner_id=ANY($2)", [row.user_id, ids]),
+  ]);
+  const items = projects.rows.map(project => ({ ...project, tags: [], tools: [], links: [], photo: null }));
+  const byId = new Map(items.map(project => [project.id, project]));
+  for (const { project_id, name } of tags.rows) byId.get(project_id).tags.push(name);
+  for (const { project_id, name, level } of tools.rows) byId.get(project_id).tools.push({ name, level });
+  for (const { owner_id, label, url } of links.rows) byId.get(owner_id).links.push({ label, url });
+  for (const { owner_id, alt_text } of photos.rows) byId.get(owner_id).photo = { alt_text };
   return { ...row, answers: answers.rows, projects: items, links: profileLinks.rows, photo: profilePhoto.rows[0] || null };
 }
 
