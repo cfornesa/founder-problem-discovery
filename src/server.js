@@ -648,8 +648,9 @@ const reservedHandles = new Set('vision api settings projects admin administrato
 function publicProfileShape(row, answers=[]) { return {handle:row?.handle??null,displayName:row?.display_name??null,shortBio:row?.short_bio??null,longBio:row?.long_bio??null,websiteUrl:row?.website_url??null,isPublic:Boolean(row?.is_public),answers:answers.map(a=>({questionCode:a.question_code,answerText:a.answer_text,position:a.position}))}; }
 app.get('/api/public-profile', requireDb, requireUser, async(req,res,next)=>{try{const [p,a]=await Promise.all([pool.query('SELECT handle,display_name,short_bio,long_bio,website_url,is_public FROM public_profiles WHERE user_id=$1',[req.userId]),pool.query('SELECT question_code,answer_text,position FROM public_profile_answers WHERE user_id=$1 ORDER BY position',[req.userId])]);res.json(publicProfileShape(p.rows[0],a.rows));}catch(error){next(error);}});
 app.put('/api/public-profile', sameOrigin, requireDb, requireUser, async(req,res,next)=>{
-  const body=req.body||{};const shortBio=String(body.shortBio??'');const longBio=String(body.longBio??'');const website=String(body.websiteUrl??'').trim();
+  const body=req.body||{};const displayName=String(body.displayName??'').trim();const shortBio=String(body.shortBio??'');const longBio=String(body.longBio??'');const website=String(body.websiteUrl??'').trim();
   const extraLinks=await pool.query("SELECT count(*)::int AS count FROM owner_links WHERE user_id=$1 AND owner_kind='profile' AND owner_id=$1",[req.userId]);if(Number(extraLinks.rows[0]?.count||0)+(website?1:0)>5)return res.status(400).json({error:'A profile can have at most five links, including its main website.'});
+  if(displayName.length>80)return res.status(400).json({error:'A display name can hold at most 80 characters.'});
   if(shortBio.length>160)return res.status(400).json({error:'A short bio can hold at most 160 characters.'});if(longBio.length>1000)return res.status(400).json({error:'A long bio can hold at most 1000 characters.'});
   if(website){try{const u=new URL(website);if(!['http:','https:'].includes(u.protocol))throw 0;}catch{return res.status(400).json({error:'That website is not a link.'});}}
   let handle=String(body.handle??'').trim().toLowerCase()||null;if(handle&&!/^[\p{L}\p{N}][\p{L}\p{N}_-]{2,29}$/u.test(handle))return res.status(400).json({error:'That handle cannot be used. Use 3 to 30 letters, numbers, underscores, or hyphens, and start with a letter or a number.'});if(handle&&reservedHandles.has(handle))return res.status(400).json({error:'That word is reserved for the site.'});
@@ -657,7 +658,7 @@ app.put('/api/public-profile', sameOrigin, requireDb, requireUser, async(req,res
   const answers=Array.isArray(body.answers)?body.answers:[];if(answers.length>3)return res.status(400).json({error:'Pick at most three questions.'});
   const positions=new Set();const codes=new Set();for(const a of answers){if(!publicQuestions.has(a?.questionCode))return res.status(400).json({error:'Unknown question.'});if(codes.has(a.questionCode))return res.status(400).json({error:'That question is already picked.'});codes.add(a.questionCode);if(String(a?.answerText??'').length>280)return res.status(400).json({error:'An answer can hold at most 280 characters.'});if(!Number.isInteger(a?.position)||a.position<1||a.position>3||positions.has(a.position))return res.status(400).json({error:'Each picked question needs its own place.'});positions.add(a.position);}
   const client=await pool.connect();try{await client.query('BEGIN');if(handle){const taken=await client.query('SELECT user_id FROM public_profiles WHERE handle=$1 AND user_id<>$2',[handle,req.userId]);if(taken.rowCount){await client.query('ROLLBACK');return res.status(400).json({error:'That handle is taken.'});}}
-    const saved=await client.query(`INSERT INTO public_profiles(user_id,handle,display_name,short_bio,long_bio,website_url,is_public,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()) ON CONFLICT(user_id) DO UPDATE SET handle=EXCLUDED.handle,display_name=EXCLUDED.display_name,short_bio=EXCLUDED.short_bio,long_bio=EXCLUDED.long_bio,website_url=EXCLUDED.website_url,is_public=EXCLUDED.is_public,updated_at=now() RETURNING handle,display_name,short_bio,long_bio,website_url,is_public`,[req.userId,handle,String(body.displayName??'').trim()||null,shortBio||null,longBio||null,website||null,isPublic]);
+    const saved=await client.query(`INSERT INTO public_profiles(user_id,handle,display_name,short_bio,long_bio,website_url,is_public,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()) ON CONFLICT(user_id) DO UPDATE SET handle=EXCLUDED.handle,display_name=EXCLUDED.display_name,short_bio=EXCLUDED.short_bio,long_bio=EXCLUDED.long_bio,website_url=EXCLUDED.website_url,is_public=EXCLUDED.is_public,updated_at=now() RETURNING handle,display_name,short_bio,long_bio,website_url,is_public`,[req.userId,handle,displayName||null,shortBio||null,longBio||null,website||null,isPublic]);
     await client.query('DELETE FROM public_profile_answers WHERE user_id=$1',[req.userId]);for(const a of answers)await client.query('INSERT INTO public_profile_answers(id,user_id,question_code,answer_text,position) VALUES($1,$2,$3,$4,$5)',[crypto.randomUUID(),req.userId,a.questionCode,String(a.answerText??''),a.position]);await client.query('COMMIT');const out=answers.map(a=>({question_code:a.questionCode,answer_text:String(a.answerText??''),position:a.position}));res.json(publicProfileShape(saved.rows[0],out));
   }catch(error){await client.query('ROLLBACK').catch(()=>{});if(error.code==='23505'&&error.constraint?.includes('handle'))return res.status(400).json({error:'That handle is taken.'});next(error);}finally{client.release();}
 });
@@ -2112,11 +2113,13 @@ app.post('/api/problems/:id/decision', sameOrigin, requireDb, requireUser, async
       for (const chip of body.chips || []) {
         const kind = chipValues.pick_reason.includes(chip?.value) ? 'pick_reason' : chipValues.pass_reason.includes(chip?.value) ? 'pass_reason' : '';
         if (!kind) return res.status(400).json({ error: 'Choose a valid reason.' });
+        if (typeof chip.freeText === 'string' && chip.freeText.length > 200) return res.status(400).json({ error: 'A reason note can hold at most 200 characters.' });
         chips.push({ kind, value: chip.value, freeText: chip.freeText || null });
       }
     } else {
       const chip = body.chip;
       if (!chip || !chipValues.failure_reason.includes(chip.value)) return res.status(400).json({ error: 'Choose one reason before you save.' });
+      if (typeof chip.freeText === 'string' && chip.freeText.length > 200) return res.status(400).json({ error: 'A reason note can hold at most 200 characters.' });
       chips = [{ kind: 'failure_reason', value: chip.value, freeText: chip.freeText || null }];
       if (body.kind === 'own') {
         ownText = String(body.ownText || '').trim();
@@ -2124,6 +2127,7 @@ app.post('/api/problems/:id/decision', sameOrigin, requireDb, requireUser, async
         if (!optionIntents.includes(body.intent)) return res.status(400).json({ error: 'Choose what this project is for.' });
       }
     }
+    chips = chips.filter((chip, index) => chips.findIndex(other => other.kind === chip.kind && other.value === chip.value) === index);
     const read = await readWeek(userId, ownedProblem.rows[0].week_id);
     const problem = read.week.problems.find((item) => item.id === problemId);
     const client = await pool.connect();
@@ -2152,6 +2156,7 @@ app.post('/api/decisions/:id/chips', sameOrigin, requireDb, requireUser, async (
     if (!decision.rowCount) return res.status(404).json({ error: 'This decision was not found in your account.' });
     const { kind, value, freeText } = req.body || {};
     if (!['pick_reason', 'pass_reason'].includes(kind) || !chipValues[kind].includes(value)) return res.status(400).json({ error: 'Choose a valid reason.' });
+    if (typeof freeText === 'string' && freeText.length > 200) return res.status(400).json({ error: 'A reason note can hold at most 200 characters.' });
     const old = await pool.query(`SELECT id, chip_kind, chip_value, free_text FROM decision_chips WHERE decision_id = $1 AND user_id = $2 AND chip_kind = $3 AND chip_value = $4 ORDER BY created_at LIMIT 1`, [req.params.id, req.userId, kind, value]);
     if (old.rowCount) return res.json({ chip: { id: old.rows[0].id, kind: old.rows[0].chip_kind, value: old.rows[0].chip_value, freeText: old.rows[0].free_text } });
     const problem = await pool.query('SELECT title FROM problems WHERE id=$1 AND user_id=$2', [decision.rows[0].problem_id, req.userId]);

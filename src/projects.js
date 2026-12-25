@@ -24,6 +24,8 @@ export function validateProjectPayload(value = {}) {
   const visibility=String(value.visibility||'private');if(!['private','public'].includes(visibility))throw Object.assign(new Error('Choose a valid visibility.'),{status:400});
   const tags=[...new Map((Array.isArray(value.tags)?value.tags:[]).map(x=>String(x).trim()).filter(Boolean).map(name=>[norm(name),name])).values()].slice(0,8);
   const tools=[...new Map((Array.isArray(value.tools)?value.tools:[]).map(x=>({name:String(x?.name||'').trim(),level:x?.level||null})).filter(x=>x.name).map(x=>[toolNameKey(x.name),x])).values()];
+  if(tools.length>20)throw Object.assign(new Error('A project can hold at most 20 tools.'),{status:400});
+  if(tools.some(t=>t.name.length>100))throw Object.assign(new Error('A tool name can hold at most 100 characters.'),{status:400});
   return {title,description,context,partnerNote,stage,websiteUrl,videoUrl,videoKind:videoUrl?(['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(new URL(videoUrl).hostname.toLowerCase())?'youtube':'other'):null,tags,tools,visibility};
 }
 
