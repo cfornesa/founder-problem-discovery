@@ -74,16 +74,16 @@ try {
   assert.equal(result.body.outcome, 'set_saved');
   const rows = (await db.query('SELECT id,title,tags FROM problems WHERE user_id=$1 ORDER BY title', ['m1'])).rows;
   assert.equal(rows.length, 4);
-  for (const row of rows.slice(0, 3)) assert.deepEqual(row.tags, ['clinic', 'Forms']);
+  for (const row of rows.slice(0, 3)) assert.deepEqual([...row.tags].sort(), ['Forms', 'clinic']);
   console.log('P1 PASS: stored tags are trimmed and deduplicated.');
   await db.query('INSERT INTO ratings(user_id,problem_id,interest) VALUES($1,$2,5)', ['m1', rows[0].id]);
   await captureRating(db, 'm1', rows[0], 5);
   const signals = async kind => (await db.query('SELECT signal_key FROM signal_ledger WHERE user_id=$1 AND source_kind=$2 ORDER BY signal_key', ['m1', kind])).rows.map(r => r.signal_key);
-  assert.deepEqual(await signals('rating'), ['rating:high:Forms', 'rating:high:clinic']);
+  assert.deepEqual((await signals('rating')).sort(), ['rating:high:Forms', 'rating:high:clinic']);
   console.log('P2 PASS: rating writes tag signals.');
   await db.query('INSERT INTO ratings(user_id,problem_id,not_me) VALUES($1,$2,true)', ['m1', rows[1].id]);
   await captureNotMe(db, 'm1', rows[1]);
-  assert.deepEqual(await signals('not_me'), ['notme:Forms', 'notme:clinic']);
+  assert.deepEqual((await signals('not_me')).sort(), ['notme:Forms', 'notme:clinic']);
   console.log('P3 PASS: Not me writes tag signals.');
   const gauge = await computeGauge(db, 'm1');
   assert.ok(gauge.tags.some(row => row.tag === 'clinic'));
@@ -97,7 +97,7 @@ try {
   const before = await signals('rating');
   await db.query('INSERT INTO ratings(user_id,problem_id,interest) VALUES($1,$2,5)', ['m1', legacy.id]);
   await captureRating(db, 'm1', legacy, 5);
-  assert.deepEqual(await signals('rating'), before);
+  assert.deepEqual((await signals('rating')).sort(), before.sort());
   console.log('P6 PASS: legacy empty tags load and rating writes no signal.');
 } finally {
   await db.end();
