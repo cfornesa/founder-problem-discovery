@@ -246,7 +246,8 @@ function confirmSetDelete(week, root) {
   const confirm = document.createElement('div');
   confirm.className = 'panel';
   const date = String(week.week_start).slice(0, 10);
-  appendText(confirm, 'p', `Delete the set of ${date}, version ${week.version}? This cannot be undone. This removes all its problems and your actions on them. This does not restore runs.`);
+  appendText(confirm, 'p', `Delete the set of ${date}, version ${week.version}? This cannot be undone. This removes all its problems and your actions on them. This does not restore runs.
+Projects and proposals made from this set will also be removed.`);
   const remove = button('Delete this set', async () => {
     remove.disabled = true;
     try {
