@@ -178,6 +178,8 @@ async function ensureSchema(pool) {
       sentence text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE tag_glosses ADD COLUMN IF NOT EXISTS source_user_id text;
+    ALTER TABLE tag_glosses ADD COLUMN IF NOT EXISTS source_week_id text;
     CREATE TABLE IF NOT EXISTS weeks (
       id text PRIMARY KEY,
       user_id text NOT NULL,
