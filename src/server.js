@@ -502,6 +502,33 @@ function requireDb(req, res, next) {
   next();
 }
 
+function fixedWindowLimit(limit, windowMs, keyForRequest) {
+  const counts = new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    if (counts.size > 1000) {
+      for (const [key, entry] of counts) {
+        if (now - entry.start >= windowMs) counts.delete(key);
+      }
+    }
+    const key = keyForRequest(req);
+    let entry = counts.get(key);
+    if (!entry || now - entry.start >= windowMs) {
+      entry = { start: now, count: 0 };
+      counts.set(key, entry);
+    }
+    entry.count++;
+    if (entry.count > limit) {
+      res.setHeader('Retry-After', Math.max(1, Math.ceil((windowMs - (now - entry.start)) / 1000)));
+      return res.status(429).json({ error: 'Too many requests. Try again shortly.' });
+    }
+    next();
+  };
+}
+
+const generationLimit = fixedWindowLimit(20, 10 * 60 * 1000, req => req.userId);
+const shareLimit = fixedWindowLimit(120, 60 * 1000, req => req.ip);
+
 function setSecurityHeaders(_req, res, next) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -582,7 +609,7 @@ app.get('/api/me', requireDb, requireUser, async (req, res, next) => {
 app.get('/api/projects', requireDb, requireUser, async (req,res,next)=>{try{res.json(await listProjects(pool,req.userId));}catch(error){next(error);}});
 app.put('/api/projects/order', sameOrigin, requireDb, requireUser, async (req,res,next)=>{const ids=req.body?.ids;if(!Array.isArray(ids))return res.status(400).json({error:'That order does not match your public projects.'});const client=await pool.connect();try{await client.query('BEGIN');const rows=await client.query("SELECT id FROM projects WHERE user_id=$1 AND visibility='public' ORDER BY id FOR UPDATE",[req.userId]);const expected=rows.rows.map(x=>x.id);if(ids.length!==expected.length||new Set(ids).size!==ids.length||ids.some(id=>!expected.includes(id))){await client.query('ROLLBACK');return res.status(400).json({error:'That order does not match your public projects.'});}for(let i=0;i<ids.length;i++)await client.query('UPDATE projects SET portfolio_order=$3 WHERE id=$1 AND user_id=$2',[ids[i],req.userId,i+1]);await client.query('COMMIT');res.json({saved:true});}catch(error){await client.query('ROLLBACK').catch(()=>{});next(error);}finally{client.release();}});
 app.get('/api/projects/:id/insights', requireDb, requireUser, async(req,res,next)=>{try{const [insights,acts]=await Promise.all([listProjectInsights(pool,req.userId,req.params.id),pool.query("SELECT count(*)::int AS used FROM review_acts WHERE user_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'UTC')=date_trunc('month',now() AT TIME ZONE 'UTC')",[req.userId])]);res.json({insights,used:Number(acts.rows[0]?.used||0),limit:MONTHLY_REVIEW_ACT_CAP});}catch(e){next(e);}});
-app.post('/api/projects/:id/improve', sameOrigin, requireDb, requireUser, async(req,res,next)=>{try{
+app.post('/api/projects/:id/improve', sameOrigin, requireDb, requireUser, generationLimit, async(req,res,next)=>{try{
   const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});
   const input=await assembleProjectInput(pool,req.userId,project);const serialized=JSON.stringify(input);
   let actId=null;const result=await callForUser(req.userId,'run',improvementSystemPrompt,serialized,1800,{countRunCall:false,countProfileCall:false,onCall:async()=>{const act=await reserveReviewAct(pool,req.userId,'project-improvement',project.id);actId=act.id;}});
@@ -605,7 +632,7 @@ app.post('/api/projects/:id/insights/:insightId/decision',sameOrigin,requireDb,r
 }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
 app.delete('/api/projects/:id/insights/:insightId',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const q=await pool.query("DELETE FROM project_insights WHERE id=$1 AND project_id=$2 AND user_id=$3 AND state='adopted' RETURNING id",[req.params.insightId,req.params.id,req.userId]);if(!q.rowCount)return res.status(404).json({error:'This note was not found.'});res.json({deleted:true});}catch(e){next(e);}});
 app.get('/api/projects/:id/website-reviews',requireDb,requireUser,async(req,res,next)=>{try{if(!await getProject(pool,req.userId,req.params.id))return res.status(404).json({error:'This project was not found.'});res.json({reviews:await listWebsiteReviews(pool,req.userId,req.params.id)});}catch(e){next(e);}});
-app.post('/api/projects/:id/website-review',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{
+app.post('/api/projects/:id/website-review',sameOrigin,requireDb,requireUser, generationLimit,async(req,res,next)=>{try{
   const project=await getProject(pool,req.userId,req.params.id);if(!project)return res.status(404).json({error:'This project was not found.'});
   if(!project.websiteUrl)return res.status(400).json({error:'Add a website address before you review this site.'});
   const readDate=new Date().toISOString().slice(0,10);
@@ -661,7 +688,7 @@ app.post('/api/owner-photos/:kind/:id',sameOrigin,requireDb,requireUser,async(re
 }catch(e){if(e.status)return res.status(e.status).json({error:e.message});next(e);}});
 app.delete('/api/owner-photos/:kind/:id',sameOrigin,requireDb,requireUser,async(req,res,next)=>{try{const {kind}=req.params;const id=kind==='profile'&&req.params.id==='me'?req.userId:req.params.id;res.json({deleted:await removePhoto(pool,req.userId,kind,id)});}catch(e){next(e);}});
 app.get('/api/owner-photos/:kind/:id',requireDb,requireUser,async(req,res,next)=>{try{const {kind}=req.params;const id=kind==='profile'&&req.params.id==='me'?req.userId:req.params.id;const q=await pool.query('SELECT alt_text FROM owner_photos WHERE owner_kind=$1 AND owner_id=$2 AND user_id=$3',[kind,id,req.userId]);res.json({photo:q.rows[0]||null});}catch(e){next(e);}});
-app.get('/media/:kind/:id',requireDb,async(req,res,next)=>{try{
+app.get('/media/:kind/:id',requireDb, shareLimit,async(req,res,next)=>{try{
   const {kind}=req.params;const auth=getAuth(req);const id=kind==='profile'&&req.params.id==='me'?auth.userId:req.params.id;if(!['profile','project'].includes(kind))return res.sendStatus(404);
   const row=await readPhoto(pool,kind,id);if(!row)return res.sendStatus(404);let profilePublic=false,projectPublic=false;
   if(kind==='profile'){const pub=await pool.query('SELECT is_public FROM public_profiles WHERE user_id=$1',[row.user_id]);profilePublic=Boolean(pub.rows[0]?.is_public);}
@@ -865,7 +892,7 @@ app.put('/api/profile/followups/:id/proxy-note', sameOrigin, requireDb, requireU
   catch(error){if(/answered set was not found|proxy answer was not found/.test(error.message))return res.status(404).json({error:error.message});next(error);}
 });
 
-app.post('/api/profile/draft', sameOrigin, requireDb, requireUser, async (req, res, next) => {
+app.post('/api/profile/draft', sameOrigin, requireDb, requireUser, generationLimit, async (req, res, next) => {
   const sourceText = String(req.body?.text || '').trim();
   if (!sourceText || sourceText.length > maxProfileChars) return res.status(400).json({ error: `Paste profile text under ${maxProfileChars.toLocaleString()} characters.` });
   try {
@@ -910,7 +937,7 @@ app.post('/api/profile/draft', sameOrigin, requireDb, requireUser, async (req, r
   } catch (error) { next(error); }
 });
 
-app.post('/api/profile/harvest', sameOrigin, requireDb, requireUser, express.raw({ type: 'multipart/form-data', limit: '12mb' }), async (req, res, next) => {
+app.post('/api/profile/harvest', sameOrigin, requireDb, requireUser, generationLimit, express.raw({ type: 'multipart/form-data', limit: '12mb' }), async (req, res, next) => {
   try {
     const entries = parseMultipart(req.body, req.get('content-type'));
     const mode = entries.find((item) => item.field === 'mode')?.value;
@@ -1601,7 +1628,7 @@ async function runDueUsers(now = new Date()) {
   }
 }
 
-registerManualRunRoutes(app, { pool, requireDb, requireUser, sameOrigin, runForUser,
+registerManualRunRoutes(app, { pool, requireDb, requireUser, sameOrigin, rateLimit: generationLimit, runForUser,
   writeRunDiagnostic: (db, record) => withRunProfile(db, record.userId, (client) => writeRunDiagnostic(client, record)) });
 
 function logSearchFailure(executionId, attempt, error) {
@@ -2176,14 +2203,14 @@ app.get('/api/weeks/:id/report', requireDb, requireUser, async (req, res, next) 
   } catch (error) { next(error); }
 });
 
-app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
-app.get('/api/home-content', requireDb, async (_req, res, next) => {
+app.get(/^\/vision\/@([^/]+)(?:\/([^/]+))?\/?$/, shareLimit, async(req,res,next)=>{if(!pool||!dbReady)return res.status(503).type('text/plain').send('The page is not ready.');res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");try{const handle=decodeURIComponent(req.params[0]);const slug=req.params[1]?decodeURIComponent(req.params[1]):null;if(slug){const result=await readPublicProject(pool,handle,slug);if(!result)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPublicProject(result.profile,result.project));}const profile=await readPublicPortfolio(pool,handle);if(!profile)return res.status(404).type('html').send(renderNotFound());return res.type('html').send(renderPortfolio(profile,String(req.query.tag||'')));}catch(error){next(error);}});
+app.get('/api/home-content', requireDb, shareLimit, async (_req, res, next) => {
   try {
     const { logo, ...content } = await readContent(pool);
     res.json({ ...content, hasLogo: String(Boolean(logo)) });
   } catch (error) { next(error); }
 });
-app.get('/site-logo', requireDb, async (_req, res, next) => {
+app.get('/site-logo', requireDb, shareLimit, async (_req, res, next) => {
   try {
     const { logo } = await readContent(pool);
     if (!logo) return res.sendStatus(404);
@@ -2208,7 +2235,9 @@ app.post('/api/site-content', sameOrigin, requireDb, requireUser, async (req, re
     res.json(content);
   } catch (error) { next(error); }
 });
-app.get('/showcase', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com; style-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com; img-src 'self' data: https://img.clerk.com; font-src 'self' https://*.clerk.accounts.dev https://*.clerk.com; connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com wss://*.clerk.accounts.dev wss://*.clerk.com; frame-src https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"); return res.type('html').send(withSiteAppearance(renderShowcase(showcase))); } catch(error) { next(error); } });
+app.get('/showcase', shareLimit, async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(renderNotFound()); try { const showcase=await readPublicShowcase(pool); if (!showcase) return res.status(404).type('html').send(renderNotFound()); res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com; style-src 'self' 'unsafe-inline' https://*.clerk.accounts.dev https://*.clerk.com; img-src 'self' data: https://img.clerk.com; font-src 'self' https://*.clerk.accounts.dev https://*.clerk.com; connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com wss://*.clerk.accounts.dev wss://*.clerk.com; frame-src https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"); return res.type('html').send(withSiteAppearance(renderShowcase(showcase))); } catch(error) { next(error); } });
+// Keep the home handler independently loadable by the S1 fixture.
+app.route('/showcase/home').get(shareLimit);
 app.get('/showcase/home', async (_req,res,next) => { if (!pool || !dbReady) return res.status(404).type('html').send(''); try { const showcase=await readPublicShowcase(pool,1); if (!showcase) return res.status(404).type('html').send(''); return res.type('html').send(renderShowcase(showcase,true)); } catch(error) { next(error); } });
 app.get('/showcase/*path', (_req,res) => res.status(404).type('html').send(renderNotFound()));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'That action is not available.' }));
