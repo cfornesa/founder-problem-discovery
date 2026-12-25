@@ -698,6 +698,8 @@ app.delete('/api/problems/:id', sameOrigin, requireDb, requireUser, async (req,r
       FROM problems p JOIN weeks w ON w.id=p.week_id AND w.user_id=p.user_id
       WHERE p.id=$2 AND p.user_id=$1 FOR UPDATE OF p,w`, [req.userId, req.params.id]);
     if (!found.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({error:'This problem was not found.'}); }
+    const latest = await client.query('SELECT id FROM weeks WHERE user_id=$1 ORDER BY created_at DESC, id DESC LIMIT 1', [req.userId]);
+    if (found.rows[0].week_id !== latest.rows[0]?.id) { await client.query('ROLLBACK'); return res.status(404).json({error:'This problem was not found.'}); }
     await deleteProblemRows(client, req.userId, [found.rows[0].id]);
     await client.query('COMMIT');
     res.json({deleted:true});
