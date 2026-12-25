@@ -30,7 +30,7 @@ const cards = Array.from({ length: 4 }, (_, i) => ({
   direction: 'Map fields.', deliverable: 'A form map',
   firstMove: { action: 'Ask', target: 'three staff', minutes: 30 },
   geography: 'Sample City', pairing: { lead: i, sources: [i] }, factRefs: ['A'],
-  ...(i === 3 ? {} : { tags: [' clinic ', 'clinic', '', 'Forms', 42] }),
+  ...(i === 3 ? {} : { tags: [' clinic ', 'clinic', 'Clinic', '', 'Forms', 42] }),
   type: 'Digital', scale: 'work', durability: 3,
   options: ['strong', 'unusual', 'wild'].map(role => ({ role, text: `${role} form test` })),
 }));
@@ -74,16 +74,16 @@ try {
   assert.equal(result.body.outcome, 'set_saved');
   const rows = (await db.query('SELECT id,title,tags FROM problems WHERE user_id=$1 ORDER BY title', ['m1'])).rows;
   assert.equal(rows.length, 4);
-  for (const row of rows.slice(0, 3)) assert.deepEqual([...row.tags].sort(), ['Forms', 'clinic']);
+  for (const row of rows.slice(0, 3)) assert.deepEqual([...row.tags].sort(), ['clinic', 'forms']);
   console.log('P1 PASS: stored tags are trimmed and deduplicated.');
   await db.query('INSERT INTO ratings(user_id,problem_id,interest) VALUES($1,$2,5)', ['m1', rows[0].id]);
   await captureRating(db, 'm1', rows[0], 5);
   const signals = async kind => (await db.query('SELECT signal_key FROM signal_ledger WHERE user_id=$1 AND source_kind=$2 ORDER BY signal_key', ['m1', kind])).rows.map(r => r.signal_key);
-  assert.deepEqual((await signals('rating')).sort(), ['rating:high:Forms', 'rating:high:clinic']);
+  assert.deepEqual((await signals('rating')).sort(), ['rating:high:clinic', 'rating:high:forms']);
   console.log('P2 PASS: rating writes tag signals.');
   await db.query('INSERT INTO ratings(user_id,problem_id,not_me) VALUES($1,$2,true)', ['m1', rows[1].id]);
   await captureNotMe(db, 'm1', rows[1]);
-  assert.deepEqual((await signals('not_me')).sort(), ['notme:Forms', 'notme:clinic']);
+  assert.deepEqual((await signals('not_me')).sort(), ['notme:clinic', 'notme:forms']);
   console.log('P3 PASS: Not me writes tag signals.');
   const gauge = await computeGauge(db, 'm1');
   assert.ok(gauge.tags.some(row => row.tag === 'clinic'));
