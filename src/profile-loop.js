@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { computeGauge, readStrongTags } from './learning.js';
+import { computeGauge, readStrongTags, loadLearningRows } from './learning.js';
 
 export const FACTS_PART = 'facts';
 export const PROFILE_PARTS = ['summary', 'skills', 'workHistory', 'education', 'traits', 'interests', 'projects', 'limits', 'facts', 'intents'];
@@ -126,7 +126,8 @@ export async function evaluateFollowups(db,userId) {
     WHERE p.user_id=$1 AND (d.kind IN ('pick','own') OR (d.id IS NULL AND r.interest IN (4,5)))`,[userId]);
   const questions=[];
   if(kept.rows[0].count>0) {
-    const gauge=await computeGauge(db,userId);
+    const rows=await loadLearningRows(db,userId);
+    const gauge=await computeGauge(db,userId,rows);
     for(const row of gauge.tags.filter(item=>item.note)) {
       const statedWithoutShown=row.note==='You say this matters. Your picks do not show it yet.';
       const label=displayTag(row.tag);
@@ -137,7 +138,7 @@ export async function evaluateFollowups(db,userId) {
       if(questions.length===3)break;
     }
     if(questions.length<3) {
-      const strong=await readStrongTags(db,userId);
+      const strong=await readStrongTags(db,userId,{rows,gauge});
       const claimed=new Set(questions.filter(q=>q.trigger?.kind==='conflict').map(q=>q.trigger.tag));
       const last=await db.query(`SELECT created_at FROM profile_followups f WHERE user_id=$1
         AND (status IN ('answered','skipped') OR EXISTS (
@@ -336,6 +337,9 @@ export async function ensureInitialVersion(db, userId) {
 }
 
 export async function initializeProfileHistory(db, userId) {
+  const existing = await db.query(`SELECT profile_json FROM profiles
+    WHERE user_id=$1 AND EXISTS (SELECT 1 FROM profile_versions WHERE user_id=$1)`, [userId]);
+  if (existing.rowCount) return { profile: existing.rows[0].profile_json, initialized: false };
   const client = await db.connect();
   try {
     await client.query('BEGIN');
