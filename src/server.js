@@ -279,10 +279,15 @@ async function isTestRunExempt(userId) {
   }
 }
 
-async function reserveMonthlyRun(usagePool, userId, monthStart, exempt) {
+async function reserveMonthlyRun(usagePool, userId, monthStart, exempt, version = null) {
   const allowance = await usagePool.connect();
   try {
     await allowance.query('BEGIN');
+    const profile = await allowance.query('SELECT xmin::text AS version FROM profiles WHERE user_id=$1 FOR UPDATE', [userId]);
+    if (!profile.rowCount || (version !== null && profile.rows[0].version !== version)) {
+      await allowance.query('ROLLBACK');
+      return false;
+    }
     await allowance.query(`INSERT INTO monthly_usage (user_id, month_start) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, monthStart]);
     const usage = await allowance.query(`UPDATE monthly_usage SET run_count = run_count + 1 WHERE user_id = $1 AND month_start = $2 AND (run_count < ${monthlyRunAllowance} OR $3::boolean) RETURNING run_count`, [userId, monthStart, exempt]);
     if (!usage.rowCount) {
@@ -295,6 +300,24 @@ async function reserveMonthlyRun(usagePool, userId, monthStart, exempt) {
     await allowance.query('ROLLBACK').catch(() => {});
     throw error;
   } finally { allowance.release(); }
+}
+
+async function withRunProfile(db, userId, write, version = null) {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const profile = await client.query('SELECT xmin::text AS version FROM profiles WHERE user_id=$1 FOR UPDATE', [userId]);
+    if (!profile.rowCount || (version !== null && profile.rows[0].version !== version)) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const result = await write(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally { client.release(); }
 }
 
 async function callForUser(userId, purpose, system, user, maxTokens, { countRunCall = true, countProfileCall = true, onCall = null, runBudget = null } = {}) {
@@ -310,6 +333,13 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
   let callsUsedAtStart = 0;
   try {
     await client.query('BEGIN');
+    if (runBudget) {
+      const profile = await client.query('SELECT xmin::text AS version FROM profiles WHERE user_id=$1 FOR UPDATE', [userId]);
+      if (!profile.rowCount || (runBudget.profileVersion && profile.rows[0].version !== runBudget.profileVersion)) {
+        await client.query('ROLLBACK');
+        throw Object.assign(new Error('The run could not finish. Try again later.'), { code: 'PROFILE_REMOVED' });
+      }
+    }
     await client.query(
       `INSERT INTO monthly_usage (user_id, month_start) VALUES ($1, $2)
        ON CONFLICT (user_id, month_start) DO NOTHING`, [userId, monthStart],
@@ -377,11 +407,13 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
   // Keep the reserved amount only if no provider response arrived.
   const settleResponse = async (usage) => {
     const cost = actualUsd(usage);
-    await pool.query(
+    const settle = (db) => db.query(
       `UPDATE monthly_usage SET reserved_usd = GREATEST(0, reserved_usd - $3::numeric),
         actual_usd = actual_usd + $4::numeric
        WHERE user_id = $1 AND month_start = $2`, [userId, monthStart, reservation, cost ?? 0],
     );
+    if (runBudget) await withRunProfile(pool, userId, settle, runBudget.profileVersion ?? null);
+    else await settle(pool);
     if (runBudget) {
       runBudget.reservedUsd = Number((Math.max(0, runBudget.reservedUsd - reservation) + (cost ?? 0)).toFixed(6));
     }
@@ -415,7 +447,9 @@ async function callForUser(userId, purpose, system, user, maxTokens, { countRunC
     if (onCall) {
       try { await onCall(); }
       catch (error) {
-        await pool.query('UPDATE monthly_usage SET reserved_usd=GREATEST(0,reserved_usd-$3::numeric) WHERE user_id=$1 AND month_start=$2', [userId,monthStart,reservation]);
+        const release = (db) => db.query('UPDATE monthly_usage SET reserved_usd=GREATEST(0,reserved_usd-$3::numeric) WHERE user_id=$1 AND month_start=$2', [userId,monthStart,reservation]);
+        if (runBudget) await withRunProfile(pool, userId, release, runBudget.profileVersion ?? null);
+        else await release(pool);
         throw error;
       }
     }
@@ -684,6 +718,7 @@ app.delete('/api/me/data', sameOrigin, requireDb, requireUser, async (req,res,ne
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query('DELETE FROM profiles WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM signal_ledger WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM decision_chips WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM option_edits WHERE user_id=$1', [req.userId]);
@@ -709,7 +744,6 @@ app.delete('/api/me/data', sameOrigin, requireDb, requireUser, async (req,res,ne
     await client.query('DELETE FROM monthly_usage WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM profile_draft_log WHERE user_id=$1', [req.userId]);
     await client.query('DELETE FROM run_diagnostics WHERE user_id=$1', [req.userId]);
-    await client.query('DELETE FROM profiles WHERE user_id=$1', [req.userId]);
     await client.query('COMMIT');
   } catch(error) {
     await client.query('ROLLBACK').catch(()=>{});
@@ -1057,53 +1091,52 @@ async function writeRunDiagnostic(db, record) {
   return true;
 }
 
-async function refundRunAllowance(pool, userId, monthStart, runExecutionId, admitted, exempt, outcome) {
+async function refundRunAllowance(pool, userId, monthStart, runExecutionId, admitted, exempt, outcome, version = null) {
   if (!admitted || exempt || outcome === 'set_saved' || outcome === 'RUN_ALLOWANCE_REACHED') return false;
-  const diagnostic = await pool.query(
-    `SELECT outcome, failure_class FROM run_diagnostics
-     WHERE user_id = $1 AND run_execution_id = $2
-     ORDER BY created_at DESC, id DESC LIMIT 1`,
-    [userId, runExecutionId],
-  );
-  const final = diagnostic.rows[0];
-  if (!final || !(final.failure_class === 'instrument' || final.failure_class === 'guard' || final.failure_class === 'pool' || final.outcome === 'floor_failure')) return false;
-  const refunded = await pool.query(
-    `UPDATE monthly_usage SET run_count = GREATEST(0, run_count - 1)
-     WHERE user_id = $1 AND month_start = $2 AND run_count > 0`,
-    [userId, monthStart],
-  );
-  return refunded.rowCount === 1;
+  return await withRunProfile(pool, userId, async (client) => {
+    const diagnostic = await client.query(
+      `SELECT outcome, failure_class FROM run_diagnostics
+       WHERE user_id = $1 AND run_execution_id = $2
+       ORDER BY created_at DESC, id DESC LIMIT 1`, [userId, runExecutionId]);
+    const final = diagnostic.rows[0];
+    if (!final || !(final.failure_class === 'instrument' || final.failure_class === 'guard' || final.failure_class === 'pool' || final.outcome === 'floor_failure')) return false;
+    const refunded = await client.query(
+      `UPDATE monthly_usage SET run_count = GREATEST(0, run_count - 1)
+       WHERE user_id = $1 AND month_start = $2 AND run_count > 0`, [userId, monthStart]);
+    return refunded.rowCount === 1;
+  }, version) ?? false;
 }
 
 async function runForUser(userId, trigger, userSeed = null, executionId = null) {
   let admitted = false;
   let exempt = false;
   let admittedMonthStart = null;
+  let profileVersion = null;
   let result;
   try {
     result = await runForUserPipeline(userId, trigger, userSeed, (wasExempt, monthStart) => {
       admitted = true;
       exempt = wasExempt;
       admittedMonthStart = monthStart;
-    }, executionId);
+    }, executionId, (version) => { profileVersion = version; });
   } catch (error) {
     executionId ||= crypto.randomUUID();
-    await writeRunDiagnostic(pool, {
+    await withRunProfile(pool, userId, (client) => writeRunDiagnostic(client, {
       id: crypto.randomUUID(), userId, runExecutionId: executionId, trigger, attempt: 1,
       articles: 0, candidates: 0, valid: 0, dropCounts: {}, outcome: 'request_failure',
       stage: 'pool', failureClass: 'instrument', errorCode: 'RUN_PIPELINE_UNHANDLED',
       httpStatus: error?.httpStatus ?? error?.status ?? 500,
       errorClass: error?.name || 'Error', callsUsed: 0, costUsd: 0,
-    });
+    }), profileVersion);
     return { status: 500, body: { outcome: 'request_failure', executionId, error: 'The run could not finish. Try again later.' } };
   }
-  await refundRunAllowance(pool, userId, admittedMonthStart, result.body?.executionId, admitted, exempt, result.body?.outcome);
+  await refundRunAllowance(pool, userId, admittedMonthStart, result.body?.executionId, admitted, exempt, result.body?.outcome, profileVersion);
   return result;
 }
 
 const runsInFlight = new Set();
 
-async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted = () => {}, executionId = null) {
+async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted = () => {}, executionId = null, onProfile = () => {}) {
   const runExecutionId = executionId || crypto.randomUUID();
   const runStartedAt = Date.now();
   const queryStep = async (sql, params) => {
@@ -1111,13 +1144,32 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     try { return await client.query(sql, params); }
     finally { client.release(); }
   };
+  let profileVersion = null;
+  const guarded = async (write) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const locked = await client.query('SELECT xmin::text AS version FROM profiles WHERE user_id=$1 FOR UPDATE', [userId]);
+      if (!locked.rowCount || (profileVersion !== null && locked.rows[0].version !== profileVersion)) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      const result = await write(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally { client.release(); }
+  };
+  const diagnostic = (record) => guarded((client) => writeRunDiagnostic(client, record));
   let currentStage = 'pool';
   const runBudget = { callsUsed: 0, reservedUsd: 0 };
   const progress = { searchesAttempted: 0, searchesFailed: 0, articles: 0, places: 0, candidates: 0, valid: 0, dropCounts: {}, callsUsed: 0, costUsd: 0, sourceServed: 'google_news', googleSearchesFailed: 0, braveRequests: 0, fallbackStatus: 'not_needed' };
   const failureResult = async (status, error, options = {}) => {
     const outcome = options.outcome || 'request_failure';
     const cause = options.error || null;
-    await writeRunDiagnostic(pool, {
+    await diagnostic({
       id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: options.attempt || 1,
       articles: progress.articles, candidates: progress.candidates, valid: progress.valid,
       dropCounts: progress.dropCounts, outcome,
@@ -1141,8 +1193,11 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
   });
   runsInFlight.add(userId);
   try {
-    const profileResult = await queryStep('SELECT profile_json FROM profiles WHERE user_id = $1', [userId]);
+    const profileResult = await queryStep('SELECT profile_json, xmin::text AS version FROM profiles WHERE user_id = $1', [userId]);
     const profile = profileResult.rows[0]?.profile_json;
+    profileVersion = profileResult.rows[0]?.version ?? null;
+    runBudget.profileVersion = profileVersion;
+    onProfile(profileVersion);
     if (!profile) return await failureResult(409, 'Save your profile before you run your week.', { failureClass: 'guard', errorCode: 'PROFILE_REQUIRED', guard: 'profile_required', stage: 'pool' });
     if (!profile.facts || profile.facts.filter(Boolean).length < 2) return await failureResult(409, 'Add at least two profile facts, then save your profile.', { failureClass: 'guard', errorCode: 'PROFILE_FACTS_REQUIRED', guard: 'profile_facts', stage: 'pool' });
     if (!profile.geography?.country || !profile.geography?.region || !profile.geography?.city) {
@@ -1154,7 +1209,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       ORDER BY CASE level WHEN 'expert' THEN 1 WHEN 'understands' THEN 2 ELSE 3 END,name_key LIMIT 12`, [userId]);
     const userTools = userToolsResult.rows;
 
-    await queryStep(`INSERT INTO run_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId]);
+    await guarded((client) => client.query(`INSERT INTO run_settings (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, [userId]));
     const settingResult = await queryStep('SELECT cadence_days, window_start FROM run_settings WHERE user_id = $1', [userId]);
     const settings = settingResult.rows[0];
     const today = new Date().toISOString().slice(0, 10);
@@ -1184,7 +1239,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     if (!hasNoProfileText(searchQueries, profile)) return await failureResult(500, 'The search check did not pass. No search was sent. Try again later.', { failureClass: 'guard', errorCode: 'PROFILE_PRIVACY_GUARD', guard: 'profile_privacy', stage: 'pool' });
     const monthStart = currentMonthStart();
     const exempt = await isTestRunExempt(userId);
-    const runReserved = await reserveMonthlyRun(pool, userId, monthStart, exempt);
+    const runReserved = await reserveMonthlyRun(pool, userId, monthStart, exempt, profileVersion);
     if (!runReserved) {
       return await failureResult(429, 'You have used all 30 runs this month. They start again on the first of next month.', { skippedAtLimit: trigger === 'scheduled', stage: 'candidates', failureClass: 'guard', errorCode: 'RUN_ALLOWANCE_REACHED', guard: 'RUN_ALLOWANCE_REACHED' });
     }
@@ -1257,11 +1312,11 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       braveRequests: poolChoice.braveRequests, fallbackStatus: progress.fallbackStatus };
     if (!poolChoice.passed) {
       if (trigger === 'scheduled') {
-        await pool.query('UPDATE run_settings SET next_run_at = $2, updated_at = now() WHERE user_id = $1',
-          [userId, new Date(Date.now() + dayMs)]);
+        await guarded((client) => client.query('UPDATE run_settings SET next_run_at = $2, updated_at = now() WHERE user_id = $1',
+          [userId, new Date(Date.now() + dayMs)]));
       }
       console.log(`Run pool short: articles=${articles.length} geographies=${coveredGeos.length} failedQueries=${failedQueries}`);
-      await writeRunDiagnostic(pool, {
+      await diagnostic({
         id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: 1,
         articles: articles.length, candidates: 0, valid: 0, dropCounts, outcome: 'pool_failure',
         searchesAttempted: poolSearchesAttempted, searchesFailed: googleFailures + poolChoice.braveFailures, placesFound: coveredGeos.length,
@@ -1274,7 +1329,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId, error, counts: { searchesAttempted: poolSearchesAttempted, searchesFailed: googleFailures + poolChoice.braveFailures, googleSearchesFailed: googleFailures, braveRequests: poolChoice.braveRequests, sourceServed: poolChoice.source, articles: articles.length, places: coveredGeos.length, candidates: 0, valid: 0, dropCounts } } };
     }
     if (opensWindow) {
-      await pool.query(`UPDATE run_settings SET window_start = $2, next_run_at = $3, updated_at = now() WHERE user_id = $1`, [userId, weekStart, nextRunAt]);
+      await guarded((client) => client.query(`UPDATE run_settings SET window_start = $2, next_run_at = $3, updated_at = now() WHERE user_id = $1`, [userId, weekStart, nextRunAt]));
     }
 
     const promptArticles = articles.map((article, index) => ({ index, title: article.title, publisher: article.publisher,
@@ -1296,7 +1351,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const articlesForRun = articles.slice(0, userPayload.articles.length);
     const writeAttempt = async ({ attempt, response, parsed, outcome, failureClass, errorCode, errorClass, error }) => {
       const detail = response || error || {};
-      return writeRunDiagnostic(pool, {
+      return diagnostic({
         ...poolDiagnostic, id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt,
         articles: articlesForRun.length, candidates: parsed?.candidateCount || 0, valid: parsed?.problems?.length || 0,
         dropCounts: parsed?.dropCounts || {}, outcome,
@@ -1415,6 +1470,12 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      const locked = await client.query('SELECT xmin::text AS version FROM profiles WHERE user_id=$1 FOR UPDATE', [userId]);
+      if (!locked.rowCount || locked.rows[0].version !== profileVersion) {
+        await client.query('ROLLBACK');
+        return { status: 503, body: { outcome: 'pool_failure', executionId: runExecutionId,
+          error: 'There were not enough recent articles for a set.', counts: { ...progress } } };
+      }
       await client.query(
         'INSERT INTO weeks (id, user_id, week_start, version, state, cost_usd, search_queries, reason, steering_facts, intent_line) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10)',
         [id, userId, weekStart, version, 'ready', totalCostUsd, JSON.stringify(searchQueries), diagnostics, null, intentLine],
@@ -1450,7 +1511,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       await client.query('ROLLBACK').catch(() => {});
       throw error;
     } finally { client.release(); }
-    void evaluateFollowups(pool,userId).catch(()=>{});
+    await guarded((client) => evaluateFollowups(client, userId)).catch(() => {});
     let counts;
     try {
       counts = await optionCounts(userId, problems.map((problem) => problem.id));
@@ -1465,7 +1526,7 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       problems: problems.map(({ articleDate, pairingSources, candidateIndex, ...problem }) => ({ ...problem, leadArticle: userPayload.articles[problem.sourceIndex] })),
       costUsd: totalCostUsd, attempts: attemptReports, dropCounts: generated.dropCounts,
     };
-    await writeRunDiagnostic(pool, {
+    await diagnostic({
       ...poolDiagnostic, id: crypto.randomUUID(), userId, runExecutionId, trigger, attempt: generated.attempts,
       articles: articlesForRun.length, candidates: generated.candidateCount, valid: problems.length,
       dropCounts: runDropCounts, outcome: 'set_saved', searchesAttempted: searchTasks.length,
@@ -1523,7 +1584,8 @@ async function runDueUsers(now = new Date()) {
   }
 }
 
-registerManualRunRoutes(app, { pool, requireDb, requireUser, sameOrigin, runForUser, writeRunDiagnostic });
+registerManualRunRoutes(app, { pool, requireDb, requireUser, sameOrigin, runForUser,
+  writeRunDiagnostic: (db, record) => withRunProfile(db, record.userId, (client) => writeRunDiagnostic(client, record)) });
 
 function logSearchFailure(executionId, attempt, error) {
   const errorClass = String(error?.name || error?.constructor?.name || 'Error').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80) || 'Error';
