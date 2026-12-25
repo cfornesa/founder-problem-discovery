@@ -25,10 +25,10 @@ function runFailureMessage(row) {
           : 'The run could not finish. Try again later.';
 }
 
-export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sameOrigin, runForUser, writeRunDiagnostic }) {
+export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sameOrigin, rateLimit, runForUser, writeRunDiagnostic }) {
   const manualRunsInFlight = new Map();
 
-  app.post('/api/run', sameOrigin, requireDb, requireUser, async (req, res, next) => {
+  app.post('/api/run', sameOrigin, requireDb, requireUser, ...(rateLimit ? [rateLimit] : []), async (req, res, next) => {
     try {
       const input = req.body?.userSeed;
       let userSeed = null;
