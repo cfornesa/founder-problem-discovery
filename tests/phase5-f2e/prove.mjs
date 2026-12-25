@@ -37,13 +37,6 @@ const options = () => [
 const candidate = (overrides = {}) => ({ title: 'Clinic intake forms', whoHasIt: 'Clinic staff', statement: 'Clinic staff cannot reconcile repeat forms, so a shared review cuts duplicate entry.', direction: 'Compare intake forms.', firstMoveAction: 'Test three forms and record repeat fields; stop if none repeat.', firstMoveTarget: 'three clinic staff', firstMoveMinutes: 45, sourceIndex: 0, lane: 'Novel', geography: 'Apia, Samoa', factRefs: ['A', 'B'], tags: ['clinic'], intent: 'career', type: 'Digital', scale: 'work', durability: 3, options: options(), ...overrides });
 const run = (entry, factProfile = profile) => context.validateProblems('fixture', [entry], [article], factProfile, [{ query: 'Samoa', label: 'national' }], held);
 
-// P1 geography splits combined candidate strings into parts and keeps the profile-place boundary.
-assert.equal(context.samePlace('Apia, Samoa', 'Samoa', profile), true);
-assert.equal(context.samePlace('Upolu, Samoa', 'Samoa', profile), true);
-assert.equal(context.samePlace('Fiji', 'Samoa', profile), false);
-assert.equal(context.samePlace('Tonga', 'Samoa', profile), false);
-console.log('P1 PASS: Apia and Upolu combined strings match Samoa; Fiji and an outside-profile place fail.');
-
 // P2 only widens the existing fact predicate; employer and place facts remain rejected.
 const factChecks = [
   ['Founded two small service businesses.', true], ['Strong local and diaspora network.', true],

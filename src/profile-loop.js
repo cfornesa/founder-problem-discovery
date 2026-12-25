@@ -322,20 +322,6 @@ export async function captureNotMe(db, userId, problem) {
   for (const tag of problem.tags || []) await writeSignal(db,userId,{signalClass:'repeated',signalKey:`notme:${tag}`,profilePart:FACTS_PART,sourceKind:'not_me',sourceId:problem.id,detail:{example:problem.title,profilePart:FACTS_PART}});
 }
 
-export async function ensureInitialVersion(db, userId) {
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
-    const profile = await client.query('SELECT profile_json FROM profiles WHERE user_id=$1 FOR UPDATE', [userId]);
-    if (!profile.rowCount) { await client.query('COMMIT'); return null; }
-    const existing = await client.query('SELECT version FROM profile_versions WHERE user_id=$1 ORDER BY version LIMIT 1', [userId]);
-    if (!existing.rowCount) await client.query(`INSERT INTO profile_versions(id,user_id,version,profile_json,change_note) VALUES($1,$2,1,$3::jsonb,'Initial version')`,[uid(),userId,JSON.stringify(profile.rows[0].profile_json)]);
-    await client.query('COMMIT');
-    return profile.rows[0].profile_json;
-  } catch(error) { await client.query('ROLLBACK').catch(()=>{}); throw error; }
-  finally { client.release(); }
-}
-
 export async function initializeProfileHistory(db, userId) {
   const existing = await db.query(`SELECT profile_json FROM profiles
     WHERE user_id=$1 AND EXISTS (SELECT 1 FROM profile_versions WHERE user_id=$1)`, [userId]);
