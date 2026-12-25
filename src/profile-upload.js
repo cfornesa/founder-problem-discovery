@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const maxFileBytes = 2 * 1024 * 1024;
 const maxSetChars = 40000;
+const maxPdfPages = 30;
 
 export function parseMultipart(buffer, contentType) {
   if (!Buffer.isBuffer(buffer)) throw new Error('The file set could not be read. Choose the files again.');
@@ -38,6 +39,7 @@ async function pdfText(bytes) {
   const pdf = await task.promise;
   const pages = [];
   try {
+    if (pdf.numPages > maxPdfPages) throw Object.assign(new Error(), { code: 'PDF_PAGE_LIMIT' });
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
@@ -63,8 +65,8 @@ export async function extractProfileFiles(files) {
         if (file.bytes.includes(0) || file.bytes.subarray(0, 5).toString() === '%PDF-' || file.bytes.some((byte) => byte < 9 || (byte > 13 && byte < 32))) throw new Error();
         text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes).trim();
       } else throw new Error();
-    } catch {
-      errors.push({ name, reason: ext === 'pdf' ? 'This PDF is invalid or has no readable text.' : 'Use a readable .txt, .md, or text-layer PDF file.' });
+    } catch (error) {
+      errors.push({ name, reason: ext === 'pdf' && error?.code === 'PDF_PAGE_LIMIT' ? 'The limit is 30 pages per PDF.' : ext === 'pdf' ? 'This PDF is invalid or has no readable text.' : 'Use a readable .txt, .md, or text-layer PDF file.' });
       continue;
     }
     if (!text) errors.push({ name, reason: 'The file has no readable text.' });
