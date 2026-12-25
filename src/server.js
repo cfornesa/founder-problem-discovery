@@ -22,7 +22,7 @@ import { parseMultipart, extractProfileFiles } from './profile-upload.js';
 import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, readPhoto, removePhoto } from './profile-assets.js';
 import { fetchWith429Retry, mapWithConcurrency } from './search-retry.js';
 import { chooseArticlePool, parseBraveNewsResults } from './article-pool.js';
-import { registerManualRunRoutes } from './manual-runs.js';
+import { registerManualRunRoutes, manualRunOrphanMs } from './manual-runs.js';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -43,6 +43,7 @@ const braveUsageId = ':app:brave';
 const testRunExemptAccounts = new Set(String(process.env.TEST_RUN_EXEMPT_ACCOUNTS || '')
   .split(',').map((account) => account.trim().toLowerCase()).filter(Boolean));
 const monthlyProfileCallCap = 8;
+const scheduledRunStaleMs = Number(process.env.RUN_STALE_MS || 20 * 60 * 1000);
 const schedulerIntervalMs = Number(process.env.SCHEDULER_INTERVAL_MS || 900000);
 const mistralInputUsdPerMillion = 0.15;
 const mistralOutputUsdPerMillion = 0.60;
@@ -1646,12 +1647,61 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
 
 let schedulerPassRunning = false;
 
+async function recoverStaleRuns(now) {
+  const restarted = new Set();
+  for (const [trigger, bound] of [['scheduled', scheduledRunStaleMs], ['manual', manualRunOrphanMs]]) {
+    const candidates = await pool.query(
+      `SELECT latest.* FROM (
+         SELECT DISTINCT ON (run_execution_id) user_id, run_execution_id, outcome, stage, created_at
+         FROM run_diagnostics WHERE trigger_kind = $1
+         ORDER BY run_execution_id, created_at DESC, id DESC
+       ) latest
+       WHERE latest.outcome = ANY($2) AND latest.created_at < $3
+       AND ($1 <> 'scheduled' OR NOT EXISTS (
+         SELECT 1 FROM run_diagnostics d WHERE d.run_execution_id = latest.run_execution_id AND d.error_code = 'RUN_ORPHANED'
+       ))`, [trigger, ['running', 'stage_completed', 'floor_passed', 'instrument_error', 'provider_error', 'generation_retry', 'generation_passed'], new Date(now.getTime() - bound)]);
+    for (const row of candidates.rows) {
+      try {
+        let client;
+        let locked = false;
+        let broken = false;
+        try {
+          client = await pool.connect();
+          locked = (await client.query("SELECT pg_try_advisory_lock(hashtext('mom-run:' || $1)) AS locked", [row.user_id])).rows[0].locked;
+          if (!locked) continue;
+          await client.query("SELECT pg_advisory_unlock(hashtext('mom-run:' || $1))", [row.user_id]);
+          locked = false;
+        } catch (error) {
+          broken = true;
+          throw error;
+        } finally {
+          client?.release(locked || broken ? true : undefined);
+        }
+        const recorded = await withRunProfile(pool, row.user_id, (db) => writeRunDiagnostic(db, {
+          id: crypto.randomUUID(), userId: row.user_id, runExecutionId: row.run_execution_id,
+          trigger, attempt: 1, articles: 0, candidates: 0, valid: 0, dropCounts: {},
+          outcome: 'request_failure', stage: row.stage, failureClass: 'instrument', errorCode: 'RUN_ORPHANED',
+        }));
+        if (!recorded || trigger !== 'scheduled') continue;
+        const result = await runForUser(row.user_id, 'scheduled', null, row.run_execution_id);
+        if (!(result.status === 409 && result.body.outcome === 'guard_refusal')) restarted.add(row.user_id);
+      } catch (error) {
+        const name = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(error?.name || '') ? error.name : 'Error';
+        console.info(`Scheduled recovery failed (${name}).`);
+      }
+    }
+  }
+  return restarted;
+}
+
 async function runDueUsers(now = new Date()) {
   if (!pool || !dbReady || schedulerPassRunning) return;
   schedulerPassRunning = true;
   try {
+    const restarted = await recoverStaleRuns(now);
     const due = await pool.query('SELECT user_id FROM run_settings WHERE next_run_at <= $1 ORDER BY next_run_at, user_id', [now]);
     for (const row of due.rows) {
+      if (restarted.has(row.user_id)) continue;
       try {
         const result = await runForUser(row.user_id, 'scheduled');
         if (result.skippedAtLimit) console.info('Scheduled run skipped-at-limit.');

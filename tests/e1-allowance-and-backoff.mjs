@@ -41,7 +41,7 @@ let braveCalls = 0;
 let googleWorks = false;
 const context = vm.createContext({
   Buffer, Date, Math, Map, Set, Object, String, Number, Array, JSON, Promise, Error, RegExp,
-  crypto, pool: database, dbReady: true, generateProblems, publicFeedEligibility, chooseArticlePool, parseBraveNewsResults,
+  crypto, pool: database, dbReady: true, recoverStaleRuns: async () => new Set(), generateProblems, publicFeedEligibility, chooseArticlePool, parseBraveNewsResults,
   fetchWith429Retry, mapWithConcurrency, AbortSignal, URL,
   dayMs: 86400000, maxRunInputChars: 30000, monthlyRunAllowance: 30, braveMonthlyCap: 1000,
   braveUsageId: ':app:brave', topicSeeds: ['one', 'two', 'three'],
@@ -67,7 +67,8 @@ try {
     extract('async function searchBraveArticles(', '\nfunction xmlText(')
     + extract('function currentMonthStart(', '\nasync function isTestRunExempt(')
     + extract('async function reserveMonthlyRun(', '\nasync function callForUser(')
-    + extract('async function writeRunDiagnostic(', '\nregisterManualRunRoutes(')
+    + extract('async function writeRunDiagnostic(', 'async function recoverStaleRuns(')
+    + extract('async function runDueUsers(', '\nregisterManualRunRoutes(')
     + '\nglobalThis.run = runForUser; globalThis.due = runDueUsers;', context,
   );
   for (const user of ['limited', 'waiting', 'manual', 'normal', 'brave']) {
