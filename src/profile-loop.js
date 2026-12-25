@@ -230,57 +230,66 @@ export async function answerFollowup(db,userId,followupId,{index,answer,skip=fal
     const answered=items.some(entry=>!entry.skipped&&!entry.skipAll&&entry.answer);
     becameAnswered=followup.status!=='answered'&&answered;
     await client.query('UPDATE profile_followups SET status=$3,answers=$4::jsonb WHERE id=$1 AND user_id=$2',[followupId,userId,answered?'answered':followup.status,JSON.stringify({items})]);
-    await client.query('COMMIT');
-  } catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;} finally{client.release();}
-  if(skip||(!answer&&question.optional===true))return {status:'offered',skipped:true};
-  const answerText=Array.isArray(answer)?answer.join(', '):String(answer||'').trim();
-  if(question.kind==='proxy') {
-    const mapping=question.workingNotes?.[answerText]||'';
-    if(note!==undefined && String(note).trim()==='') {
+    if(skip||(!answer&&question.optional===true)){await client.query('COMMIT');return {status:'offered',skipped:true};}
+    const answerText=Array.isArray(answer)?answer.join(', '):String(answer||'').trim();
+    if(question.kind==='proxy') {
+      const mapping=question.workingNotes?.[answerText]||'';
+      if(note!==undefined && String(note).trim()==='') {
+        const prefix=question.text==='Wordle or Sudoku?'?'proxy:puzzle:':'proxy:cooking:';
+        await client.query("DELETE FROM signal_ledger WHERE user_id=$1 AND source_kind='followup' AND source_id=$2 AND signal_class='proxy' AND signal_key LIKE $3",[userId,followupId,`${prefix}%`]);
+        await client.query('COMMIT');
+        return {status:'answered',workingNote:'',becameAnswered};
+      }
+      const noteValue=note===undefined?mapping:String(note);
+      const proxyKey=question.text==='Wordle or Sudoku?'?`proxy:puzzle:${answerText.toLowerCase()}`:`proxy:cooking:${answerText.toLowerCase()}`;
       const prefix=question.text==='Wordle or Sudoku?'?'proxy:puzzle:':'proxy:cooking:';
-      await db.query("DELETE FROM signal_ledger WHERE user_id=$1 AND source_kind='followup' AND source_id=$2 AND signal_class='proxy' AND signal_key LIKE $3",[userId,followupId,`${prefix}%`]);
-    return {status:'answered',workingNote:'',becameAnswered};
+      await client.query("DELETE FROM signal_ledger WHERE user_id=$1 AND source_kind='followup' AND source_id=$2 AND signal_class='proxy' AND signal_key LIKE $3",[userId,followupId,`${prefix}%`]);
+      await client.query(`INSERT INTO signal_ledger(id,user_id,signal_class,signal_key,detail,source_kind,source_id)
+        VALUES($1,$2,'proxy',$3,$4::jsonb,'followup',$5)`,[uid(),userId,proxyKey,JSON.stringify({answer:answerText,note:noteValue}),followupId]);
+      await client.query('COMMIT');
+      return {status:'answered',workingNote:noteValue,becameAnswered};
     }
-    const noteValue=note===undefined?mapping:String(note);
-    const proxyKey=question.text==='Wordle or Sudoku?'?`proxy:puzzle:${answerText.toLowerCase()}`:`proxy:cooking:${answerText.toLowerCase()}`;
-    const prefix=question.text==='Wordle or Sudoku?'?'proxy:puzzle:':'proxy:cooking:';
-    await db.query("DELETE FROM signal_ledger WHERE user_id=$1 AND source_kind='followup' AND source_id=$2 AND signal_class='proxy' AND signal_key LIKE $3",[userId,followupId,`${prefix}%`]);
-    await db.query(`INSERT INTO signal_ledger(id,user_id,signal_class,signal_key,detail,source_kind,source_id)
-      VALUES($1,$2,'proxy',$3,$4::jsonb,'followup',$5)`,[uid(),userId,proxyKey,JSON.stringify({answer:answerText,note:noteValue}),followupId]);
-    return {status:'answered',workingNote:noteValue,becameAnswered};
-  }
-  const trigger=question.trigger||{};
-  if(question.profile_part==='intents') {
-    const values=Array.isArray(answer)?answer:[answer];
-    for(const value of values) await writeSignal(db,userId,{signalClass:'direct',signalKey:`answer:gap:intents:${value}`,profilePart:'intents',sourceKind:'followup',sourceId:followupId,detail:{answer:value,question:question.text},proposalText:String(value),reasonText:`You chose “${value}” for “${question.text}”.`});
-    return {status:'answered',becameAnswered};
-  }
-  const noProposal=(trigger.kind==='conflict'&&['Still matters','Not a real interest','The projects were wrong','Ask me later'].includes(answerText))
-    ||(trigger.kind==='new_interest'&&answerText!=='Yes, add it')
-    ||(trigger.kind==='conflict'&&answerText==='Matters less now');
-  const line=responseLine(question,answer);
-  const proposeText=noProposal?null:line;
-  const signalId=await writeSignal(db,userId,{signalClass:'direct',signalKey:`answer:${trigger.kind||'followup'}:${index}`,profilePart:question.profile_part||FACTS_PART,sourceKind:'followup',sourceId:followupId,detail:{answer:answerText,question:question.text},propose:!noProposal,...(proposeText?{proposalText:proposeText,reasonText:`You answered “${answerText}” to “${question.text}”.`}:{})});
-  if(trigger.kind==='conflict'&&answerText==='Matters less now')return {status:'answered',proposalId:await proposalForRemove(db,userId,followupId,question,answerText,signalId),becameAnswered};
-  return {status:'answered',becameAnswered};
+    const trigger=question.trigger||{};
+    if(question.profile_part==='intents') {
+      const values=Array.isArray(answer)?answer:[answer];
+      for(const value of values) await writeSignal(client,userId,{signalClass:'direct',signalKey:`answer:gap:intents:${value}`,profilePart:'intents',sourceKind:'followup',sourceId:followupId,detail:{answer:value,question:question.text},proposalText:String(value),reasonText:`You chose “${value}” for “${question.text}”.`});
+      await client.query('COMMIT');
+      return {status:'answered',becameAnswered};
+    }
+    const noProposal=(trigger.kind==='conflict'&&['Still matters','Not a real interest','The projects were wrong','Ask me later'].includes(answerText))
+      ||(trigger.kind==='new_interest'&&answerText!=='Yes, add it')
+      ||(trigger.kind==='conflict'&&answerText==='Matters less now');
+    const line=responseLine(question,answer);
+    const proposeText=noProposal?null:line;
+    const signalId=await writeSignal(client,userId,{signalClass:'direct',signalKey:`answer:${trigger.kind||'followup'}:${index}`,profilePart:question.profile_part||FACTS_PART,sourceKind:'followup',sourceId:followupId,detail:{answer:answerText,question:question.text},propose:!noProposal,...(proposeText?{proposalText:proposeText,reasonText:`You answered “${answerText}” to “${question.text}”.`}:{})});
+    if(trigger.kind==='conflict'&&answerText==='Matters less now'){
+      const proposalId=await proposalForRemove(client,userId,followupId,question,answerText,signalId);
+      await client.query('COMMIT');return {status:'answered',proposalId,becameAnswered};
+    }
+    await client.query('COMMIT');return {status:'answered',becameAnswered};
+  } catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;} finally{client.release();}
 }
 
 export async function updateProxyWorkingNote(db,userId,followupId,index,note) {
-  const result=await db.query("SELECT questions,answers FROM profile_followups WHERE id=$1 AND user_id=$2 AND status='answered'",[followupId,userId]);
-  if(!result.rowCount)throw new Error('This answered set was not found.');
-  const question=result.rows[0].questions?.[index], item=(result.rows[0].answers?.items||[]).find(value=>value.index===index);
-  if(question?.kind!=='proxy'||!item||item.skipped)throw new Error('This proxy answer was not found.');
-  const answer=String(item.answer||'');
-  const key=question.text==='Wordle or Sudoku?'?`proxy:puzzle:${answer.toLowerCase()}`:`proxy:cooking:${answer.toLowerCase()}`;
-  const value=String(note||'').trim();
-  const answers=result.rows[0].answers||{items:[]};
-  const updatedItems=(answers.items||[]).map(entry=>entry.index===index?{...entry,note:value}:entry);
-  await db.query('UPDATE profile_followups SET answers=$3::jsonb WHERE id=$1 AND user_id=$2',[followupId,userId,JSON.stringify({...answers,items:updatedItems})]);
-  if(!value){await db.query("DELETE FROM signal_ledger WHERE user_id=$1 AND source_kind='followup' AND source_id=$2 AND signal_key=$3",[userId,followupId,key]);return {workingNote:''};}
-  const saved=await db.query("UPDATE signal_ledger SET detail=jsonb_set(detail,'{note}',to_jsonb($4::text),true) WHERE user_id=$1 AND source_kind='followup' AND source_id=$2 AND signal_key=$3 RETURNING id",[userId,followupId,key,value]);
-  if(!saved.rowCount)await db.query(`INSERT INTO signal_ledger(id,user_id,signal_class,signal_key,detail,source_kind,source_id)
-    VALUES($1,$2,'proxy',$3,$4::jsonb,'followup',$5)`,[uid(),userId,key,JSON.stringify({answer,note:value}),followupId]);
-  return {workingNote:value};
+  const client=await db.connect();
+  try {
+    await client.query('BEGIN');
+    const result=await client.query("SELECT questions,answers FROM profile_followups WHERE id=$1 AND user_id=$2 AND status='answered'",[followupId,userId]);
+    if(!result.rowCount)throw new Error('This answered set was not found.');
+    const question=result.rows[0].questions?.[index], item=(result.rows[0].answers?.items||[]).find(value=>value.index===index);
+    if(question?.kind!=='proxy'||!item||item.skipped)throw new Error('This proxy answer was not found.');
+    const answer=String(item.answer||'');
+    const key=question.text==='Wordle or Sudoku?'?`proxy:puzzle:${answer.toLowerCase()}`:`proxy:cooking:${answer.toLowerCase()}`;
+    const value=String(note||'').trim();
+    const answers=result.rows[0].answers||{items:[]};
+    const updatedItems=(answers.items||[]).map(entry=>entry.index===index?{...entry,note:value}:entry);
+    await client.query('UPDATE profile_followups SET answers=$3::jsonb WHERE id=$1 AND user_id=$2',[followupId,userId,JSON.stringify({...answers,items:updatedItems})]);
+    if(!value){await client.query("DELETE FROM signal_ledger WHERE user_id=$1 AND source_kind='followup' AND source_id=$2 AND signal_key=$3",[userId,followupId,key]);await client.query('COMMIT');return {workingNote:''};}
+    const saved=await client.query("UPDATE signal_ledger SET detail=jsonb_set(detail,'{note}',to_jsonb($4::text),true) WHERE user_id=$1 AND source_kind='followup' AND source_id=$2 AND signal_key=$3 RETURNING id",[userId,followupId,key,value]);
+    if(!saved.rowCount)await client.query(`INSERT INTO signal_ledger(id,user_id,signal_class,signal_key,detail,source_kind,source_id)
+      VALUES($1,$2,'proxy',$3,$4::jsonb,'followup',$5)`,[uid(),userId,key,JSON.stringify({answer,note:value}),followupId]);
+    await client.query('COMMIT');return {workingNote:value};
+  } catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;} finally{client.release();}
 }
 
 export async function captureDecision(db, userId, decision, chips, problem) {
