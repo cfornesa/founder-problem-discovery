@@ -8,6 +8,8 @@ export const WEBSITE_REVIEW_PAGE_LIMIT = 5;
 export const WEBSITE_REVIEW_TEXT_LIMIT = 24000;
 export const WEBSITE_REVIEW_TIMEOUT_MS = 8000;
 export const WEBSITE_REVIEW_REDIRECT_LIMIT = 3;
+export const WEBSITE_REVIEW_MAX_MB = 1;
+const WEBSITE_REVIEW_MAX_BYTES = WEBSITE_REVIEW_MAX_MB * 1024 * 1024;
 export const websiteReviewKinds = ['gap', 'conflict', 'next-step'];
 export const WEBSITE_REVIEW_OUTCOME_CLASSES = ['read', 'guard_refused', 'dns_failed', 'timeout', 'http_status', 'not_html', 'empty_text', 'redirect_refused', 'transport_failed'];
 export const WEBSITE_REVIEW_DOH_RESOLVERS = [
@@ -115,10 +117,18 @@ function requestPinned(url, address) {
     const hostname=url.hostname.replace(/^\[|\]$/g,'');
     const family=net.isIP(address);
     const request=client.request({protocol:url.protocol,hostname,servername:url.protocol==='https:'?hostname:undefined,port:url.port||undefined,path:`${url.pathname}${url.search}`,method:'GET',headers:{accept:'text/html',host:url.host},lookup:(_host,options,callback)=>options?.all?callback(null,[{address,family}]):callback(null,address,family),...(url.protocol==='https:'?{rejectUnauthorized:true,checkServerIdentity:(name,cert)=>tls.checkServerIdentity(hostname,cert)}:{})},response=>{
-      const chunks=[];response.on('data',chunk=>chunks.push(chunk));response.on('error',reject);response.on('end',()=>{
+      const chunks=[];let bytes=0;let capped=false;
+      const finish=()=>{
         const headers=new Headers();for(const [key,value] of Object.entries(response.headers))if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(', '):String(value));
         const body=Buffer.concat(chunks).toString('utf8');resolve({status:response.statusCode||0,ok:(response.statusCode||0)>=200&&(response.statusCode||0)<300,headers,text:async()=>body});
+      };
+      response.on('data',chunk=>{
+        if(capped)return;
+        const part=chunk.subarray(0,WEBSITE_REVIEW_MAX_BYTES-bytes);
+        chunks.push(part);bytes+=part.length;
+        if(bytes===WEBSITE_REVIEW_MAX_BYTES){capped=true;finish();request.destroy();}
       });
+      response.on('error',reject);response.on('end',()=>{if(!capped)finish();});
     });
     const timer=setTimeout(()=>request.destroy(new Error('Website fetch timed out.')),WEBSITE_REVIEW_TIMEOUT_MS);
     request.on('error',reject);request.on('close',()=>clearTimeout(timer));request.end();
