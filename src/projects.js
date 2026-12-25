@@ -34,7 +34,30 @@ async function fullProject(db,userId,id) {
   const p=q.rows[0];return {id:p.id,origin:p.origin,optionId:p.option_id,problemId:p.problem_id,title:p.title,description:p.description,context:p.context||'',partnerNote:p.partner_note||'',stage:p.stage,websiteUrl:p.website_url,videoUrl:p.video_url,videoKind:p.video_kind,visibility:p.visibility,publicSlug:p.public_slug,portfolioOrder:p.portfolio_order,createdAt:p.created_at,tools:tools.rows.map(t=>({name:t.name,level:byKey.get(toolNameKey(t.name))?.level??t.level??null})),tags:tags.rows.map(t=>t.name)};
 }
 
-export async function listProjects(db,userId){const ids=await db.query('SELECT id FROM projects WHERE user_id=$1 ORDER BY created_at DESC,id',[userId]);const profile=await db.query('SELECT profile_json FROM profiles WHERE user_id=$1',[userId]);const projects=[];for(const row of ids.rows)projects.push(await fullProject(db,userId,row.id));return {projects,profileProjectLines:profile.rows[0]?.profile_json?.projects||[]};}
+export async function listProjects(db,userId) {
+  const rows=await db.query('SELECT * FROM projects WHERE user_id=$1 ORDER BY created_at DESC,id',[userId]);
+  const profile=await db.query('SELECT profile_json FROM profiles WHERE user_id=$1',[userId]);
+  const profileProjectLines=profile.rows[0]?.profile_json?.projects||[];
+  if(!rows.rows.length)return {projects:[],profileProjectLines};
+  const ids=rows.rows.map(p=>p.id);
+  const [tools,tags,known]=await Promise.all([
+    db.query('SELECT project_id,name,level FROM project_tools WHERE project_id=ANY($1::text[]) ORDER BY position',[ids]),
+    db.query('SELECT project_id,name FROM project_tags WHERE project_id=ANY($1::text[]) ORDER BY position',[ids]),
+    db.query('SELECT name,name_key,level FROM user_tools WHERE user_id=$1',[userId])
+  ]);
+  const byKey=new Map(known.rows.map(x=>[x.name_key,x]));
+  const toolsByProject=new Map(),tagsByProject=new Map();
+  for(const t of tools.rows){
+    if(!toolsByProject.has(t.project_id))toolsByProject.set(t.project_id,[]);
+    toolsByProject.get(t.project_id).push({name:t.name,level:byKey.get(toolNameKey(t.name))?.level??t.level??null});
+  }
+  for(const t of tags.rows){
+    if(!tagsByProject.has(t.project_id))tagsByProject.set(t.project_id,[]);
+    tagsByProject.get(t.project_id).push(t.name);
+  }
+  const projects=rows.rows.map(p=>({id:p.id,origin:p.origin,optionId:p.option_id,problemId:p.problem_id,title:p.title,description:p.description,context:p.context||'',partnerNote:p.partner_note||'',stage:p.stage,websiteUrl:p.website_url,videoUrl:p.video_url,videoKind:p.video_kind,visibility:p.visibility,publicSlug:p.public_slug,portfolioOrder:p.portfolio_order,createdAt:p.created_at,tools:toolsByProject.get(p.id)||[],tags:tagsByProject.get(p.id)||[]}));
+  return {projects,profileProjectLines};
+}
 export async function getProject(db,userId,id){return fullProject(db,userId,id);}
 export async function saveProject(db,userId,input,id=null,callerClient=null){const p=validateProjectPayload(input);if(id){const links=await (callerClient||db).query("SELECT count(*)::int AS count FROM owner_links WHERE user_id=$1 AND owner_kind='project' AND owner_id=$2",[userId,id]);if(Number(links.rows[0]?.count||0)+[p.websiteUrl,p.videoUrl].filter(Boolean).length>5)throw Object.assign(new Error('A project can have at most five links, including its website and video.'),{status:400});}const client=callerClient||await db.connect();const projectId=id||crypto.randomUUID();const existingProjectTools=new Set();try{if(!callerClient)await client.query('BEGIN');
   if(id){const old=await client.query('SELECT id FROM projects WHERE id=$1 AND user_id=$2 FOR UPDATE',[id,userId]);if(!old.rowCount){if(!callerClient)await client.query('ROLLBACK');return null;}const oldTools=await client.query('SELECT tool_key FROM project_tools WHERE project_id=$1',[id]);for(const row of oldTools.rows)existingProjectTools.add(row.tool_key);await client.query(`UPDATE projects SET title=$3,description=$4,partner_note=$5,stage=$6,website_url=$7,video_url=$8,video_kind=$9,visibility=$10,context=$11,updated_at=now() WHERE id=$1 AND user_id=$2`,[id,userId,p.title,p.description,p.partnerNote,p.stage,p.websiteUrl,p.videoUrl,p.videoKind,p.visibility,p.context]);await client.query('DELETE FROM project_tools WHERE project_id=$1',[id]);await client.query('DELETE FROM project_tags WHERE project_id=$1',[id]);}

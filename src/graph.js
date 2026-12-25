@@ -95,16 +95,22 @@ export async function readGraph(db, userId, problemId = null, includeAllVersions
     }
   }
   const tagsFor = (problem) => [...new Set([...problem.tags, ...problem.options.flatMap((option) => [option.mechanismTag, option.audienceTag])].map((value) => String(value || '').trim()).filter(Boolean))];
-  for (const problem of byId.values()) for (const rawTag of tagsFor(problem)) {
-    const tag = rawTag.toLowerCase();
-    const keptIdeas = [];
-    for (const target of byId.values()) for (const option of target.options) {
-      const targetCarries = [option.mechanismTag, option.audienceTag].some((value) => String(value || '').trim().toLowerCase() === tag)
-        || (target.tags.some((value) => value.trim().toLowerCase() === tag) && target.options.some((candidate) => kept(target, candidate)));
-      if (target.id !== problem.id && kept(target, option) && targetCarries) {
-        keptIdeas.push({ optionId: option.id, problemId: target.id, problemTitle: target.title });
+  const tagIndex = new Map();
+  for (const target of byId.values()) {
+    const anyKept = target.options.some((option) => kept(target, option));
+    const problemTags = target.tags.map((value) => value.trim().toLowerCase()).filter(Boolean);
+    for (const option of target.options) {
+      if (!kept(target, option)) continue;
+      const tags = new Set([option.mechanismTag, option.audienceTag, ...(anyKept ? problemTags : [])]
+        .map((value) => String(value || '').trim().toLowerCase()).filter(Boolean));
+      for (const tag of tags) {
+        if (!tagIndex.has(tag)) tagIndex.set(tag, []);
+        tagIndex.get(tag).push({ optionId: option.id, problemId: target.id, problemTitle: target.title });
       }
     }
+  }
+  for (const problem of byId.values()) for (const rawTag of tagsFor(problem)) {
+    const keptIdeas = (tagIndex.get(rawTag.toLowerCase()) || []).filter((entry) => entry.problemId !== problem.id);
     if (keptIdeas.length) {
       const label = titleCase(rawTag);
       problem.links.push({ kind: 'shared-tag', tag: label, ideas: keptIdeas });
