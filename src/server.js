@@ -703,15 +703,23 @@ async function deleteProblemRows(client, userId, problemIds) {
   const options = await client.query('SELECT id FROM options WHERE user_id=$1 AND problem_id=ANY($2::text[])', [userId, problemIds]);
   const decisionIds = decisions.rows.map((row) => row.id);
   const optionIds = options.rows.map((row) => row.id);
+  const projects = await client.query('SELECT id FROM projects WHERE user_id=$1 AND (problem_id=ANY($2::text[]) OR option_id=ANY($3::text[]))', [userId, problemIds, optionIds]);
+  const projectIds = projects.rows.map((row) => row.id);
   await client.query(`DELETE FROM projects WHERE user_id=$1 AND
     (problem_id=ANY($2::text[]) OR option_id=ANY($3::text[]))`, [userId, problemIds, optionIds]);
   await client.query(`DELETE FROM profile_proposals WHERE user_id=$1 AND signal_ids ?| ARRAY(
     SELECT id FROM signal_ledger WHERE user_id=$1 AND
       ((source_kind IN ('rating','not_me') AND source_id=ANY($2::text[])) OR
        (source_kind='decision' AND source_id=ANY($3::text[]))))`, [userId, problemIds, decisionIds]);
+  if (projectIds.length) await client.query(`DELETE FROM profile_proposals WHERE user_id=$1 AND signal_ids ?| ARRAY(
+    SELECT id FROM signal_ledger WHERE user_id=$1 AND source_kind='project' AND source_id=ANY($2::text[]))`, [userId, projectIds]);
   await client.query(`DELETE FROM signal_ledger WHERE user_id=$1 AND
     ((source_kind IN ('rating','not_me') AND source_id=ANY($2::text[])) OR
      (source_kind='decision' AND source_id=ANY($3::text[])))`, [userId, problemIds, decisionIds]);
+  if (projectIds.length) {
+    await client.query("DELETE FROM signal_ledger WHERE user_id=$1 AND source_kind='project' AND source_id=ANY($2::text[])", [userId, projectIds]);
+    await client.query("DELETE FROM tool_proposals WHERE user_id=$1 AND source_kind='project' AND source_id=ANY($2::text[])", [userId, projectIds]);
+  }
   if (decisionIds.length) {
     await client.query('DELETE FROM option_edits WHERE user_id=$1 AND decision_id=ANY($2::text[])', [userId, decisionIds]);
     await client.query('DELETE FROM decision_chips WHERE user_id=$1 AND decision_id=ANY($2::text[])', [userId, decisionIds]);
