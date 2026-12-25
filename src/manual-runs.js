@@ -36,6 +36,8 @@ export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sam
         const problem = typeof input.problem === 'string' ? input.problem.trim() : '';
         const plan = typeof input.plan === 'string' ? input.plan.trim() : '';
         if (!problem || (input.plan !== undefined && typeof input.plan !== 'string')) return res.status(400).json({ error: 'Enter a problem and an optional plan in your own words.' });
+        if (problem.length > 500) return res.status(400).json({ error: 'A seed problem can hold at most 500 characters.' });
+        if (plan.length > 1000) return res.status(400).json({ error: 'A seed plan can hold at most 1000 characters.' });
         userSeed = { problem, ...(plan ? { plan } : {}) };
       }
       const current = manualRunsInFlight.get(req.userId);
