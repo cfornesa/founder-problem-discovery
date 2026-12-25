@@ -30,16 +30,6 @@ export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sam
 
   app.post('/api/run', sameOrigin, requireDb, requireUser, ...(rateLimit ? [rateLimit] : []), async (req, res, next) => {
     try {
-      const input = req.body?.userSeed;
-      let userSeed = null;
-      if (input !== undefined && input !== null) {
-        const problem = typeof input.problem === 'string' ? input.problem.trim() : '';
-        const plan = typeof input.plan === 'string' ? input.plan.trim() : '';
-        if (!problem || (input.plan !== undefined && typeof input.plan !== 'string')) return res.status(400).json({ error: 'Enter a problem and an optional plan in your own words.' });
-        if (problem.length > 500) return res.status(400).json({ error: 'A seed problem can hold at most 500 characters.' });
-        if (plan.length > 1000) return res.status(400).json({ error: 'A seed plan can hold at most 1000 characters.' });
-        userSeed = { problem, ...(plan ? { plan } : {}) };
-      }
       const current = manualRunsInFlight.get(req.userId);
       if (current) return res.status(202).json({ outcome: 'running', executionId: current });
       const executionId = crypto.randomUUID();
@@ -52,7 +42,7 @@ export function registerManualRunRoutes(app, { pool, requireDb, requireUser, sam
         manualRunsInFlight.delete(req.userId);
         return res.status(503).json({ error: 'The run could not start. Try again later.' });
       }
-      void runForUser(req.userId, 'manual', userSeed, executionId)
+      void runForUser(req.userId, 'manual', executionId)
         .catch(async (error) => {
           await writeRunDiagnostic(pool, {
             id: crypto.randomUUID(), userId: req.userId, runExecutionId: executionId, trigger: 'manual', attempt: 1,

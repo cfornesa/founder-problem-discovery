@@ -134,17 +134,6 @@ assert.match(repair, /integer from 1 to 119 minutes/);
 assert.ok(server.slice(server.indexOf('const system ='), server.indexOf('const userPayload =')).includes('${firstMoveInstruction}'));
 console.log('P2 PASS: Call and 119 minutes pass; 120 minutes fails; composed first and repair instructions say integer from 1 to 119 minutes.');
 
-// P3: global matches every candidate; administrative separation remains.
-const samePlaceContext = {};
-vm.runInNewContext(`${server.slice(placeStart, placeEnd)}\nglobalThis.samePlace=sameAdministrativePlace;`, samePlaceContext);
-assert.equal(samePlaceContext.samePlace('Jakarta', 'global', profile), true);
-assert.equal(samePlaceContext.samePlace('Apia, Samoa', 'Fiji', profile), false);
-assert.equal(samePlaceContext.samePlace('Apia, Samoa', 'Samoa', profile), true);
-const globalArticle = { ...article, query: 'global', geography: 'global' };
-const globalResult = await run(makeValidator(), candidate({ geography: 'Jakarta' }), [globalArticle]);
-assert.equal(globalResult.drops.bad_geography, 0);
-console.log('P3 PASS: Jakarta/global passes; Apia/Fiji fails; matching Samoa passes; F2d/F2e fixtures are included in P4.');
-
 // P4: same non-geography inputs and stubbed g2 responses keep base outcomes.
 for (const response of [{ supported: true }, { supported: false }]) {
   const stub = async () => ({ value: response, costUsd: 0 });

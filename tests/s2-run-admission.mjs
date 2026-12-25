@@ -72,7 +72,7 @@ const db = pools[2];
 const usage = async () => (await db.query('SELECT * FROM monthly_usage ORDER BY user_id, month_start')).rows;
 const refusal = async (run, id) => {
   const executionId = crypto.randomUUID();
-  const result = await run(id, 'manual', null, executionId);
+  const result = await run(id, 'manual', executionId);
   assert.equal(result.status, 409);
   assert.equal(result.body.outcome, 'guard_refusal');
   const row = (await db.query('SELECT error_code, failure_class, calls_used, cost_usd FROM run_diagnostics WHERE run_execution_id=$1', [executionId])).rows[0];

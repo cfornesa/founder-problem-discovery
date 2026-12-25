@@ -51,9 +51,5 @@ assert.ok(server.includes('const factInstruction = `${baseFactInstruction} ${fir
 assert.ok(server.slice(server.indexOf('const shapeRepair = `'), repairStart).includes('${factInstruction}'));
 console.log('P4 PASS: first-move validator phrases appear literally in the repair instructions; first prompt carries the same instruction via factInstruction composition.');
 
-const rawTagNames = ['differenceLabel', 'mechanismTag', 'audienceTag'];
-for (const name of rawTagNames) assert.ok(server.includes(`${name}: rawDiagnosticValue(rawOptions.find((entry) => entry?.role === option.role)?.${name})`), name);
-console.log('P5 PASS: option detail storage includes each raw tag field.');
-
 execFileSync(process.execPath, ['tests/phase5-f2g/prove.mjs'], { stdio: 'inherit' });
 console.log('P6 PASS: F2g and its chained F2a, F2a-2, F2c, F2d, F2e, exemption, and error-capture suites pass; aggregate counts equal candidate-row counts. The chained base comparison covers first-move verdicts, problem shape, geography, dimensions, citation shape, and fact existence only.');

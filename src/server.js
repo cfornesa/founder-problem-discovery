@@ -84,24 +84,6 @@ const universalTools = ['paper', 'pen', 'notebook', 'phone calls', 'SMS', 'Whats
 function universalToolKey(value) {
   return String(value || '').toLowerCase().replace(/\bwhatsapp messages\b/g, 'whatsapp').replace(/\bphone call(s)?\b/g, 'phone calls').replace(/\b(a )?pen and paper\b/g, 'pen paper').replace(/\bpaper and pen\b/g, 'pen paper').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 }
-function snapshotToolKey(value) {
-  return toolNameKey(String(value || '').replace(/\s*[—–-]\s*(expert|understands|wants to learn|want_to_learn)$/i, ''));
-}
-function isUniversalTool(value) {
-  const key = universalToolKey(value);
-  return universalTools.some((tool) => universalToolKey(tool) === key) || ['paper pen', 'pen paper', 'paper and pen'].includes(key);
-}
-function sameAdministrativePlace(a, b, profile) {
-  const normalize = (value) => String(value || '').toLowerCase().replace(/\bu\.?s\.?a?\.?\b/g, 'united states').replace(/\bu\.?k\.?\b/g, 'united kingdom').replace(/\bnyc\b/g, 'new york city').replace(/\bdki\s+jakarta\b|\bdaerah khusus ibu kota jakarta\b/g, 'jakarta').replace(/\bdki\b|\bdaerah khusus ibu kota\b/g, 'jakarta').replace(/\b(prov|province|kab|kota)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
-  const left = String(a || '').split(',').map(normalize).filter(Boolean); const right = String(b || '').split(',').map(normalize).filter(Boolean);
-  if (left.includes('global') || right.includes('global')) return true;
-  if (left.some((part) => right.includes(part))) return true;
-  const geo = profile?.geography || {};
-  const city = normalize(geo.city); const region = normalize(geo.region); const country = normalize(geo.country);
-  const group = [city, region, country].filter(Boolean);
-  return left.some((leftPart) => group.includes(leftPart) && right.some((rightPart) => group.includes(rightPart)));
-}
-
 // The search function receives only public topic and geography terms.
 // Profile text and ratings are never passed to it.
 async function searchArticles(topic, geography, now = new Date(), deadline = Infinity, executionId = null) {
@@ -192,15 +174,6 @@ function composeIntentLine(profile) {
   const serves = purposes.length ? purposes.join(', ') : 'the work in your profile';
   const summary = String(profile?.summary || '').replace(/\s+/g, ' ').trim();
   return `This set serves ${serves}.${summary ? ` Your profile: ${summary}` : ''}`;
-}
-
-function seedCandidate(userSeed, articles) {
-  return { title: userSeed.problem.slice(0, 160), whoHasIt: '', statement: userSeed.problem.slice(0, 800), direction: userSeed.plan || '', sourceIndex: 0, lane: 'Novel', geography: articles[0]?.geography || '', factRefs: [], tags: [], intent: '', type: '', scale: '', durability: null, options: [], seeded: true };
-}
-
-function generationParseFailureAction(error, attempt) {
-  const parseFailure = error?.code === 'MODEL_CONTENT_JSON_PARSE';
-  return parseFailure && attempt === 1 ? 'retry' : parseFailure ? 'request_failure' : 'throw';
 }
 
 function parseJsonContent(content) {
@@ -1173,14 +1146,14 @@ async function refundRunAllowance(pool, userId, monthStart, runExecutionId, admi
   }, version) ?? false;
 }
 
-async function runForUser(userId, trigger, userSeed = null, executionId = null) {
+async function runForUser(userId, trigger, executionId = null) {
   let admitted = false;
   let exempt = false;
   let admittedMonthStart = null;
   let profileVersion = null;
   let result;
   try {
-    result = await runForUserPipeline(userId, trigger, userSeed, (wasExempt, monthStart) => {
+    result = await runForUserPipeline(userId, trigger, (wasExempt, monthStart) => {
       admitted = true;
       exempt = wasExempt;
       admittedMonthStart = monthStart;
@@ -1202,7 +1175,7 @@ async function runForUser(userId, trigger, userSeed = null, executionId = null) 
 
 const runsInFlight = new Set();
 
-async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted = () => {}, executionId = null, onProfile = () => {}) {
+async function runForUserPipeline(userId, trigger, onAdmitted = () => {}, executionId = null, onProfile = () => {}) {
   const runExecutionId = executionId || crypto.randomUUID();
   const runStartedAt = Date.now();
   const queryStep = async (sql, params) => {
@@ -1427,7 +1400,6 @@ async function runForUserPipeline(userId, trigger, userSeed = null, onAdmitted =
       },
       tools: userTools,
       articles: promptArticles,
-      ...(userSeed ? { userSeed } : {}),
     };
     const inputFits = () => Buffer.byteLength(JSON.stringify(userPayload), 'utf8') <= maxRunInputChars - 512;
     while (userPayload.articles.length && !inputFits()) userPayload.articles.pop();
@@ -1696,7 +1668,7 @@ async function recoverStaleRuns(now) {
           outcome: 'request_failure', stage: row.stage, failureClass: 'instrument', errorCode: 'RUN_ORPHANED',
         }));
         if (!recorded || trigger !== 'scheduled') continue;
-        const result = await runForUser(row.user_id, 'scheduled', null, row.run_execution_id);
+        const result = await runForUser(row.user_id, 'scheduled', row.run_execution_id);
         if (!(result.status === 409 && result.body.outcome === 'guard_refusal')) restarted.add(row.user_id);
       } catch (error) {
         const name = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(error?.name || '') ? error.name : 'Error';
@@ -1755,15 +1727,6 @@ function searchErrorDropCounts(firstError, count) {
     search_error_message: firstError.message,
     search_error_detail_count: count,
   } : {};
-}
-
-function rawDiagnosticValue(value) {
-  if (value === undefined) return { unparseable: true };
-  try {
-    const encoded = JSON.stringify(value);
-    if (encoded === undefined) return { unparseable: true };
-    return encoded.length > 1000 ? { raw: encoded.slice(0, 1000), truncated: true } : JSON.parse(encoded);
-  } catch { return { unparseable: true }; }
 }
 
 function readPlaceLabel(reason) {

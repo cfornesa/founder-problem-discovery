@@ -110,7 +110,7 @@ try {
     pool: database, requireDb, requireUser, sameOrigin, writeRunDiagnostic: context.write,
     runForUser(...args) {
       const result = context.run(...args);
-      running.set(args[3], result);
+      running.set(args[2], result);
       return result;
     },
   });

@@ -89,14 +89,6 @@ try {
   await request('PUT','/api/public-profile',{displayName:'  '+'x'.repeat(80)+'  '},200);
   assert.equal((await request('GET','/api/public-profile',undefined,200)).displayName,'x'.repeat(80));
   console.log('P4 PASS');
-  const run = (problem,plan) => ({userSeed:{problem,plan}});
-  assert.deepEqual(await request('POST','/api/run',run('x'.repeat(501),''),400),{error:'A seed problem can hold at most 500 characters.'});
-  assert.deepEqual(await request('POST','/api/run',run('x'.repeat(500),'x'.repeat(1001)),400),{error:'A seed plan can hold at most 1000 characters.'});
-  assert.equal(diagnostics,0); assert.equal(runs,0);
-  await request('POST','/api/run',run(' x'.trim().repeat(500),'x'.repeat(1000)),202);
-  assert.equal(diagnostics,1); assert.equal(runs,1);
-  assert.deepEqual(seed,{problem:'x'.repeat(500),plan:'x'.repeat(1000)});
-  console.log('P5 PASS');
   const project = tools => validateProjectPayload({title:'Test',tools:tools.map(name => ({name}))});
   const error = message => e => e.status === 400 && e.message === message;
   assert.throws(() => project(Array.from({length:21},(_,i) => 'tool'+i)),error('A project can hold at most 20 tools.'));

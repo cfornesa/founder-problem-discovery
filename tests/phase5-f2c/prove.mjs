@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
-import { stageBPrompt } from '../../src/run-pipeline.js';
 
 const server = await readFile(new URL('../../src/server.js', import.meta.url), 'utf8');
 const pipeline = await readFile(new URL('../../src/run-pipeline.js', import.meta.url), 'utf8');
@@ -177,22 +176,6 @@ assert.match(server, /INSERT INTO weeks[\s\S]*intent_line/);
 assert.match(server, /search_queries, steering_facts, intent_line/);
 assert.doesNotMatch(server.slice(server.indexOf('async function readWeek'), server.indexOf('async function optionCounts')), /callForUser|askModel/);
 console.log('P5 PASS: set stores a plain intent line from saved profile fields; read path makes no model call.');
-
-// P6: request seed enters the candidate stream and uses the same gates.
-const seedAt = server.indexOf('function seedCandidate(');
-const seedEnd = server.indexOf('\nfunction parseJsonContent', seedAt);
-vm.runInNewContext(`${server.slice(seedAt, seedEnd)}\nglobalThis.seedCandidate=seedCandidate;`, {});
-const seed = { problem: 'Clinic teams lose time to repeated intake forms.', plan: 'Test a shared review.' };
-const seeded = parseContext.seedCandidate ? parseContext.seedCandidate(seed, [article]) : (() => {
-  const temp = {}; vm.runInNewContext(`${server.slice(seedAt, seedEnd)}\nglobalThis.seedCandidate=seedCandidate;`, temp); return temp.seedCandidate(seed, [article]);
-})();
-const seededResult = await validatorContext.validateProblems('fixture-user', [seeded], [article], profile, [{ query: 'United States', label: 'national' }], tools);
-assert.equal(seeded.seeded, true);
-assert.equal(seededResult.candidateDiagnostics.length, 1);
-assert.equal(seededResult.drops.bad_card_dimensions, 1);
-assert.match(stageBPrompt(60, { problem: 'clinic access', plan: 'test intake forms' }), /optional founder seed[\s\S]*same contract and checks/);
-assert.match(server, /validateProblems\(userId, candidates/);
-console.log('P6 PASS: seed enters candidates and receives the same dimension, shape, and source gates.');
 
 // P7: rerun the earlier evidence proofs from this contract proof.
 execFileSync(process.execPath, ['tests/phase5-f2a/prove.mjs'], { stdio: 'inherit' });
