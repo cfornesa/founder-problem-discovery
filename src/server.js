@@ -23,6 +23,7 @@ import { saveLink, canReadPhoto, listOwnerLinks, deleteUserAssets, savePhoto, re
 import { fetchWith429Retry, mapWithConcurrency } from './search-retry.js';
 import { chooseArticlePool, parseBraveNewsResults } from './article-pool.js';
 import { registerManualRunRoutes, manualRunOrphanMs } from './manual-runs.js';
+import { mountProbe } from '../probe/mcp.mjs';
 
 const { Pool } = pg;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -528,6 +529,7 @@ if (!(process.env.NODE_ENV !== 'production' && process.env.ALLOW_LOCAL_TEST_USER
 }
 app.use(setSecurityHeaders);
 app.use(express.json({ limit: '8mb' }));
+mountProbe(app);
 
 function servePage(file, res, next) {
   fs.readFile(path.join(root, 'public', file), 'utf8', (error, html) => {
