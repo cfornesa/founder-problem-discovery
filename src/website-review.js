@@ -259,11 +259,11 @@ export function normalizeWebsiteFindings(reply, project, pages, readDate, replyC
     actResult: { ...counts, reply_keys: replyKeys, reply_chars: replyChars, outcome, unwrapped } };
 }
 
-export async function saveWebsiteReview(db, userId, projectId, readDate, pages, outcome, findings, fetchOutcomes = []) {
+export async function saveWebsiteReview(db, userId, projectId, readDate, pages, outcome, findings, fetchOutcomes = [], costUsd = 0) {
   const id = crypto.randomUUID();
   const snapshotPages = { pages: pages.map(page => page.url), outcomes: fetchOutcomes.map(item => ({ address: item.address, outcome: item.outcome })) };
-  await db.query('INSERT INTO website_reviews(id,user_id,project_id,read_date,pages,outcome,findings) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb)',
-    [id,userId,projectId,readDate,JSON.stringify(snapshotPages),outcome,JSON.stringify(findings)]);
+  await db.query('INSERT INTO website_reviews(id,user_id,project_id,read_date,pages,outcome,findings,cost_usd) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb,$8)',
+    [id,userId,projectId,readDate,JSON.stringify(snapshotPages),outcome,JSON.stringify(findings),costUsd]);
   return id;
 }
 
@@ -288,7 +288,7 @@ export async function performWebsiteReview({ db, userId, projectId, websiteUrl, 
     ? {prompt_tokens:Number(result.usage.prompt_tokens),completion_tokens:Number(result.usage.completion_tokens),source:'provider'}
     : {prompt_tokens:Math.ceil((websiteReviewSystemPrompt.length+JSON.stringify(input).length)/4),completion_tokens:Math.ceil((result.replyChars||0)/4),source:'character_estimate_4_chars_per_token'};
   const actResult={findings_invalid_kind:normalized.counts.invalidKind,findings_invalid_citation:normalized.counts.invalidCitation,findings_beyond_five:normalized.counts.beyondFive,reply_keys:normalized.replyKeys,reply_chars:normalized.replyChars,outcome:normalized.outcome,unwrapped:normalized.unwrapped,pages_read:fetched.pages.length,fetch_calls:fetched.fetchCalls,token_counts:tokenCounts};
-  const id=await saveWebsiteReview(db,userId,projectId,readDate,fetched.pages,normalized.outcome,normalized.findings,fetched.outcomes);
+  const id=await saveWebsiteReview(db,userId,projectId,readDate,fetched.pages,normalized.outcome,normalized.findings,fetched.outcomes,result.costUsd);
   await db.query('UPDATE review_acts SET result=$2::jsonb WHERE id=$1 AND user_id=$3',[actId,JSON.stringify(actResult),userId]);
   return { id,outcome:normalized.outcome,findings:normalized.findings,counts:normalized.counts,readDate,pagesRead:fetched.pages.length,unreadPages:fetched.unread,fetchCalls:fetched.fetchCalls,tokenCounts,actId };
 }
