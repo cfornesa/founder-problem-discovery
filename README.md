@@ -1,4 +1,6 @@
 # My Own Making
+<img src="assets/logo-my-own-making.jpg" alt="My Own Making logo" width="185">
+
 
 "Your Kind of Problem."
 
