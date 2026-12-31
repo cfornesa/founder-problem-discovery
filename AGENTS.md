@@ -8,6 +8,18 @@ These instructions are agent-facing. They are direct and technical by the owner'
 
 A weekly web app that gives one founder a variable set of problems drawn from the past week's events, each gated against that founder's specific profile (skills, history, traits, limits), with ratings, a learning Interest Gauge, a Backlog of untouched problems from the latest set, typed sources, cited deep-dive briefs, Plain English by default, source preferences with guardrails, and hybrid BYOK. A recorded decision, rating, or Not me mark removes a problem from the Backlog. Documents: `docs/01-product-brief.md` (why), `docs/02-product-shortlist.md` (what first), `docs/03-business-plan.md` (viability and gates), `docs/04-srs.md` (build specification, FR/NFR), `DESIGN.md` (design constitution). One fact lives in one document; the SRS governs build behaviour, the shortlist governs scope, the business plan governs sequencing gates.
 
+## Commands
+
+- `npm run check` — syntax-checks the server, the pipeline modules, and the public scripts. Run it after any code change.
+- `npm run db:check` — proves the database target and schema without printing the connection string.
+- `npm run proof:brave-pool` — runs the Brave pool proof script.
+- `npm start` — starts the server (`node src/server.js`).
+
+This repo has no automated test script. Verification is the checks above plus the acceptance lines in the governing document for the work (the SRS for build behaviour, the issue for the task). Report what was checked, what was not checked, and what is assumption or unverified.
+
+
+Local work may use a repo-root `.env` file. Hosted work uses platform environment values and must not require a physical `.env` file. Replit development and production databases are separate. Never copy a development `DATABASE_UR L` into deployment secrets.
+
 ## 2. Hard gates
 
 - The MVP build proceeds in one-week iterations (issue #7). Payments, public pages, and public claims wait for the launch gate in docs/03-business-plan.md. Document work and the owner's personal dashboard are not the product build.
